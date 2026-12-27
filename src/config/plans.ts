@@ -24,24 +24,24 @@ export const PLANS: Record<PlanTier, PlanMeta> = {
     tagline: 'Todo para ordenar ventas, inventario y fiados por WhatsApp',
     precioSugerido: '$29.900 / mes',
     features: [
-      'POS rápido con Top 15/20 más vendidos y catálogo de 20,250 productos',
+      'POS rápido con Top 9 más vendidos y tarjetas en 3 clics (20,250 productos)',
       'Descuento automático de inventario y alertas de stock bajo',
       'Libreta de fiados con comprobantes y cobros por WhatsApp',
-      'Dashboard básico del día (ventas, meta y cartera por cobrar)',
+      'Dashboard del día (ventas, meta, cartera y reporte PDF)',
     ],
   },
   pro: {
     id: 'pro',
     nombre: 'Plan Pro',
     badge: 'Pro',
-    tagline: 'Reportes claros y detallados diseñados para tenderos',
+    tagline: 'Reportes visuales claros y PDF listos para compartir',
     precioSugerido: '$54.900 / mes',
     features: [
       'Todo lo incluido en el Plan Básico',
-      'Gráfica diaria (7 días) y comparativo automático vs. ayer y semana pasada',
-      'Ganancia real y margen por categoría (dónde ganas más plata)',
+      'Gráfica diaria de ventas (7 y 15 días) vs. tu meta diaria',
+      'Ranking de ventas por categoría y participación (% de movimiento)',
       'Horarios pico de venta, productos quietos y salud de cartera por mora',
-      'Cierre de caja diario listo para enviar a tu WhatsApp en 1 toque',
+      'Reporte visual en PDF (Día, Semana o Mes) y cierre por WhatsApp en 1 toque',
     ],
   },
   top: {
@@ -52,10 +52,10 @@ export const PLANS: Record<PlanTier, PlanMeta> = {
     precioSugerido: '$89.900 / mes',
     features: [
       'Todo lo incluido en el Plan Pro',
+      'Proyección mensual de ventas y flujo de caja en tiempo real',
       'Coach IA conversacional conectado en vivo a tus ventas, stock y fiados',
       'Plan de cobro inteligente y mensajes promocionales para tus vecinos',
-      'Lista automática de pedido al proveedor según rotación y stock bajo',
-      'Diagnóstico 360° interactivo con plan de acción para subir ganancias',
+      'Lista automática de pedido al proveedor y diagnóstico 360° para vender más',
     ],
   },
 };

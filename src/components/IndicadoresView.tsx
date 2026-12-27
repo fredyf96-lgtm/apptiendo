@@ -7,8 +7,11 @@ import {
   BarChart3,
   Clock,
   Crown,
+  Download,
+  FileText,
   Lock,
   MessageCircle,
+  Send,
   Sparkles,
   Target,
   TrendingUp,
@@ -25,7 +28,13 @@ import { ADMIN_WHATSAPP, hasPlanAccess, PLANS } from '../config/plans';
 import { daysSince, formatCOP, formatShortDateTime, isSameLocalDay } from '../utils/format';
 import { buildSaleReceiptMessage, openWhatsapp } from '../utils/whatsapp';
 import {
-  CategoryProfitChart,
+  downloadSalesDashboardPdf,
+  shareSalesDashboardPdf,
+  type ReportPeriodKey,
+  type SalesDashboardPdfPayload,
+} from '../utils/reportPdf';
+import {
+  CategorySalesChart,
   PeakHoursChart,
   PaymentDonutChart,
   SalesComboChart,
@@ -45,7 +54,13 @@ interface IndicadoresViewProps {
   onOpenAiCoach: () => void;
 }
 
-type Period = 'hoy' | '7d' | '15d' | '30d' | 'todo';
+const PERIOD_META: Record<ReportPeriodKey, { short: string; full: string }> = {
+  hoy: { short: 'Día', full: 'Hoy (Día)' },
+  '7d': { short: 'Semana', full: 'Última Semana (7 días)' },
+  '15d': { short: '15 días', full: 'Últimos 15 días' },
+  '30d': { short: 'Mes', full: 'Último Mes (30 días)' },
+  todo: { short: 'Todo', full: 'Histórico Completo' },
+};
 
 export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
   plan,
@@ -58,7 +73,10 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
   onGoToInventario,
   onOpenAiCoach,
 }) => {
-  const [period, setPeriod] = useState<Period>('15d');
+  const [period, setPeriod] = useState<ReportPeriodKey>('7d');
+  const [exportingPdf, setExportingPdf] = useState<'download' | 'share' | null>(null);
+  const [pdfNotice, setPdfNotice] = useState<string>('');
+
   const isPro = hasPlanAccess(plan, 'pro');
   const isTop = hasPlanAccess(plan, 'top');
 
@@ -81,19 +99,19 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
 
   const kpis = useMemo(() => {
     let totalVentas = 0;
-    let totalUtilidad = 0;
+    let unidadesVendidas = 0;
     let efectivo = 0;
     let transferencia = 0;
     let fiado = 0;
 
     const productMap = new Map<
       string,
-      { nombre: string; unidades: number; ingresos: number; utilidad: number }
+      { nombre: string; unidades: number; ingresos: number }
     >();
 
     const catMap = new Map<
       string,
-      { categoria: string; ingresos: number; utilidad: number; unidades: number }
+      { categoria: string; ingresos: number; unidades: number }
     >();
 
     const slotCounts = [
@@ -105,7 +123,6 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
 
     for (const v of filteredSales) {
       totalVentas += v.total;
-      totalUtilidad += v.utilidadEstimada || 0;
       if (v.metodoPago === 'efectivo') efectivo += v.total;
       else if (v.metodoPago === 'transferencia') transferencia += v.total;
       else fiado += v.total;
@@ -119,33 +136,30 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       }
 
       for (const it of v.items || []) {
+        unidadesVendidas += it.cantidad;
         const key = it.codigo || it.nombre;
-        const itemUtil = Math.max(0, (it.precioUnitario - (it.costoUnitario || 0)) * it.cantidad);
         const curr = productMap.get(key) || {
           nombre: it.nombre,
           unidades: 0,
           ingresos: 0,
-          utilidad: 0,
         };
         curr.unidades += it.cantidad;
         curr.ingresos += it.subtotal;
-        curr.utilidad += itemUtil;
         productMap.set(key, curr);
 
         const catName = invByCode.get(it.codigo)?.categoria || 'ABARROTES';
         const cCurr = catMap.get(catName) || {
           categoria: catName,
           ingresos: 0,
-          utilidad: 0,
           unidades: 0,
         };
         cCurr.ingresos += it.subtotal;
-        cCurr.utilidad += itemUtil;
         cCurr.unidades += it.cantidad;
         catMap.set(catName, cCurr);
       }
     }
 
+    const recaudoInmediato = efectivo + transferencia;
     const ticketPromedio =
       filteredSales.length > 0 ? Math.round(totalVentas / filteredSales.length) : 0;
 
@@ -154,14 +168,16 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       .slice(0, 8);
 
     const byCategory = Array.from(catMap.values())
-      .sort((a, b) => b.utilidad - a.utilidad)
+      .sort((a, b) => b.ingresos - a.ingresos)
       .slice(0, 6);
 
     const carteraTotal = clientes.reduce((acc, c) => acc + c.saldoDeuda, 0);
+    const clientesConFiado = clientes.filter((c) => c.saldoDeuda > 0).length;
 
     return {
       totalVentas,
-      totalUtilidad,
+      unidadesVendidas,
+      recaudoInmediato,
       efectivo,
       transferencia,
       fiado,
@@ -171,10 +187,11 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       byCategory,
       slotCounts,
       carteraTotal,
+      clientesConFiado,
     };
   }, [filteredSales, clientes, invByCode]);
 
-  // Pro Analytics: Last 7 or 15 days daily trend + Today vs Yesterday comparison
+  // Chart daily trend adapts to active filter (7 days for Día/Semana, 15 days for 15d/Mes/Todo)
   const chartDaysCount = period === '15d' || period === '30d' || period === 'todo' ? 15 : 7;
 
   const proTrend = useMemo(() => {
@@ -184,7 +201,9 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       const ref = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
       const daySales = ventas.filter((v) => isSameLocalDay(v.createdAt, ref));
       const dayTotal = daySales.reduce((acc, v) => acc + v.total, 0);
-      const dayUtilidad = daySales.reduce((acc, v) => acc + (v.utilidadEstimada || 0), 0);
+      const dayRecaudo = daySales
+        .filter((v) => v.metodoPago !== 'fiado')
+        .reduce((acc, v) => acc + v.total, 0);
       const label =
         chartDaysCount === 15
           ? offset === 0
@@ -203,7 +222,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         label: label.charAt(0).toUpperCase() + label.slice(1),
         fullDate,
         total: dayTotal,
-        utilidad: dayUtilidad,
+        recaudo: dayRecaudo,
         tickets: daySales.length,
         isToday: offset === 0,
       });
@@ -258,21 +277,82 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
   const pctEfectivo = kpis.totalVentas > 0 ? (kpis.efectivo / kpis.totalVentas) * 100 : 0;
   const pctTransf = kpis.totalVentas > 0 ? (kpis.transferencia / kpis.totalVentas) * 100 : 0;
   const pctFiado = kpis.totalVentas > 0 ? (kpis.fiado / kpis.totalVentas) * 100 : 0;
+  const pctRecaudo =
+    kpis.totalVentas > 0 ? Math.round((kpis.recaudoInmediato / kpis.totalVentas) * 100) : 0;
+
+  function buildPdfPayload(): SalesDashboardPdfPayload {
+    return {
+      period,
+      periodLabel: PERIOD_META[period].full,
+      tienda,
+      totalVentas: kpis.totalVentas,
+      numVentas: kpis.numVentas,
+      unidadesVendidas: kpis.unidadesVendidas,
+      recaudoInmediato: kpis.recaudoInmediato,
+      ticketPromedio: kpis.ticketPromedio,
+      efectivo: kpis.efectivo,
+      transferencia: kpis.transferencia,
+      fiado: kpis.fiado,
+      carteraTotal: kpis.carteraTotal,
+      clientesConFiado: kpis.clientesConFiado,
+      carteraAging: {
+        sana: proTrend.sana,
+        atencion: proTrend.atencion,
+        mora: proTrend.mora,
+      },
+      dailyPoints: proTrend.days,
+      byCategory: kpis.byCategory,
+      topProducts: kpis.topProducts,
+      slotCounts: kpis.slotCounts,
+      recentSales: filteredSales,
+    };
+  }
+
+  async function handleDownloadPdf() {
+    setExportingPdf('download');
+    setPdfNotice('');
+    try {
+      const filename = await downloadSalesDashboardPdf(buildPdfPayload());
+      setPdfNotice(`✅ Reporte PDF descargado: ${filename}`);
+    } catch {
+      setPdfNotice('No se pudo generar el PDF. Intenta nuevamente.');
+    } finally {
+      setExportingPdf(null);
+    }
+  }
+
+  async function handleSharePdf() {
+    setExportingPdf('share');
+    setPdfNotice('');
+    try {
+      const mode = await shareSalesDashboardPdf(buildPdfPayload());
+      setPdfNotice(
+        mode === 'shared_native'
+          ? `✅ Reporte PDF (${PERIOD_META[period].short}) listo para compartir.`
+          : `✅ PDF (${PERIOD_META[period].short}) descargado y resumen abierto en WhatsApp para que lo adjuntes.`
+      );
+    } catch {
+      setPdfNotice('No se pudo preparar el envío del PDF. Intenta descargar primero.');
+    } finally {
+      setExportingPdf(null);
+    }
+  }
 
   function sendDailyCloseWhatsapp() {
     const abonosHoy = movimientos
       .filter((m) => m.tipo === 'abono' && isSameLocalDay(m.createdAt))
       .reduce((acc, m) => acc + m.monto, 0);
     const msg = [
-      `🧾 *RESUMEN DEL DÍA · ${(tienda.nombreNegocio || 'MI TIENDA').toUpperCase()}*`,
+      `🧾 *RESUMEN (${PERIOD_META[period].full.toUpperCase()}) · ${(
+        tienda.nombreNegocio || 'MI TIENDA'
+      ).toUpperCase()}*`,
       '',
-      `• Ventas hoy: *${formatCOP(ventasHoy)}*`,
+      `• Ventas del período: *${formatCOP(kpis.totalVentas)}* (${kpis.numVentas} tickets)`,
       `• Efectivo: ${formatCOP(kpis.efectivo)}`,
       `• Nequi / Transf: ${formatCOP(kpis.transferencia)}`,
-      `• Fiado hoy: ${formatCOP(kpis.fiado)}`,
+      `• Fiado en período: ${formatCOP(kpis.fiado)}`,
       `• Abonos recibidos hoy: ${formatCOP(abonosHoy)}`,
-      `• Ganancia estimada: *${formatCOP(kpis.totalUtilidad)}*`,
-      `• Cartera por cobrar total: ${formatCOP(kpis.carteraTotal)}`,
+      `• Cartera total por cobrar: *${formatCOP(kpis.carteraTotal)}*`,
     ].join('\n');
     openWhatsapp(tienda.whatsappTienda, msg);
   }
@@ -287,7 +367,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
 
   return (
     <div>
-      {/* Header + Period Selector */}
+      {/* Header + Period Filter (Día / Semana / 15 días / Mes / Todo) */}
       <div
         style={{
           display: 'flex',
@@ -295,13 +375,13 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
           justifyContent: 'space-between',
           gap: 12,
           flexWrap: 'wrap',
-          marginBottom: 14,
+          marginBottom: 12,
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <h2 className="panel-title" style={{ fontSize: '1.12rem' }}>
             <BarChart3 size={20} />
-            Indicadores de tu Tienda
+            Reportes de tu Tienda
           </h2>
           <span className={`plan-pill tier-${plan}`}>
             {plan === 'top' && <Crown size={12} />}
@@ -310,39 +390,77 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div className="subtabs" role="tablist" aria-label="Filtrar ventas por período">
+          {(['hoy', '7d', '15d', '30d', 'todo'] as ReportPeriodKey[]).map((p) => (
+            <button
+              key={p}
+              type="button"
+              role="tab"
+              aria-selected={period === p}
+              className={`subtab ${period === p ? 'active' : ''}`}
+              onClick={() => {
+                setPeriod(p);
+                setPdfNotice('');
+              }}
+            >
+              {PERIOD_META[p].short}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* PDF Dashboard Report Export & Send Bar */}
+      <div className="pdf-report-bar">
+        <div className="pdf-report-info">
+          <div className="pdf-icon-box">
+            <FileText size={19} />
+          </div>
+          <div>
+            <strong>Reporte Dashboard en PDF · {PERIOD_META[period].full}</strong>
+            <span>
+              Incluye resumen de ventas, gráfica diaria, medios de pago, categorías y últimas 10 ventas.
+            </span>
+          </div>
+        </div>
+        <div className="pdf-report-actions">
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={handleSharePdf}
+            disabled={exportingPdf !== null}
+          >
+            <Send size={14} />
+            {exportingPdf === 'share'
+              ? 'Generando PDF...'
+              : `Enviar PDF (${PERIOD_META[period].short})`}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={handleDownloadPdf}
+            disabled={exportingPdf !== null}
+          >
+            <Download size={14} />
+            {exportingPdf === 'download' ? 'Descargando...' : 'Descargar PDF'}
+          </button>
           {isPro && (
             <button
               type="button"
               className="btn btn-wa btn-sm"
               onClick={sendDailyCloseWhatsapp}
             >
-              <MessageCircle size={15} />
-              Enviar cierre a mi WhatsApp
+              <MessageCircle size={14} />
+              Texto WhatsApp
             </button>
           )}
-          <div className="subtabs">
-            {(['hoy', '7d', '15d', '30d', 'todo'] as Period[]).map((p) => (
-              <button
-                key={p}
-                type="button"
-                className={`subtab ${period === p ? 'active' : ''}`}
-                onClick={() => setPeriod(p)}
-              >
-                {p === 'hoy'
-                  ? 'Hoy'
-                  : p === '7d'
-                  ? '7 días'
-                  : p === '15d'
-                  ? '15 días'
-                  : p === '30d'
-                  ? '30 días'
-                  : 'Todo'}
-              </button>
-            ))}
-          </div>
         </div>
       </div>
+
+      {pdfNotice && (
+        <div className="pdf-notice-banner" role="status">
+          {pdfNotice}
+        </div>
+      )}
 
       {/* Top Plan AI Coach Banner */}
       {isTop ? (
@@ -371,12 +489,12 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
             <strong>
               {plan === 'basico'
                 ? 'Estás en el Plan Básico · Reportes esenciales'
-                : 'Estás en el Plan Pro · Reportes avanzados activos'}
+                : 'Estás en el Plan Pro · Reportes visuales activos'}
             </strong>
             <div style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)', marginTop: 2 }}>
               {plan === 'basico'
-                ? 'Sube al Plan Pro para ver gráficas de 7 días, ganancia por categoría y horarios pico, o al Plan Top para tener Coach IA.'
-                : 'Sube al Plan Top + IA para conversar con tu Coach Comercial, armar pedidos automáticos y crear promos por WhatsApp.'}
+                ? 'Sube al Plan Pro para ver gráficas de ventas diarias, participación por categoría y horarios pico, o al Plan Top para tener Coach IA.'
+                : 'Sube al Plan Top + IA para proyección mensual de ventas, Coach Comercial 24/7, pedidos automáticos y promos por WhatsApp.'}
             </div>
           </div>
           <button
@@ -390,15 +508,13 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         </div>
       )}
 
-      {/* Main KPI Strip (Available in ALL plans: Básico, Pro, Top) */}
+      {/* Main KPI Strip (Zero Margin/Cost — 100% Real Sales & Cash) */}
       <div className="daily-strip">
         <div className="strip-card">
           <div className="strip-label">
-            <span>Ventas del período</span>
+            <span>Ventas · {PERIOD_META[period].short}</span>
             {isPro && period === 'hoy' && (
-              <span
-                className={`trend-pill ${proTrend.diffPct >= 0 ? 'up' : 'down'}`}
-              >
+              <span className={`trend-pill ${proTrend.diffPct >= 0 ? 'up' : 'down'}`}>
                 {proTrend.diffPct >= 0 ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
                 {proTrend.diffPct >= 0 ? '+' : ''}
                 {proTrend.diffPct}% vs ayer
@@ -406,17 +522,15 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
             )}
           </div>
           <div className="strip-value emerald tabular">{formatCOP(kpis.totalVentas)}</div>
-          <div className="strip-sub">{kpis.numVentas} ventas registradas</div>
+          <div className="strip-sub">
+            {kpis.numVentas} ventas · {kpis.unidadesVendidas} unidades
+          </div>
         </div>
         <div className="strip-card">
-          <div className="strip-label">Ganancia estimada</div>
-          <div className="strip-value tabular">{formatCOP(kpis.totalUtilidad)}</div>
+          <div className="strip-label">Recaudo inmediato</div>
+          <div className="strip-value tabular">{formatCOP(kpis.recaudoInmediato)}</div>
           <div className="strip-sub">
-            Margen ~
-            {kpis.totalVentas > 0
-              ? Math.round((kpis.totalUtilidad / kpis.totalVentas) * 100)
-              : 0}
-            %
+            {pctRecaudo}% en Efectivo + Nequi
           </div>
         </div>
         <div className="strip-card">
@@ -427,13 +541,11 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         <div className="strip-card">
           <div className="strip-label">Cartera total por cobrar</div>
           <div className="strip-value amber tabular">{formatCOP(kpis.carteraTotal)}</div>
-          <div className="strip-sub">
-            {clientes.filter((c) => c.saldoDeuda > 0).length} clientes con fiado
-          </div>
+          <div className="strip-sub">{kpis.clientesConFiado} clientes con fiado</div>
         </div>
       </div>
 
-      {/* Meta Diaria + Payment Mix (Basic + Pro + Top) */}
+      {/* Meta Diaria + Payment Mix */}
       <div className="kpi-two-col">
         <section className="panel">
           <div className="panel-header">
@@ -513,13 +625,14 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         </section>
       </div>
 
-      {/* TOP PLAN EXCLUSIVE: 30-Day Executive Projection */}
+      {/* TOP PLAN EXCLUSIVE: 30-Day Executive Sales Projection */}
       {isTop && (
         <TopProjectionCard
           days={proTrend.days}
           metaDiaria={tienda.metaDiaria}
           totalVentasPeriodo={kpis.totalVentas}
           totalFiadoPeriodo={kpis.fiado}
+          ticketPromedio={kpis.ticketPromedio}
           onOpenAiCoach={onOpenAiCoach}
         />
       )}
@@ -527,12 +640,11 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       {/* PRO & TOP SECTION: High-Impact Visual Storekeeper Analytics */}
       {isPro ? (
         <>
-          {/* Full-width Combo SVG Chart: Daily Sales + Profit Curve + Daily Goal */}
           <section className="panel" style={{ marginTop: 16 }}>
             <div className="panel-header">
               <h3 className="panel-title">
                 <BarChart3 size={18} />
-                Evolución de Ventas vs. Ganancia ({chartDaysCount} días)
+                Evolución de Ventas y Recaudo ({chartDaysCount} días)
               </h3>
               <span className={`plan-pill ${isTop ? 'tier-top' : 'tier-pro'}`}>
                 {isTop ? 'Reporte Top' : 'Reporte Pro'}
@@ -548,21 +660,19 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
           </section>
 
           <div className="kpi-two-col">
-            {/* Profit vs Revenue by Category */}
             <section className="panel">
               <div className="panel-header">
                 <h3 className="panel-title">
                   <Award size={18} />
-                  ¿En qué categoría ganas más?
+                  ¿Qué categorías venden más?
                 </h3>
-                <span className="plan-pill tier-pro">Vendido vs. Ganancia</span>
+                <span className="plan-pill tier-pro">Participación %</span>
               </div>
               <div className="panel-body">
-                <CategoryProfitChart categories={kpis.byCategory} />
+                <CategorySalesChart categories={kpis.byCategory} />
               </div>
             </section>
 
-            {/* Visual Peak Hours Column Cards */}
             <section className="panel">
               <div className="panel-header">
                 <h3 className="panel-title">
@@ -576,7 +686,6 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
             </section>
           </div>
 
-          {/* Cartera Aging + Slow Stock */}
           <section className="panel" style={{ marginTop: 16 }}>
             <div className="panel-header">
               <h3 className="panel-title">
@@ -629,11 +738,11 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
               <Lock size={22} />
             </div>
             <h3 style={{ margin: '10px 0 6px', fontSize: '1.05rem' }}>
-              Reportes Detallados para Tenderos (Plan Pro)
+              Reportes Visuales Detallados (Plan Pro)
             </h3>
             <p style={{ margin: '0 auto 14px', maxWidth: 520, fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>
-              Desbloquea la gráfica diaria de 7 días, comparativo contra ayer, ganancias por categoría,
-              horarios pico de tu tienda, salud de cartera por antigüedad y cierre de caja en 1 toque por WhatsApp.
+              Desbloquea la gráfica diaria de ventas y recaudo, comparativo contra ayer, ranking de ventas por categoría,
+              horarios pico de tu tienda, salud de cartera por antigüedad y cierre por WhatsApp en 1 toque.
             </p>
             <button
               type="button"
@@ -680,7 +789,6 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                       </div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
                         {p.unidades} unidades vendidas
-                        {isPro ? ` · Utilidad ${formatCOP(p.utilidad)}` : ''}
                       </div>
                     </div>
                   </div>

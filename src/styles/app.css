@@ -3562,3 +3562,87 @@ body,
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* =========================================================
+   PDF Dashboard Export & Share Bar (Reportes)
+   ========================================================= */
+
+.pdf-report-bar {
+  background: var(--bg-surface);
+  border: 1.5px solid rgba(15, 110, 79, 0.22);
+  border-radius: var(--radius-lg);
+  padding: 13px 16px;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  box-shadow: var(--shadow-sm);
+}
+
+.pdf-report-info {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.pdf-icon-box {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: var(--brand-emerald-soft);
+  color: var(--brand-emerald-dark);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.pdf-report-info strong {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.pdf-report-info span {
+  display: block;
+  font-size: 0.77rem;
+  color: var(--ink-secondary);
+  margin-top: 2px;
+}
+
+.pdf-report-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pdf-notice-banner {
+  background: var(--brand-emerald-soft);
+  border: 1px solid rgba(15, 110, 79, 0.28);
+  color: var(--brand-emerald-dark);
+  border-radius: 12px;
+  padding: 9px 14px;
+  margin-bottom: 14px;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .pdf-report-bar {
+    padding: 12px;
+  }
+
+  .pdf-report-actions {
+    width: 100%;
+  }
+
+  .pdf-report-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}

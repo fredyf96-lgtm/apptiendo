@@ -130,7 +130,6 @@ export function createTenderoAiEngine(ctx: StoreContextData) {
 
   const todaySales = ventas.filter((v) => isSameLocalDay(v.createdAt));
   const ventasHoy = todaySales.reduce((acc, v) => acc + v.total, 0);
-  const utilidadHoy = todaySales.reduce((acc, v) => acc + (v.utilidadEstimada || 0), 0);
   const efectivoHoy = todaySales
     .filter((v) => v.metodoPago === 'efectivo')
     .reduce((acc, v) => acc + v.total, 0);
@@ -193,7 +192,6 @@ export function createTenderoAiEngine(ctx: StoreContextData) {
     const lines = [
       `Aquí tienes la radiografía clara de *${storeName}* hoy:`,
       `• *Ventas hoy:* ${formatCOP(ventasHoy)} (${todaySales.length} ventas · ticket promedio ${formatCOP(ticketProm)})`,
-      `• *Ganancia estimada hoy:* ${formatCOP(utilidadHoy)}`,
       `• *Caja real recibida:* ${formatCOP(efectivoHoy)} efectivo + ${formatCOP(transfHoy)} Nequi/Transf. + ${formatCOP(abonosHoy)} en abonos`,
       `• *Fiado hoy:* ${formatCOP(fiadoHoy)} (${fiadoRatio}% de las ventas del día)`,
       faltaMeta === 0 && ventasHoy > 0
@@ -403,7 +401,6 @@ export function createTenderoAiEngine(ctx: StoreContextData) {
       `• Nequi / Transferencias: *${formatCOP(transfTotalCaja)}*`,
       `• Fiado hoy: *${formatCOP(fiadoHoy)}*`,
       `• Abonos de cartera recibidos hoy: *${formatCOP(abonosHoy)}*`,
-      `• Ganancia estimada del día: *${formatCOP(utilidadHoy)}*`,
       `• Cartera total acumulada: *${formatCOP(totalCartera)}*`,
     ].join('\n');
 

@@ -35,10 +35,10 @@ export const PitchModal: React.FC<PitchModalProps> = ({
               PRESENTACIÓN COMERCIAL · APPTIENDO
             </div>
             <h3 className="pitch-title">
-              Cobra más rápido, no pierdas un solo fiado y conoce tu ganancia diaria
+              Cobra más rápido, no pierdas un solo fiado y controla tus ventas al instante
             </h3>
             <p className="pitch-sub">
-              Un solo fiado recuperado al mes paga toda la suscripción. Elige el plan ideal para tu tienda:
+              Sin pedir datos privados de costos ni márgenes: solo tus precios, ventas, inventario y fiados. Elige el plan ideal:
             </p>
           </div>
           <button
@@ -59,7 +59,7 @@ export const PitchModal: React.FC<PitchModalProps> = ({
                   ¿Vas a mostrar la app a un tendero ahora?
                 </strong>
                 <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
-                  Carga en 1 segundo una tienda de ejemplo con ventas de 7 días, Top 9 y fiados listos para mostrar.
+                  Carga en 1 segundo una tienda de ejemplo con 15 días de ventas reales, Top 9, inventario y fiados listos para mostrar.
                 </div>
               </div>
               <button

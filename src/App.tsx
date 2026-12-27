@@ -747,7 +747,7 @@ export function App() {
       showToast('Mostrando Plan Básico: Mostrador rápido + Stock + Fiados WhatsApp');
     } else if (plan === 'pro') {
       setActiveTab('indicadores');
-      showToast('Mostrando Plan Pro: Reportes detallados de 7 días y ganancias por categoría');
+      showToast('Mostrando Plan Pro: Reportes de ventas por categoría, horarios pico y PDF');
     } else {
       setActiveTab('indicadores');
       setShowAiModal(true);

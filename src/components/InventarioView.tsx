@@ -56,7 +56,6 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
   const [restockTarget, setRestockTarget] = useState<DrilldownSelection | null>(null);
   const [unitsToAdd, setUnitsToAdd] = useState<string>('12');
   const [confirmPrice, setConfirmPrice] = useState<string>('');
-  const [confirmCost, setConfirmCost] = useState<string>('');
   const [confirmMinStock, setConfirmMinStock] = useState<string>('3');
   const [savingRestock, setSavingRestock] = useState(false);
 
@@ -69,7 +68,6 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
   const [categoria, setCategoria] = useState('ABARROTES');
   const [tamano, setTamano] = useState('');
   const [precioVenta, setPrecioVenta] = useState('');
-  const [precioCosto, setPrecioCosto] = useState('');
   const [stock, setStock] = useState('12');
   const [stockMinimo, setStockMinimo] = useState('3');
 
@@ -166,7 +164,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
           categoria: p.categoria,
           tamano: p.tamano,
           precio: inv ? inv.precioVenta : p.precio || 0,
-          costo: inv ? inv.precioCosto : Math.round((p.precio || 0) * 0.78),
+          costo: inv ? inv.precioCosto : 0,
           stock: inv?.stock,
           stockMinimo: inv?.stockMinimo,
           inventarioId: inv?.id,
@@ -217,9 +215,6 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
     setRestockTarget(resolved);
     setUnitsToAdd(liveInv ? '6' : '12');
     setConfirmPrice(String(resolved.precio || 0));
-    setConfirmCost(
-      String(resolved.costo || Math.round((resolved.precio || 0) * 0.78))
-    );
     setConfirmMinStock(String(resolved.stockMinimo ?? 3));
   }
 
@@ -238,10 +233,6 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
       const baseStock = typeof restockTarget.stock === 'number' ? restockTarget.stock : 0;
       const nextStock = baseStock + addQty;
       const nextPrice = Math.max(0, Math.round(Number(confirmPrice) || 0));
-      const nextCost = Math.max(
-        0,
-        Math.round(Number(confirmCost) || Math.round(nextPrice * 0.78))
-      );
       const nextMin = Math.max(0, Math.round(Number(confirmMinStock) || 3));
 
       const ok = await onSaveItem({
@@ -252,7 +243,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
         categoria: restockTarget.categoria || 'ABARROTES',
         tamano: restockTarget.tamano || '',
         precioVenta: nextPrice,
-        precioCosto: nextCost,
+        precioCosto: restockTarget.costo || 0,
         stock: nextStock,
         stockMinimo: nextMin,
       });
@@ -273,7 +264,6 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
     setCategoria('ABARROTES');
     setTamano('');
     setPrecioVenta('');
-    setPrecioCosto('');
     setStock('12');
     setStockMinimo('3');
     setManualModalOpen(true);
@@ -287,7 +277,6 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
     setCategoria(item.categoria);
     setTamano(item.tamano);
     setPrecioVenta(String(item.precioVenta));
-    setPrecioCosto(String(item.precioCosto));
     setStock(String(item.stock));
     setStockMinimo(String(item.stockMinimo));
     setManualModalOpen(true);
@@ -304,7 +293,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
       categoria: categoria.trim() || 'ABARROTES',
       tamano: tamano.trim(),
       precioVenta: Math.round(Number(precioVenta) || 0),
-      precioCosto: Math.round(Number(precioCosto) || 0),
+      precioCosto: 0,
       stock: Math.round(Number(stock) || 0),
       stockMinimo: Math.round(Number(stockMinimo) || 3),
     });
@@ -318,11 +307,6 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
     restockTarget && typeof restockTarget.stock === 'number' ? restockTarget.stock : 0;
   const resultingStock = parsedCurrentStock + parsedAddQty;
   const parsedConfirmPrice = Math.max(0, Math.round(Number(confirmPrice) || 0));
-  const parsedConfirmCost = Math.max(0, Math.round(Number(confirmCost) || 0));
-  const liveMarginPct =
-    parsedConfirmPrice > 0
-      ? Math.round(((parsedConfirmPrice - parsedConfirmCost) / parsedConfirmPrice) * 100)
-      : 0;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -746,33 +730,17 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                   </div>
                 </div>
 
-                {/* Optional cost & min stock */}
-                <div className="form-grid-2">
-                  <div className="field" style={{ marginBottom: 0 }}>
-                    <label htmlFor="restock-cost">
-                      Costo aprox. ({liveMarginPct >= 0 ? `Margen ~${liveMarginPct}%` : 'Revisar'})
-                    </label>
-                    <input
-                      id="restock-cost"
-                      type="number"
-                      className="input"
-                      value={confirmCost}
-                      onChange={(e) => setConfirmCost(e.target.value)}
-                      min={0}
-                      step={50}
-                    />
-                  </div>
-                  <div className="field" style={{ marginBottom: 0 }}>
-                    <label htmlFor="restock-min">Avisar si baja de (uds)</label>
-                    <input
-                      id="restock-min"
-                      type="number"
-                      className="input"
-                      value={confirmMinStock}
-                      onChange={(e) => setConfirmMinStock(e.target.value)}
-                      min={0}
-                    />
-                  </div>
+                {/* Min stock alert */}
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label htmlFor="restock-min">Avisar cuando queden menos de (uds)</label>
+                  <input
+                    id="restock-min"
+                    type="number"
+                    className="input"
+                    value={confirmMinStock}
+                    onChange={(e) => setConfirmMinStock(e.target.value)}
+                    min={0}
+                  />
                 </div>
               </div>
 
@@ -860,32 +828,18 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                     </select>
                   </div>
                 </div>
-                <div className="form-grid-2">
-                  <div className="field">
-                    <label htmlFor="inv-pv">Precio de venta (COP)</label>
-                    <input
-                      id="inv-pv"
-                      type="number"
-                      className="input"
-                      value={precioVenta}
-                      onChange={(e) => setPrecioVenta(e.target.value)}
-                      min={0}
-                      step={50}
-                      required
-                    />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="inv-pc">Precio de costo (COP)</label>
-                    <input
-                      id="inv-pc"
-                      type="number"
-                      className="input"
-                      value={precioCosto}
-                      onChange={(e) => setPrecioCosto(e.target.value)}
-                      min={0}
-                      step={50}
-                    />
-                  </div>
+                <div className="field">
+                  <label htmlFor="inv-pv">Precio de venta (COP)</label>
+                  <input
+                    id="inv-pv"
+                    type="number"
+                    className="input"
+                    value={precioVenta}
+                    onChange={(e) => setPrecioVenta(e.target.value)}
+                    min={0}
+                    step={50}
+                    required
+                  />
                 </div>
                 <div className="form-grid-2">
                   <div className="field">

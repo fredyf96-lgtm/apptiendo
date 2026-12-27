@@ -6,7 +6,7 @@ export interface DailyPoint {
   label: string;
   fullDate: string;
   total: number;
-  utilidad: number;
+  recaudo: number;
   tickets: number;
   isToday: boolean;
 }
@@ -14,7 +14,6 @@ export interface DailyPoint {
 export interface CategoryStat {
   categoria: string;
   ingresos: number;
-  utilidad: number;
   unidades: number;
 }
 
@@ -31,7 +30,7 @@ function shortCOP(val: number): string {
 }
 
 /* =========================================================
-   1. Combo SVG Chart: Daily Sales Bars + Profit Line + Daily Goal
+   1. Combo SVG Chart: Daily Sales Bars + Cash Collected Line + Daily Goal
    ========================================================= */
 export const SalesComboChart: React.FC<{
   days: DailyPoint[];
@@ -71,7 +70,6 @@ export const SalesComboChart: React.FC<{
     ...days.map((d) => d.total),
     metaDiaria > 0 ? metaDiaria * 1.08 : 0
   );
-  // Round max cleanly up
   const stepUnit = rawMax > 500_000 ? 100_000 : rawMax > 100_000 ? 50_000 : 10_000;
   const maxY = Math.ceil(rawMax / stepUnit) * stepUnit;
 
@@ -86,10 +84,11 @@ export const SalesComboChart: React.FC<{
     y: padT + plotH * (1 - frac),
   }));
 
-  const profitPoints = days
+  // Polyline tracks immediate cash collected (Efectivo + Nequi) each day
+  const cashPoints = days
     .map((d, idx) => {
       const cx = padL + idx * slotW + slotW / 2;
-      const cy = yFor(d.utilidad);
+      const cy = yFor(d.recaudo);
       return `${cx.toFixed(1)},${cy.toFixed(1)}`;
     })
     .join(' ');
@@ -131,8 +130,8 @@ export const SalesComboChart: React.FC<{
               <strong className="tabular">{formatCOP(activeDay.total)}</strong>
             </span>
             <span>
-              <i className="dot amber" /> Ganancia:{' '}
-              <strong className="tabular">{formatCOP(activeDay.utilidad)}</strong>
+              <i className="dot amber" /> Recaudo inmediato:{' '}
+              <strong className="tabular">{formatCOP(activeDay.recaudo)}</strong>
             </span>
           </div>
         </div>
@@ -144,7 +143,7 @@ export const SalesComboChart: React.FC<{
           viewBox={`0 0 ${W} ${H}`}
           className="pro-svg"
           role="img"
-          aria-label="Gráfica combinada de ventas y ganancias diarias"
+          aria-label="Gráfica de ventas diarias y recaudo en caja"
         >
           <defs>
             <linearGradient id="barGradDefault" x1="0" y1="0" x2="0" y2="1">
@@ -228,7 +227,6 @@ export const SalesComboChart: React.FC<{
                 onClick={() => setSelectedIdx(idx)}
                 onMouseEnter={() => setSelectedIdx(idx)}
               >
-                {/* Invisible wider hit zone for easy finger tap */}
                 <rect
                   x={padL + idx * slotW}
                   y={padT}
@@ -255,7 +253,6 @@ export const SalesComboChart: React.FC<{
                   rx="6"
                   fill={isActive || d.isToday ? 'url(#barGradActive)' : 'url(#barGradDefault)'}
                 />
-                {/* Show value on top of active bar or when <= 7 days */}
                 {(isActive || days.length <= 7) && d.total > 0 && (
                   <text
                     x={cx}
@@ -282,30 +279,30 @@ export const SalesComboChart: React.FC<{
             );
           })}
 
-          {/* Profit Trend Polyline Overlay */}
+          {/* Immediate Cash Collected Polyline Overlay */}
           {days.length > 1 && (
             <polyline
               fill="none"
               stroke="#d97706"
-              strokeWidth="2.6"
+              strokeWidth="2.4"
               strokeLinecap="round"
               strokeLinejoin="round"
-              points={profitPoints}
+              points={cashPoints}
             />
           )}
           {days.map((d, idx) => {
             const cx = padL + idx * slotW + slotW / 2;
-            const cy = yFor(d.utilidad);
+            const cy = yFor(d.recaudo);
             const isActive = idx === selectedIdx;
             return (
               <circle
                 key={`pt-${idx}`}
                 cx={cx}
                 cy={cy}
-                r={isActive ? 4.8 : 3.1}
+                r={isActive ? 4.6 : 2.9}
                 fill="#fff"
                 stroke="#d97706"
-                strokeWidth={isActive ? 2.8 : 2}
+                strokeWidth={isActive ? 2.6 : 2}
                 style={{ pointerEvents: 'none' }}
               />
             );
@@ -316,10 +313,10 @@ export const SalesComboChart: React.FC<{
       {/* Compact Legend */}
       <div className="chart-mini-legend">
         <span>
-          <i className="dot emerald" /> Ventas diarias
+          <i className="dot emerald" /> Ventas totales
         </span>
         <span>
-          <i className="dot amber" /> Ganancia estimada
+          <i className="dot amber" /> Recaudo inmediato (Efectivo + Nequi)
         </span>
         {metaDiaria > 0 && (
           <span>
@@ -426,28 +423,27 @@ export const PaymentDonutChart: React.FC<{
 };
 
 /* =========================================================
-   3. High-Impact Category Revenue vs Profit Chart
+   3. High-Impact Category Sales & Share Chart (Zero Margins)
    ========================================================= */
-export const CategoryProfitChart: React.FC<{
+export const CategorySalesChart: React.FC<{
   categories: CategoryStat[];
 }> = ({ categories }) => {
   if (categories.length === 0) {
     return (
       <div className="empty-state" style={{ padding: '20px 10px' }}>
-        <p>Registra ventas para ver qué categorías te dejan mayor ganancia real.</p>
+        <p>Registra ventas para ver qué categorías mueven más tu tienda.</p>
       </div>
     );
   }
 
   const maxRev = Math.max(1, ...categories.map((c) => c.ingresos));
+  const totalAll = Math.max(1, categories.reduce((acc, c) => acc + c.ingresos, 0));
 
   return (
     <div className="cat-profit-list">
       {categories.map((cat, idx) => {
-        const revPct = Math.max(6, Math.round((cat.ingresos / maxRev) * 100));
-        const profPct = Math.max(4, Math.round((cat.utilidad / maxRev) * 100));
-        const marginPct =
-          cat.ingresos > 0 ? Math.round((cat.utilidad / cat.ingresos) * 100) : 0;
+        const barPct = Math.max(8, Math.round((cat.ingresos / maxRev) * 100));
+        const sharePct = Math.round((cat.ingresos / totalAll) * 100);
 
         return (
           <div key={cat.categoria} className="cat-profit-row">
@@ -455,26 +451,18 @@ export const CategoryProfitChart: React.FC<{
               <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
                 <span className="rank-num">{idx + 1}</span>
                 <strong style={{ fontSize: '0.85rem' }}>{cat.categoria}</strong>
-                <span className="cat-margin-badge">{marginPct}% margen</span>
+                <span className="cat-margin-badge">{sharePct}% de ventas</span>
               </div>
               <span className="tabular" style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
                 {cat.unidades} uds
               </span>
             </div>
 
-            <div className="cat-dual-bars">
-              <div className="cat-bar-line">
-                <div className="cat-bar-track">
-                  <div className="cat-bar-fill rev" style={{ width: `${revPct}%` }} />
-                </div>
-                <span className="cat-bar-val tabular">Vendido: {formatCOP(cat.ingresos)}</span>
+            <div className="cat-bar-line">
+              <div className="cat-bar-track" style={{ height: 11 }}>
+                <div className="cat-bar-fill prof" style={{ width: `${barPct}%` }} />
               </div>
-              <div className="cat-bar-line">
-                <div className="cat-bar-track">
-                  <div className="cat-bar-fill prof" style={{ width: `${profPct}%` }} />
-                </div>
-                <span className="cat-bar-val prof tabular">Ganas: {formatCOP(cat.utilidad)}</span>
-              </div>
+              <span className="cat-bar-val prof tabular">{formatCOP(cat.ingresos)}</span>
             </div>
           </div>
         );
@@ -524,24 +512,32 @@ export const PeakHoursChart: React.FC<{
 };
 
 /* =========================================================
-   5. Plan Top Executive 30-Day Projection Card
+   5. Plan Top Executive 30-Day Sales Projection Card (Zero Margins)
    ========================================================= */
 export const TopProjectionCard: React.FC<{
   days: DailyPoint[];
   metaDiaria: number;
   totalVentasPeriodo: number;
   totalFiadoPeriodo: number;
+  ticketPromedio: number;
   onOpenAiCoach: () => void;
-}> = ({ days, metaDiaria, totalVentasPeriodo, totalFiadoPeriodo, onOpenAiCoach }) => {
+}> = ({
+  days,
+  metaDiaria,
+  totalVentasPeriodo,
+  totalFiadoPeriodo,
+  ticketPromedio,
+  onOpenAiCoach,
+}) => {
   const activeDays = days.filter((d) => d.total > 0);
   const divisor = Math.max(1, activeDays.length);
   const avgSalesDay =
     activeDays.reduce((acc, d) => acc + d.total, 0) / divisor;
-  const avgProfitDay =
-    activeDays.reduce((acc, d) => acc + d.utilidad, 0) / divisor;
+  const avgTicketsDay =
+    activeDays.reduce((acc, d) => acc + d.tickets, 0) / divisor;
 
   const proj30Sales = Math.round(avgSalesDay * 30);
-  const proj30Profit = Math.round(avgProfitDay * 30);
+  const proj30Tickets = Math.round(avgTicketsDay * 30);
   const monthlyGoal = metaDiaria * 30;
   const goalPct =
     monthlyGoal > 0 ? Math.min(140, Math.round((proj30Sales / monthlyGoal) * 100)) : 0;
@@ -558,8 +554,8 @@ export const TopProjectionCard: React.FC<{
             <Crown size={13} /> PROYECCIÓN EJECUTIVA · PLAN TOP + IA
           </span>
           <h3 className="top-proj-title">
-            A este ritmo, tu tienda proyecta cerrar el mes en{' '}
-            <span className="tabular">{formatCOP(proj30Sales)}</span>
+            A este ritmo, tu tienda proyecta vender{' '}
+            <span className="tabular">{formatCOP(proj30Sales)}</span> este mes
           </h3>
         </div>
         <button type="button" className="btn btn-amber btn-sm" onClick={onOpenAiCoach}>
@@ -575,12 +571,9 @@ export const TopProjectionCard: React.FC<{
           <small>Promedio real: {formatCOP(Math.round(avgSalesDay))}/día</small>
         </div>
         <div className="top-proj-box">
-          <span>Ganancia neta estimada (30 días)</span>
-          <strong className="tabular accent">{formatCOP(proj30Profit)}</strong>
-          <small>
-            Margen ~
-            {proj30Sales > 0 ? Math.round((proj30Profit / proj30Sales) * 100) : 0}% sobre ventas
-          </small>
+          <span>Volumen proyectado (30 días)</span>
+          <strong className="tabular accent">{proj30Tickets} tickets</strong>
+          <small>Ticket promedio actual: {formatCOP(ticketPromedio)}</small>
         </div>
         <div className="top-proj-box">
           <span>Liquidez inmediata (Contado + Nequi)</span>
