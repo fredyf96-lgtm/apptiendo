@@ -787,7 +787,7 @@ export function App() {
               onClick={() => setActiveTab('vender')}
             >
               <ShoppingBag size={16} />
-              Vender
+              Facturar
             </button>
             <button
               type="button"
@@ -814,7 +814,7 @@ export function App() {
               onClick={() => setActiveTab('indicadores')}
             >
               <BarChart3 size={16} />
-              Indicadores
+              Reportes
             </button>
             {isAdmin && (
               <button
@@ -899,7 +899,7 @@ export function App() {
             onClick={() => setActiveTab('vender')}
           >
             <ShoppingBag size={15} />
-            <span>Vender</span>
+            <span>Facturar</span>
           </button>
           <button
             type="button"
@@ -1008,11 +1008,9 @@ export function App() {
       )}
 
       {authReady && !user && !authNotice && (
-        <div className="status-banner info">
+        <div className="status-banner info" style={{ padding: '9px 14px', fontSize: '0.8rem' }}>
           <span>
-            Explora el mostrador con {(catalogStats?.total || 20250).toLocaleString('es-CO')}{' '}
-            productos. Toca <strong>Entrar</strong> con el usuario y clave de tu tienda para
-            guardar ventas y fiados.
+            Modo vista previa · Toca <strong>Entrar</strong> con el usuario y clave de tu tienda para guardar ventas.
           </span>
         </div>
       )}
@@ -1061,55 +1059,16 @@ export function App() {
         ) : (
           <>
             {activeTab === 'vender' && (
-              <>
-                <div className="daily-strip">
-                  <div className="strip-card">
-                    <div className="strip-label">Ventas de hoy</div>
-                    <div className="strip-value emerald tabular">
-                      {formatCOP(quickStats.ventasHoy)}
-                    </div>
-                    <div className="strip-sub">
-                      {quickStats.numVentasHoy} tickets hoy
-                    </div>
-                  </div>
-                  <div className="strip-card">
-                    <div className="strip-label">Por cobrar</div>
-                    <div className="strip-value amber tabular">
-                      {formatCOP(quickStats.totalFiados)}
-                    </div>
-                    <div className="strip-sub">
-                      {quickStats.deudoresCount} con saldo
-                    </div>
-                  </div>
-                  <div className="strip-card">
-                    <div className="strip-label">Mi inventario</div>
-                    <div className="strip-value tabular">{inventario.length}</div>
-                    <div className="strip-sub">
-                      {quickStats.stockBajo > 0
-                        ? `${quickStats.stockBajo} stock bajo`
-                        : 'Stock al día'}
-                    </div>
-                  </div>
-                  <div className="strip-card">
-                    <div className="strip-label">Catálogo</div>
-                    <div className="strip-value tabular">
-                      {(catalogStats?.total || 20250).toLocaleString('es-CO')}
-                    </div>
-                    <div className="strip-sub">Productos listos</div>
-                  </div>
-                </div>
-
-                <PosView
-                  tienda={resolvedTienda}
-                  inventario={inventario}
-                  ventas={ventas}
-                  clientes={clientes}
-                  catalogStats={catalogStats}
-                  staples={staples}
-                  onCompleteSale={handleCompleteSale}
-                  savingSale={savingSale}
-                />
-              </>
+              <PosView
+                tienda={resolvedTienda}
+                inventario={inventario}
+                ventas={ventas}
+                clientes={clientes}
+                catalogStats={catalogStats}
+                staples={staples}
+                onCompleteSale={handleCompleteSale}
+                savingSale={savingSale}
+              />
             )}
 
             {activeTab === 'fiados' && (

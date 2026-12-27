@@ -1,23 +1,20 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Banknote,
   BookOpenCheck,
-  Filter,
+  Check,
   Flame,
   MessageCircle,
   Minus,
   Plus,
   Search,
   ShoppingBag,
-  SlidersHorizontal,
   Smartphone,
-  Sparkles,
   Trash2,
   UserCheck,
   X,
 } from 'lucide-react';
 import type {
-  BrandFacet,
   CartItem,
   CatalogProduct,
   CatalogStats,
@@ -53,26 +50,7 @@ interface PosViewProps {
   savingSale: boolean;
 }
 
-const QUICK_TYPES = [
-  'Arroz',
-  'Aceite',
-  'Leche',
-  'Huevos',
-  'Pan',
-  'Café',
-  'Azúcar',
-  'Gaseosa',
-  'Atún',
-  'Cerveza',
-  'Pasta',
-  'Jabón',
-  'Chocolate',
-  'Harina',
-];
-
-type PosMode = 'top' | 'texto' | 'categorias';
-
-interface QuickTopEntry {
+interface SellableItem {
   key: string;
   codigo: string;
   nombre: string;
@@ -83,37 +61,37 @@ interface QuickTopEntry {
   costo: number;
   vendidos: number;
   stock?: number;
+  stockMinimo?: number;
   inventarioId?: string;
-  isFromSales: boolean;
+  isFromSales?: boolean;
 }
+
+const SIMPLE_CATEGORIES = [
+  { id: 'TOP', label: 'Más vendidos' },
+  { id: 'ABARROTES', label: 'Abarrotes' },
+  { id: 'DESAYUNO', label: 'Desayuno' },
+  { id: 'ASEO PERSONAL', label: 'Aseo' },
+  { id: 'DROGUERIA', label: 'Droguería' },
+  { id: 'LINEA HOGAR', label: 'Hogar' },
+  { id: 'DESECHABLES', label: 'Desechables' },
+];
 
 export const PosView: React.FC<PosViewProps> = ({
   tienda,
   inventario,
   ventas,
   clientes,
-  catalogStats,
   staples,
   onCompleteSale,
   savingSale,
 }) => {
-  // 3 clean POS modes: Top 9 Sales | Text Search | Categories (Category · Type · Brand)
-  const [posMode, setPosMode] = useState<PosMode>('top');
-  const [textQuery, setTextQuery] = useState('');
-  const textInputRef = useRef<HTMLInputElement | null>(null);
-
-  // Consolidated category filters
-  const [selectedCategory, setSelectedCategory] = useState('TODOS');
-  const [selectedType, setSelectedType] = useState('TODOS');
-  const [selectedBrand, setSelectedBrand] = useState('TODAS');
-  const [resultLimit, setResultLimit] = useState(30);
+  const [searchText, setSearchText] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('TOP');
+  const [resultLimit, setResultLimit] = useState(24);
 
   const [catalogResults, setCatalogResults] = useState<CatalogProduct[]>([]);
-  const [brandFacets, setBrandFacets] = useState<BrandFacet[]>([]);
   const [catalogTotalMatches, setCatalogTotalMatches] = useState(0);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
-
-  const TOP_COUNT = 9;
 
   // Cart & Mobile Floating Checkout Sheet
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -124,42 +102,32 @@ export const PosView: React.FC<PosViewProps> = ({
   const [sendWhatsapp, setSendWhatsapp] = useState(true);
   const [formError, setFormError] = useState('');
 
-  // Quick manual sale item
+  // Quick manual sale item ("Valor libre")
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [quickName, setQuickName] = useState('');
   const [quickPrice, setQuickPrice] = useState('');
 
-  const activeQuery =
-    posMode === 'texto'
-      ? textQuery.trim()
-      : posMode === 'categorias' && selectedType !== 'TODOS'
-      ? selectedType
-      : '';
-  const activeCategory = posMode === 'categorias' ? selectedCategory : 'TODOS';
-  const activeBrand = posMode === 'categorias' ? selectedBrand : 'TODAS';
+  const isSearching = searchText.trim().length > 0;
+  const isBrowsingCategory = !isSearching && selectedCategory !== 'TOP';
 
   useEffect(() => {
-    setSelectedBrand('TODAS');
-    setResultLimit(30);
-  }, [posMode, selectedCategory, selectedType, textQuery]);
+    setResultLimit(24);
+  }, [searchText, selectedCategory]);
 
+  // Fetch catalog results whenever searching by text or picking a category
   useEffect(() => {
-    if (posMode === 'texto') {
-      setTimeout(() => textInputRef.current?.focus(), 60);
+    if (!isSearching && !isBrowsingCategory) {
+      setCatalogResults([]);
+      setCatalogTotalMatches(0);
+      return;
     }
-  }, [posMode]);
-
-  // Debounced search against the 20,250-item catalog API when in texto or categorias mode
-  useEffect(() => {
-    if (posMode === 'top') return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       setLoadingCatalog(true);
       try {
         const params = new URLSearchParams();
-        if (activeQuery) params.set('q', activeQuery);
-        if (activeCategory !== 'TODOS') params.set('categoria', activeCategory);
-        if (activeBrand !== 'TODAS') params.set('marca', activeBrand);
+        if (isSearching) params.set('q', searchText.trim());
+        if (isBrowsingCategory) params.set('categoria', selectedCategory);
         params.set('limit', String(resultLimit));
         const res = await fetch(`/api/catalogo/search?${params.toString()}`, {
           signal: controller.signal,
@@ -168,7 +136,6 @@ export const PosView: React.FC<PosViewProps> = ({
         const data = await res.json();
         setCatalogResults(data.items || []);
         setCatalogTotalMatches(data.total || 0);
-        setBrandFacets(data.brands || []);
       } catch (err: unknown) {
         if ((err as { name?: string })?.name !== 'AbortError') {
           setCatalogResults([]);
@@ -182,10 +149,10 @@ export const PosView: React.FC<PosViewProps> = ({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [posMode, activeQuery, activeCategory, activeBrand, resultLimit]);
+  }, [isSearching, isBrowsingCategory, searchText, selectedCategory, resultLimit]);
 
-  // Dynamic Top 9 Quick-Access items that auto-update with every sale
-  const quickTopItems = useMemo<QuickTopEntry[]>(() => {
+  // Dynamic Top 9 (auto-updates with every sale, filled with staples if fewer than 9 sold)
+  const top9Items = useMemo<SellableItem[]>(() => {
     const unitsByCode = new Map<string, number>();
     for (const v of ventas) {
       for (const it of v.items || []) {
@@ -193,7 +160,7 @@ export const PosView: React.FC<PosViewProps> = ({
       }
     }
 
-    const fromInv: QuickTopEntry[] = inventario
+    const fromInv: SellableItem[] = inventario
       .map((inv) => {
         const sold = Math.max(inv.ventasTotales || 0, unitsByCode.get(inv.codigo) || 0);
         return {
@@ -207,6 +174,7 @@ export const PosView: React.FC<PosViewProps> = ({
           costo: inv.precioCosto,
           vendidos: sold,
           stock: inv.stock,
+          stockMinimo: inv.stockMinimo,
           inventarioId: inv.id,
           isFromSales: sold > 0,
         };
@@ -214,10 +182,10 @@ export const PosView: React.FC<PosViewProps> = ({
       .sort((a, b) => b.vendidos - a.vendidos || a.nombre.localeCompare(b.nombre));
 
     const usedCodes = new Set(fromInv.map((i) => i.codigo));
-    const combined: QuickTopEntry[] = [...fromInv];
+    const combined: SellableItem[] = [...fromInv];
 
     for (const st of staples) {
-      if (combined.length >= TOP_COUNT) break;
+      if (combined.length >= 9) break;
       if (usedCodes.has(st.id)) continue;
       usedCodes.add(st.id);
       combined.push({
@@ -234,27 +202,24 @@ export const PosView: React.FC<PosViewProps> = ({
       });
     }
 
-    return combined.slice(0, TOP_COUNT);
+    return combined.slice(0, 9);
   }, [inventario, ventas, staples]);
 
-  const inventoryMatches = useMemo(() => {
-    if (posMode === 'top') return [];
-    const q = activeQuery
+  // Unified filtered list when searching or browsing a category (store inventory first, then catalog)
+  const filteredItems = useMemo<SellableItem[]>(() => {
+    if (!isSearching && !isBrowsingCategory) return [];
+
+    const q = searchText
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase()
       .trim();
-    return inventario
+
+    const matchedInv: SellableItem[] = inventario
       .filter((item) => {
         if (
-          activeCategory !== 'TODOS' &&
-          item.categoria.toUpperCase() !== activeCategory.toUpperCase()
-        ) {
-          return false;
-        }
-        if (
-          activeBrand !== 'TODAS' &&
-          item.marca.toLowerCase() !== activeBrand.toLowerCase()
+          isBrowsingCategory &&
+          item.categoria.toUpperCase() !== selectedCategory.toUpperCase()
         ) {
           return false;
         }
@@ -266,13 +231,48 @@ export const PosView: React.FC<PosViewProps> = ({
         return q.split(/\s+/).every((tok) => hay.includes(tok));
       })
       .sort((a, b) => (b.ventasTotales || 0) - (a.ventasTotales || 0))
-      .slice(0, 12);
-  }, [posMode, inventario, activeQuery, activeCategory, activeBrand]);
+      .map((inv) => ({
+        key: `inv:${inv.id}`,
+        codigo: inv.codigo,
+        nombre: inv.nombre,
+        marca: inv.marca,
+        categoria: inv.categoria,
+        tamano: inv.tamano,
+        precio: inv.precioVenta,
+        costo: inv.precioCosto,
+        vendidos: inv.ventasTotales || 0,
+        stock: inv.stock,
+        stockMinimo: inv.stockMinimo,
+        inventarioId: inv.id,
+        isFromSales: (inv.ventasTotales || 0) > 0,
+      }));
 
-  const inventoryCodes = useMemo(
-    () => new Set(inventario.map((i) => i.codigo)),
-    [inventario]
-  );
+    const invCodes = new Set(matchedInv.map((i) => i.codigo));
+    const matchedCat: SellableItem[] = catalogResults
+      .filter((p) => !invCodes.has(p.id))
+      .map((p) => ({
+        key: `cat:${p.id}`,
+        codigo: p.id,
+        nombre: p.nombre,
+        marca: p.marca,
+        categoria: p.categoria,
+        tamano: p.tamano,
+        precio: p.precio || 0,
+        costo: Math.round((p.precio || 0) * 0.78),
+        vendidos: 0,
+      }));
+
+    return [...matchedInv, ...matchedCat];
+  }, [isSearching, isBrowsingCategory, searchText, selectedCategory, inventario, catalogResults]);
+
+  // Quick lookup of quantity already in cart per item key
+  const cartQtyByKey = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of cart) {
+      map.set(c.key, c.cantidad);
+    }
+    return map;
+  }, [cart]);
 
   const normalizedPhone = normalizeWhatsappCO(whatsappInput);
   const matchedCustomer = useMemo(() => {
@@ -297,10 +297,10 @@ export const PosView: React.FC<PosViewProps> = ({
     [cart]
   );
 
-  function addEntryToCart(entry: QuickTopEntry) {
+  function addItemToCart(item: SellableItem) {
     setFormError('');
     setCart((prev) => {
-      const idx = prev.findIndex((i) => i.key === entry.key);
+      const idx = prev.findIndex((i) => i.key === item.key);
       if (idx >= 0) {
         const copy = [...prev];
         copy[idx] = { ...copy[idx], cantidad: copy[idx].cantidad + 1 };
@@ -309,76 +309,17 @@ export const PosView: React.FC<PosViewProps> = ({
       return [
         ...prev,
         {
-          key: entry.key,
-          codigo: entry.codigo,
-          nombre: entry.nombre,
-          marca: entry.marca,
-          categoria: entry.categoria,
-          tamano: entry.tamano,
-          precioUnitario: entry.precio,
-          costoUnitario: entry.costo,
+          key: item.key,
+          codigo: item.codigo,
+          nombre: item.nombre,
+          marca: item.marca,
+          categoria: item.categoria,
+          tamano: item.tamano,
+          precioUnitario: item.precio,
+          costoUnitario: item.costo,
           cantidad: 1,
-          inventarioId: entry.inventarioId,
-          stockActual: entry.stock,
-        },
-      ];
-    });
-  }
-
-  function addInventoryToCart(inv: ProductoInventario) {
-    setFormError('');
-    setCart((prev) => {
-      const idx = prev.findIndex((i) => i.key === `inv:${inv.id}`);
-      if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx] = { ...copy[idx], cantidad: copy[idx].cantidad + 1 };
-        return copy;
-      }
-      return [
-        ...prev,
-        {
-          key: `inv:${inv.id}`,
-          codigo: inv.codigo,
-          nombre: inv.nombre,
-          marca: inv.marca,
-          categoria: inv.categoria,
-          tamano: inv.tamano,
-          precioUnitario: inv.precioVenta,
-          costoUnitario: inv.precioCosto,
-          cantidad: 1,
-          inventarioId: inv.id,
-          stockActual: inv.stock,
-        },
-      ];
-    });
-  }
-
-  function addCatalogToCart(prod: CatalogProduct) {
-    setFormError('');
-    const invMatch = inventario.find((i) => i.codigo === prod.id);
-    if (invMatch) {
-      addInventoryToCart(invMatch);
-      return;
-    }
-    setCart((prev) => {
-      const idx = prev.findIndex((i) => i.key === `cat:${prod.id}`);
-      if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx] = { ...copy[idx], cantidad: copy[idx].cantidad + 1 };
-        return copy;
-      }
-      return [
-        ...prev,
-        {
-          key: `cat:${prod.id}`,
-          codigo: prod.id,
-          nombre: prod.nombre,
-          marca: prod.marca,
-          categoria: prod.categoria,
-          tamano: prod.tamano,
-          precioUnitario: prod.precio || 0,
-          costoUnitario: Math.round((prod.precio || 0) * 0.78),
-          cantidad: 1,
+          inventarioId: item.inventarioId,
+          stockActual: item.stock,
         },
       ];
     });
@@ -431,7 +372,7 @@ export const PosView: React.FC<PosViewProps> = ({
   async function handleCheckout() {
     setFormError('');
     if (cart.length === 0) {
-      setFormError('Agrega al menos un producto para registrar la venta.');
+      setFormError('Toca al menos un producto para cobrar.');
       return;
     }
     if (cart.some((i) => i.precioUnitario <= 0)) {
@@ -439,7 +380,7 @@ export const PosView: React.FC<PosViewProps> = ({
       return;
     }
     if (metodoPago === 'fiado' && normalizedPhone.length < 7) {
-      setFormError('Para fiar, ingresa el número de WhatsApp del cliente.');
+      setFormError('Para fiar, escribe el número de WhatsApp del cliente.');
       return;
     }
 
@@ -482,20 +423,63 @@ export const PosView: React.FC<PosViewProps> = ({
     }
   }
 
-  const realSalesTopCount = quickTopItems.filter((i) => i.isFromSales).length;
-  const hasActiveConsolidatedFilters =
-    selectedCategory !== 'TODOS' || selectedType !== 'TODOS' || selectedBrand !== 'TODAS';
+  const displayedItems = isSearching || isBrowsingCategory ? filteredItems : top9Items;
 
-  // Reusable Checkout Content (rendered in desktop sticky sidebar AND mobile floating bottom sheet)
+  const renderProductTile = (item: SellableItem, rank?: number) => {
+    const inCartQty = cartQtyByKey.get(item.key) || 0;
+    const isLow =
+      typeof item.stock === 'number' &&
+      typeof item.stockMinimo === 'number' &&
+      item.stock <= item.stockMinimo;
+
+    return (
+      <button
+        key={item.key}
+        type="button"
+        className={`register-tile ${inCartQty > 0 ? 'in-cart' : ''}`}
+        onClick={() => addItemToCart(item)}
+      >
+        <div className="register-tile-top">
+          {typeof rank === 'number' ? (
+            <span className="register-rank">#{rank}</span>
+          ) : (
+            <span className="register-brand-tag">{item.marca || item.categoria}</span>
+          )}
+          {inCartQty > 0 ? (
+            <span className="register-qty-badge">
+              <Check size={12} /> {inCartQty}
+            </span>
+          ) : isLow ? (
+            <span className="stock-pill low">Quedan {item.stock}</span>
+          ) : null}
+        </div>
+
+        <div className="register-tile-name">{item.nombre}</div>
+
+        <div className="register-tile-sub">
+          {item.marca}
+          {item.tamano ? ` · ${item.tamano}` : ''}
+        </div>
+
+        <div className="register-tile-foot">
+          <span className="register-tile-price tabular">{formatCOP(item.precio)}</span>
+          <span className="register-add-btn" aria-hidden="true">
+            <Plus size={18} />
+          </span>
+        </div>
+      </button>
+    );
+  };
+
+  // Reusable Checkout Content (Desktop right column + Mobile bottom sheet)
   const renderCheckoutBody = () => (
     <>
       {cart.length === 0 ? (
-        <div className="empty-state" style={{ padding: '20px 10px' }}>
-          <ShoppingBag size={28} />
-          <h3>Toca productos para armar la cuenta</h3>
+        <div className="empty-state" style={{ padding: '24px 12px' }}>
+          <ShoppingBag size={32} />
+          <h3>La cuenta está vacía</h3>
           <p>
-            Cada venta actualiza tu Top 9, descuenta inventario y envía el comprobante
-            por WhatsApp en 1 toque.
+            Toca los productos de la izquierda para ir sumándolos aquí y cobrar en segundos.
           </p>
         </div>
       ) : (
@@ -521,7 +505,7 @@ export const PosView: React.FC<PosViewProps> = ({
                   />
                   <span
                     className="tabular"
-                    style={{ fontWeight: 700, color: 'var(--ink-primary)' }}
+                    style={{ fontWeight: 800, color: 'var(--ink-primary)' }}
                   >
                     = {formatCOP(item.precioUnitario * item.cantidad)}
                   </span>
@@ -534,7 +518,7 @@ export const PosView: React.FC<PosViewProps> = ({
                   onClick={() => updateQty(item.key, -1)}
                   aria-label="Restar uno"
                 >
-                  <Minus size={14} />
+                  <Minus size={15} />
                 </button>
                 <span className="qty-val tabular">{item.cantidad}</span>
                 <button
@@ -543,7 +527,7 @@ export const PosView: React.FC<PosViewProps> = ({
                   onClick={() => updateQty(item.key, 1)}
                   aria-label="Sumar uno"
                 >
-                  <Plus size={14} />
+                  <Plus size={15} />
                 </button>
               </div>
             </div>
@@ -552,31 +536,43 @@ export const PosView: React.FC<PosViewProps> = ({
       )}
 
       {/* Payment Method */}
-      <div className="method-grid" role="radiogroup" aria-label="Forma de pago">
-        <button
-          type="button"
-          className={`method-btn efectivo ${metodoPago === 'efectivo' ? 'active' : ''}`}
-          onClick={() => setMetodoPago('efectivo')}
+      <div style={{ marginTop: 12 }}>
+        <div
+          style={{
+            fontSize: '0.78rem',
+            fontWeight: 800,
+            color: 'var(--ink-secondary)',
+            marginBottom: 6,
+          }}
         >
-          <Banknote size={18} />
-          Efectivo
-        </button>
-        <button
-          type="button"
-          className={`method-btn transferencia ${metodoPago === 'transferencia' ? 'active' : ''}`}
-          onClick={() => setMetodoPago('transferencia')}
-        >
-          <Smartphone size={18} />
-          Nequi / Transf.
-        </button>
-        <button
-          type="button"
-          className={`method-btn fiado ${metodoPago === 'fiado' ? 'active' : ''}`}
-          onClick={() => setMetodoPago('fiado')}
-        >
-          <BookOpenCheck size={18} />
-          Fiado
-        </button>
+          ¿Cómo paga el cliente?
+        </div>
+        <div className="method-grid" style={{ margin: '0 0 12px' }} role="radiogroup" aria-label="Forma de pago">
+          <button
+            type="button"
+            className={`method-btn efectivo ${metodoPago === 'efectivo' ? 'active' : ''}`}
+            onClick={() => setMetodoPago('efectivo')}
+          >
+            <Banknote size={20} />
+            Efectivo
+          </button>
+          <button
+            type="button"
+            className={`method-btn transferencia ${metodoPago === 'transferencia' ? 'active' : ''}`}
+            onClick={() => setMetodoPago('transferencia')}
+          >
+            <Smartphone size={20} />
+            Nequi / Transf.
+          </button>
+          <button
+            type="button"
+            className={`method-btn fiado ${metodoPago === 'fiado' ? 'active' : ''}`}
+            onClick={() => setMetodoPago('fiado')}
+          >
+            <BookOpenCheck size={20} />
+            Fiado
+          </button>
+        </div>
       </div>
 
       {/* WhatsApp-first customer input */}
@@ -584,7 +580,7 @@ export const PosView: React.FC<PosViewProps> = ({
         <label htmlFor="pos-whatsapp-input">
           <span>
             WhatsApp del cliente{' '}
-            {metodoPago === 'fiado' ? '(obligatorio)' : '(opcional)'}
+            {metodoPago === 'fiado' ? '(obligatorio para fiar)' : '(opcional para recibo)'}
           </span>
           {normalizedPhone.length >= 7 && (
             <span style={{ color: 'var(--wa-green-dark)' }}>
@@ -594,14 +590,14 @@ export const PosView: React.FC<PosViewProps> = ({
         </label>
         <div className="phone-input-group">
           <span className="phone-prefix">
-            <MessageCircle size={14} />
+            <MessageCircle size={15} />
             +57
           </span>
           <input
             id="pos-whatsapp-input"
             type="tel"
             inputMode="numeric"
-            placeholder="313 273 9519"
+            placeholder="Ej: 313 273 9519"
             value={whatsappInput}
             onChange={(e) => setWhatsappInput(e.target.value)}
           />
@@ -616,23 +612,23 @@ export const PosView: React.FC<PosViewProps> = ({
             <UserCheck size={16} />
             <div style={{ minWidth: 0 }}>
               <strong>{matchedCustomer.nombre}</strong>
-              <div style={{ fontSize: '0.75rem' }}>
+              <div style={{ fontSize: '0.76rem' }}>
                 {matchedCustomer.saldoDeuda > 0
-                  ? `Saldo actual: ${formatCOP(matchedCustomer.saldoDeuda)}`
-                  : 'Cliente al día ($0 pendiente)'}
+                  ? `Debe: ${formatCOP(matchedCustomer.saldoDeuda)}`
+                  : 'Al día ($0 pendiente)'}
               </div>
             </div>
           </div>
           {metodoPago === 'fiado' && (
-            <span style={{ fontWeight: 800, fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
-              Nuevo: {formatCOP(matchedCustomer.saldoDeuda + cartTotal)}
+            <span style={{ fontWeight: 800, fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
+              Queda: {formatCOP(matchedCustomer.saldoDeuda + cartTotal)}
             </span>
           )}
         </div>
       ) : (
         normalizedPhone.length >= 7 && (
           <div className="field">
-            <label htmlFor="pos-customer-name">Nombre del cliente nuevo</label>
+            <label htmlFor="pos-customer-name">Nombre del vecino</label>
             <input
               id="pos-customer-name"
               type="text"
@@ -647,16 +643,16 @@ export const PosView: React.FC<PosViewProps> = ({
       )}
 
       {metodoPago === 'fiado' && !whatsappInput && clientes.length > 0 && (
-        <div style={{ marginBottom: 11 }}>
+        <div style={{ marginBottom: 12 }}>
           <div
             style={{
-              fontSize: '0.74rem',
+              fontSize: '0.76rem',
               fontWeight: 700,
               color: 'var(--ink-muted)',
               marginBottom: 6,
             }}
           >
-            Clientes frecuentes:
+            Toca un cliente conocido:
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {clientes.slice(0, 6).map((c) => (
@@ -672,7 +668,6 @@ export const PosView: React.FC<PosViewProps> = ({
                 }}
               >
                 {c.nombre}
-                {c.saldoDeuda > 0 ? ` · ${formatCOP(c.saldoDeuda)}` : ''}
               </button>
             ))}
           </div>
@@ -682,8 +677,8 @@ export const PosView: React.FC<PosViewProps> = ({
       {normalizedPhone.length >= 7 && (
         <label className="wa-toggle">
           <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-            <MessageCircle size={16} />
-            Enviar comprobante por WhatsApp
+            <MessageCircle size={17} />
+            Enviar recibo por WhatsApp
           </span>
           <input
             type="checkbox"
@@ -699,10 +694,10 @@ export const PosView: React.FC<PosViewProps> = ({
           style={{
             background: 'var(--crimson-soft)',
             color: 'var(--crimson-ink)',
-            padding: '9px 12px',
+            padding: '10px 12px',
             borderRadius: 10,
-            fontSize: '0.82rem',
-            fontWeight: 600,
+            fontSize: '0.84rem',
+            fontWeight: 700,
             marginBottom: 10,
           }}
         >
@@ -727,25 +722,24 @@ export const PosView: React.FC<PosViewProps> = ({
         }`}
         disabled={savingSale || cart.length === 0}
         onClick={handleCheckout}
-        style={{ padding: '14px 18px', fontSize: '0.96rem' }}
+        style={{ padding: '15px 18px', fontSize: '1rem' }}
       >
         {savingSale ? (
-          'Registrando...'
+          'Guardando venta...'
         ) : metodoPago === 'fiado' ? (
           <>
-            <BookOpenCheck size={18} />
-            Anotar Fiado{' '}
-            {normalizedPhone.length >= 7 && sendWhatsapp ? 'y Enviar WhatsApp' : ''}
+            <BookOpenCheck size={19} />
+            Confirmar Fiado ({formatCOP(cartTotal)})
           </>
         ) : normalizedPhone.length >= 7 && sendWhatsapp ? (
           <>
-            <MessageCircle size={18} />
-            Cobrar y Enviar por WhatsApp
+            <MessageCircle size={19} />
+            Cobrar y Enviar WhatsApp ({formatCOP(cartTotal)})
           </>
         ) : (
           <>
-            <Banknote size={18} />
-            Registrar Venta ({formatCOP(cartTotal)})
+            <Banknote size={19} />
+            Confirmar Cobro ({formatCOP(cartTotal)})
           </>
         )}
       </button>
@@ -754,397 +748,160 @@ export const PosView: React.FC<PosViewProps> = ({
 
   return (
     <div className="pos-grid">
-      {/* Left: Unified 3-Tab POS Selector (Top 9 | Por Texto | Por Categorías) */}
+      {/* Left: Single-Screen, Ultra-Clear Cash Register */}
       <div className="pos-main-col">
-        <section className="panel" aria-label="Selector rápido de productos">
-          <div className="panel-header pos-tabs-header">
-            <div className="pos-three-tabs" role="tablist" aria-label="Modo de búsqueda">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={posMode === 'top'}
-                className={`pos-mode-tab ${posMode === 'top' ? 'active' : ''}`}
-                onClick={() => setPosMode('top')}
-              >
-                <Flame size={15} />
-                <span>Top 9</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={posMode === 'texto'}
-                className={`pos-mode-tab ${posMode === 'texto' ? 'active' : ''}`}
-                onClick={() => setPosMode('texto')}
-              >
-                <Search size={15} />
-                <span>Por Texto</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={posMode === 'categorias'}
-                className={`pos-mode-tab ${posMode === 'categorias' ? 'active' : ''}`}
-                onClick={() => setPosMode('categorias')}
-              >
-                <SlidersHorizontal size={15} />
-                <span>Categorías</span>
-                {hasActiveConsolidatedFilters && <span className="filter-dot" />}
-              </button>
+        {/* Big Search Bar + Quick Free Value Button — Always Visible */}
+        <section className="register-search-card" aria-label="Buscar producto para facturar">
+          <div className="register-search-row">
+            <div className="search-wrap" style={{ flex: 1 }}>
+              <Search size={20} className="search-icon" />
+              <input
+                id="pos-search-input"
+                type="search"
+                className="search-input register-search-input"
+                placeholder="¿Qué lleva el cliente? (arroz, leche, huevos...)"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                autoComplete="off"
+              />
+              {searchText && (
+                <button
+                  type="button"
+                  className="search-clear"
+                  onClick={() => setSearchText('')}
+                  aria-label="Limpiar búsqueda"
+                >
+                  <X size={15} />
+                </button>
+              )}
             </div>
-
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
+              className={`btn ${showQuickAdd ? 'btn-primary' : 'btn-secondary'} register-free-btn`}
               onClick={() => setShowQuickAdd((v) => !v)}
             >
-              <Plus size={14} />
-              Venta libre
+              <Plus size={16} />
+              <span>Valor libre</span>
             </button>
           </div>
 
-          <div className="panel-body" style={{ padding: '12px 14px' }}>
-            {showQuickAdd && (
-              <form
-                onSubmit={handleAddQuickManual}
-                style={{
-                  background: 'var(--bg-subtle)',
-                  padding: 12,
-                  borderRadius: 12,
-                  marginBottom: 12,
-                  display: 'flex',
-                  gap: 8,
-                  flexWrap: 'wrap',
-                }}
-              >
-                <input
-                  type="text"
-                  className="input"
-                  placeholder="Ej: Pan fresco, Recarga, Hielo..."
-                  value={quickName}
-                  onChange={(e) => setQuickName(e.target.value)}
-                  style={{ flex: '2 1 160px' }}
-                  required
-                />
-                <input
-                  type="number"
-                  className="input"
-                  placeholder="Precio $"
-                  value={quickPrice}
-                  onChange={(e) => setQuickPrice(e.target.value)}
-                  min={50}
-                  step={50}
-                  style={{ flex: '1 1 100px' }}
-                  required
-                />
-                <button type="submit" className="btn btn-primary btn-sm">
-                  Agregar
+          {showQuickAdd && (
+            <form onSubmit={handleAddQuickManual} className="register-free-form">
+              <input
+                type="text"
+                className="input"
+                placeholder="Producto (ej: Pan fresco, Recarga...)"
+                value={quickName}
+                onChange={(e) => setQuickName(e.target.value)}
+                style={{ flex: '2 1 160px' }}
+                required
+              />
+              <input
+                type="number"
+                className="input"
+                placeholder="Valor $"
+                value={quickPrice}
+                onChange={(e) => setQuickPrice(e.target.value)}
+                min={50}
+                step={50}
+                style={{ flex: '1 1 100px' }}
+                required
+              />
+              <button type="submit" className="btn btn-primary">
+                Sumar
+              </button>
+            </form>
+          )}
+
+          {/* Simple 1-row Category Pills — Everything visible on screen, no dropdowns */}
+          <div className="chip-row register-cat-row" role="tablist" aria-label="Categorías rápidas">
+            {SIMPLE_CATEGORIES.map((cat) => {
+              const isActive = !isSearching && selectedCategory === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`register-cat-pill ${isActive ? 'active' : ''}`}
+                  onClick={() => {
+                    setSearchText('');
+                    setSelectedCategory(cat.id);
+                  }}
+                >
+                  {cat.id === 'TOP' && <Flame size={14} />}
+                  {cat.label}
                 </button>
-              </form>
-            )}
-
-            {/* TAB 1: TOP 9 MÁS VENDIDOS */}
-            {posMode === 'top' && (
-              <div>
-                <div className="section-sublabel" style={{ marginTop: 2 }}>
-                  <span>Top 9 Más Vendidos · 1 toque para sumar</span>
-                  <span className="mora-badge ok" style={{ fontSize: '0.68rem', textTransform: 'none' }}>
-                    {realSalesTopCount > 0 ? `${realSalesTopCount} de tus ventas` : 'Se actualiza solo'}
-                  </span>
-                </div>
-
-                <div className="quick-top-grid">
-                  {quickTopItems.map((entry, idx) => (
-                    <button
-                      key={entry.key}
-                      type="button"
-                      className={`quick-top-btn ${entry.isFromSales ? 'is-hot' : ''}`}
-                      onClick={() => addEntryToCart(entry)}
-                    >
-                      <div className="quick-top-head">
-                        <span className="quick-rank">#{idx + 1}</span>
-                        {entry.isFromSales ? (
-                          <span className="quick-sold">{entry.vendidos} vend.</span>
-                        ) : (
-                          <span className="quick-sold base">Básico</span>
-                        )}
-                      </div>
-                      <div className="quick-top-name">{entry.nombre}</div>
-                      <div className="quick-top-foot">
-                        <span className="tabular">{formatCOP(entry.precio)}</span>
-                        <Plus size={14} />
-                      </div>
-                    </button>
-                  ))}
-                </div>
-
-                <div className="top-helper-row">
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    style={{ flex: 1 }}
-                    onClick={() => setPosMode('texto')}
-                  >
-                    <Search size={14} />
-                    Buscar por texto
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    style={{ flex: 1 }}
-                    onClick={() => setPosMode('categorias')}
-                  >
-                    <SlidersHorizontal size={14} />
-                    Explorar categorías
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* TAB 2: BÚSQUEDA POR TEXTO */}
-            {posMode === 'texto' && (
-              <div>
-                <div className="search-wrap">
-                  <Search size={18} className="search-icon" />
-                  <input
-                    ref={textInputRef}
-                    id="pos-search-input"
-                    type="search"
-                    className="search-input"
-                    placeholder="Escribe producto, marca o código (ej: arroz diana, leche colanta)..."
-                    value={textQuery}
-                    onChange={(e) => setTextQuery(e.target.value)}
-                    autoComplete="off"
-                  />
-                  {textQuery && (
-                    <button
-                      type="button"
-                      className="search-clear"
-                      onClick={() => setTextQuery('')}
-                      aria-label="Limpiar búsqueda"
-                    >
-                      <X size={14} />
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* TAB 3: BÚSQUEDA POR CATEGORÍAS (Categoría · Tipo · Marca) */}
-            {posMode === 'categorias' && (
-              <div className="consolidated-filter-box">
-                <div className="filter-select-grid">
-                  <div className="filter-field">
-                    <label htmlFor="flt-cat">Categoría</label>
-                    <select
-                      id="flt-cat"
-                      className="select"
-                      value={selectedCategory}
-                      onChange={(e) => setSelectedCategory(e.target.value)}
-                    >
-                      <option value="TODOS">
-                        Todas ({(catalogStats?.total || 20250).toLocaleString('es-CO')})
-                      </option>
-                      {catalogStats?.categorias.map((cat) => (
-                        <option key={cat.categoria} value={cat.categoria}>
-                          {cat.categoria} ({cat.total.toLocaleString('es-CO')})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="filter-field">
-                    <label htmlFor="flt-type">Tipo de artículo</label>
-                    <select
-                      id="flt-type"
-                      className="select"
-                      value={selectedType}
-                      onChange={(e) => setSelectedType(e.target.value)}
-                    >
-                      <option value="TODOS">Todos los tipos</option>
-                      {QUICK_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="filter-field">
-                    <label htmlFor="flt-brand">
-                      Marca {brandFacets.length > 0 ? `(${brandFacets.length})` : ''}
-                    </label>
-                    <select
-                      id="flt-brand"
-                      className="select"
-                      value={selectedBrand}
-                      onChange={(e) => setSelectedBrand(e.target.value)}
-                    >
-                      <option value="TODAS">Todas las marcas</option>
-                      {brandFacets.map((b) => (
-                        <option key={b.marca} value={b.marca}>
-                          {b.marca} ({b.total})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="chip-row" style={{ paddingTop: 10 }}>
-                  {QUICK_TYPES.slice(0, 10).map((t) => {
-                    const active = selectedType === t;
-                    return (
-                      <button
-                        key={t}
-                        type="button"
-                        className={`chip ${active ? 'active' : ''}`}
-                        onClick={() => setSelectedType(active ? 'TODOS' : t)}
-                      >
-                        {t}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {hasActiveConsolidatedFilters && (
-                  <div className="active-filters-foot">
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                      <Filter size={13} />
-                      {catalogTotalMatches.toLocaleString('es-CO')} artículos coinciden
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => {
-                        setSelectedCategory('TODOS');
-                        setSelectedType('TODOS');
-                        setSelectedBrand('TODAS');
-                      }}
-                    >
-                      Limpiar filtros
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Results Area for Tabs 2 & 3 (Por Texto / Categorías) */}
-            {posMode !== 'top' && (
-              <>
-                {inventoryMatches.length > 0 && (
-                  <>
-                    <div className="section-sublabel">
-                      <span>En tu inventario ({inventoryMatches.length})</span>
-                      <span>Toca para sumar</span>
-                    </div>
-                    <div className="product-grid">
-                      {inventoryMatches.map((item) => {
-                        const isLow = item.stock <= item.stockMinimo;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            className="product-card"
-                            onClick={() => addInventoryToCart(item)}
-                          >
-                            <div>
-                              <div className="product-meta-top">
-                                <span className="cat-tag">{item.marca || item.categoria}</span>
-                                <span className={`stock-pill ${isLow ? 'low' : ''}`}>
-                                  {item.stock} uds
-                                </span>
-                              </div>
-                              <div className="product-name" style={{ marginTop: 5 }}>
-                                {item.nombre}
-                              </div>
-                              <div className="product-brand">
-                                {item.categoria}
-                                {item.tamano ? ` · ${item.tamano}` : ''}
-                              </div>
-                            </div>
-                            <div className="product-footer">
-                              <span className="product-price tabular">
-                                {formatCOP(item.precioVenta)}
-                              </span>
-                              <span className="add-circle" aria-hidden="true">
-                                <Plus size={15} />
-                              </span>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </>
-                )}
-
-                <div className="section-sublabel">
-                  <span>
-                    {activeQuery || hasActiveConsolidatedFilters
-                      ? `Resultados (${catalogTotalMatches.toLocaleString('es-CO')})`
-                      : `Catálogo (${(catalogStats?.total || 20250).toLocaleString('es-CO')} productos)`}
-                  </span>
-                  {loadingCatalog && <span>Buscando...</span>}
-                </div>
-
-                {catalogResults.length === 0 && !loadingCatalog ? (
-                  <div className="empty-state">
-                    <Search size={26} />
-                    <h3>Sin resultados con este filtro</h3>
-                    <p>Prueba otra palabra o usa "Venta libre" para cobrar al instante.</p>
-                  </div>
-                ) : (
-                  <>
-                    <div className="product-grid">
-                      {catalogResults
-                        .filter((p) => !inventoryCodes.has(p.id))
-                        .map((prod) => (
-                          <button
-                            key={prod.id}
-                            type="button"
-                            className="product-card"
-                            onClick={() => addCatalogToCart(prod)}
-                          >
-                            <div>
-                              <div className="product-meta-top">
-                                <span className="cat-tag">{prod.marca || prod.categoria}</span>
-                                <span className="stock-pill catalog">Catálogo</span>
-                              </div>
-                              <div className="product-name" style={{ marginTop: 5 }}>
-                                {prod.nombre}
-                              </div>
-                              <div className="product-brand">
-                                {prod.categoria}
-                                {prod.tamano ? ` · ${prod.tamano}` : ''}
-                              </div>
-                            </div>
-                            <div className="product-footer">
-                              <span className="product-price tabular">
-                                {formatCOP(prod.precio)}
-                              </span>
-                              <span className="add-circle" aria-hidden="true">
-                                <Plus size={15} />
-                              </span>
-                            </div>
-                          </button>
-                        ))}
-                    </div>
-
-                    {catalogResults.length < catalogTotalMatches && resultLimit < 150 && (
-                      <div style={{ textAlign: 'center', marginTop: 14 }}>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => setResultLimit((prev) => Math.min(150, prev + 36))}
-                        >
-                          Ver más ({catalogResults.length} de{' '}
-                          {catalogTotalMatches.toLocaleString('es-CO')})
-                        </button>
-                      </div>
-                    )}
-                  </>
-                )}
-              </>
-            )}
+              );
+            })}
           </div>
+        </section>
+
+        {/* Products Area — Big, Clear, Touch-Friendly Cards */}
+        <section aria-label="Productos para agregar a la cuenta">
+          <div className="register-section-head">
+            <h2 className="register-section-title">
+              {isSearching ? (
+                <>Resultados para "{searchText.trim()}"</>
+              ) : isBrowsingCategory ? (
+                <>
+                  {SIMPLE_CATEGORIES.find((c) => c.id === selectedCategory)?.label ||
+                    selectedCategory}
+                </>
+              ) : (
+                <>
+                  <Flame size={17} color="var(--amber)" />
+                  Los 9 que más vendes
+                </>
+              )}
+            </h2>
+            <span className="register-section-hint">
+              {loadingCatalog
+                ? 'Buscando...'
+                : isSearching || isBrowsingCategory
+                ? `${catalogTotalMatches.toLocaleString('es-CO')} productos`
+                : 'Toca para sumar'}
+            </span>
+          </div>
+
+          {displayedItems.length === 0 && !loadingCatalog ? (
+            <div className="panel">
+              <div className="empty-state">
+                <Search size={28} />
+                <h3>No encontramos "{searchText.trim()}"</h3>
+                <p>
+                  Intenta con otra palabra o toca <strong>+ Valor libre</strong> arriba para cobrarlo
+                  al instante.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="register-grid">
+                {displayedItems.map((item, idx) =>
+                  renderProductTile(
+                    item,
+                    !isSearching && !isBrowsingCategory ? idx + 1 : undefined
+                  )
+                )}
+              </div>
+
+              {(isSearching || isBrowsingCategory) &&
+                catalogResults.length < catalogTotalMatches &&
+                resultLimit < 120 && (
+                  <div style={{ textAlign: 'center', marginTop: 14 }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => setResultLimit((prev) => Math.min(120, prev + 24))}
+                    >
+                      Mostrar más productos ({catalogResults.length} de{' '}
+                      {catalogTotalMatches.toLocaleString('es-CO')})
+                    </button>
+                  </div>
+                )}
+            </>
+          )}
         </section>
       </div>
 
@@ -1152,9 +909,9 @@ export const PosView: React.FC<PosViewProps> = ({
       <aside className="panel cart-panel desktop-cart-only" aria-label="Cuenta actual y cobro">
         <div className="panel-header">
           <h2 className="panel-title">
-            <Sparkles size={18} />
-            Cuenta Actual
-            {totalUnits > 0 && <span className="nav-badge">{totalUnits} uds</span>}
+            <ShoppingBag size={18} />
+            Cuenta del Cliente
+            {totalUnits > 0 && <span className="nav-badge">{totalUnits}</span>}
           </h2>
           {cart.length > 0 && (
             <button
@@ -1163,20 +920,22 @@ export const PosView: React.FC<PosViewProps> = ({
               onClick={() => setCart([])}
             >
               <Trash2 size={14} />
-              Vaciar
+              Limpiar
             </button>
           )}
         </div>
         <div className="panel-body">{renderCheckoutBody()}</div>
       </aside>
 
-      {/* Mobile / Tablet Floating Pay Bar — Always accessible without scrolling down! */}
+      {/* Mobile / Tablet Big Floating Pay Bar — Always Visible! */}
       <div className={`floating-pay-bar ${cart.length > 0 ? 'has-items' : ''}`}>
         <div className="floating-pay-inner">
           <div className="floating-pay-summary">
             <span className="floating-pay-count">
               <ShoppingBag size={15} />
-              {totalUnits} {totalUnits === 1 ? 'producto' : 'productos'}
+              {totalUnits === 0
+                ? 'Toca productos arriba'
+                : `${totalUnits} ${totalUnits === 1 ? 'producto' : 'productos'}`}
             </span>
             <strong className="floating-pay-total tabular">{formatCOP(cartTotal)}</strong>
           </div>
@@ -1185,8 +944,8 @@ export const PosView: React.FC<PosViewProps> = ({
             className="btn btn-primary floating-pay-cta"
             onClick={() => setMobileCartOpen(true)}
           >
-            <Banknote size={18} />
-            {cart.length > 0 ? 'Pagar / Cobrar' : 'Ver Cuenta'}
+            <Banknote size={19} />
+            {cart.length > 0 ? 'Cobrar →' : 'Ver cuenta'}
           </button>
         </div>
       </div>
@@ -1208,7 +967,7 @@ export const PosView: React.FC<PosViewProps> = ({
                     className="btn btn-ghost btn-sm"
                     onClick={() => setCart([])}
                   >
-                    Vaciar
+                    Limpiar
                   </button>
                 )}
                 <button
