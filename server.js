@@ -214,6 +214,22 @@ app.get('/api/catalogo/search', (req, res) => {
 
   if (tokens.length > 0) {
     filtered.sort((a, b) => b.score - a.score || a.item.nombre.localeCompare(b.item.nombre));
+  } else {
+    const catPriority = {
+      abarrotes: 1,
+      desayuno: 2,
+      'linea hogar': 3,
+      'aseo personal': 4,
+      desechables: 5,
+      drogueria: 6,
+      'linea higienica': 7,
+    };
+    filtered.sort((a, b) => {
+      const pa = catPriority[a.item._normCat] || 9;
+      const pb = catPriority[b.item._normCat] || 9;
+      if (pa !== pb) return pa - pb;
+      return a.item.nombre.localeCompare(b.item.nombre);
+    });
   }
 
   const totalMatches = filtered.length;

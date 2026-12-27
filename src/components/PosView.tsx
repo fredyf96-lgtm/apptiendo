@@ -4,15 +4,16 @@ import {
   BookOpenCheck,
   ChevronDown,
   ChevronUp,
+  Filter,
   Flame,
   MessageCircle,
   Minus,
   Plus,
   Search,
   ShoppingBag,
+  SlidersHorizontal,
   Smartphone,
   Sparkles,
-  Tag,
   Trash2,
   UserCheck,
   X,
@@ -67,6 +68,8 @@ const QUICK_TYPES = [
   'Cerveza',
   'Pasta',
   'Jabón',
+  'Chocolate',
+  'Harina',
 ];
 
 interface QuickTopEntry {
@@ -94,10 +97,15 @@ export const PosView: React.FC<PosViewProps> = ({
   onCompleteSale,
   savingSale,
 }) => {
-  const [query, setQuery] = useState('');
+  // Separated search mode: Text Search vs. Consolidated Category / Type / Brand
+  const [searchMode, setSearchMode] = useState<'texto' | 'filtros'>('texto');
+  const [textQuery, setTextQuery] = useState('');
+
+  // Consolidated filters
   const [selectedCategory, setSelectedCategory] = useState('TODOS');
+  const [selectedType, setSelectedType] = useState('TODOS');
   const [selectedBrand, setSelectedBrand] = useState('TODAS');
-  const [resultLimit, setResultLimit] = useState(36);
+  const [resultLimit, setResultLimit] = useState(30);
 
   const [catalogResults, setCatalogResults] = useState<CatalogProduct[]>([]);
   const [brandFacets, setBrandFacets] = useState<BrandFacet[]>([]);
@@ -108,7 +116,9 @@ export const PosView: React.FC<PosViewProps> = ({
   const [topCount, setTopCount] = useState<15 | 20>(15);
   const [topExpanded, setTopExpanded] = useState(true);
 
+  // Cart & Mobile Floating Checkout Sheet
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [metodoPago, setMetodoPago] = useState<MetodoPago>('efectivo');
   const [whatsappInput, setWhatsappInput] = useState('');
   const [customerNameInput, setCustomerNameInput] = useState('');
@@ -120,22 +130,31 @@ export const PosView: React.FC<PosViewProps> = ({
   const [quickName, setQuickName] = useState('');
   const [quickPrice, setQuickPrice] = useState('');
 
-  // Reset brand and page size when main search or category changes
+  // Active query sent to API depending on selected search mode
+  const activeQuery =
+    searchMode === 'texto'
+      ? textQuery.trim()
+      : selectedType !== 'TODOS'
+      ? selectedType
+      : '';
+  const activeCategory = searchMode === 'filtros' ? selectedCategory : 'TODOS';
+  const activeBrand = searchMode === 'filtros' ? selectedBrand : 'TODAS';
+
   useEffect(() => {
     setSelectedBrand('TODAS');
-    setResultLimit(36);
-  }, [query, selectedCategory]);
+    setResultLimit(30);
+  }, [searchMode, selectedCategory, selectedType, textQuery]);
 
-  // Debounced search against the 20,250-item catalog API with brand facets
+  // Debounced search against the 20,250-item catalog API
   useEffect(() => {
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       setLoadingCatalog(true);
       try {
         const params = new URLSearchParams();
-        if (query.trim()) params.set('q', query.trim());
-        if (selectedCategory !== 'TODOS') params.set('categoria', selectedCategory);
-        if (selectedBrand !== 'TODAS') params.set('marca', selectedBrand);
+        if (activeQuery) params.set('q', activeQuery);
+        if (activeCategory !== 'TODOS') params.set('categoria', activeCategory);
+        if (activeBrand !== 'TODAS') params.set('marca', activeBrand);
         params.set('limit', String(resultLimit));
         const res = await fetch(`/api/catalogo/search?${params.toString()}`, {
           signal: controller.signal,
@@ -152,13 +171,13 @@ export const PosView: React.FC<PosViewProps> = ({
       } finally {
         setLoadingCatalog(false);
       }
-    }, 160);
+    }, 150);
 
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, selectedCategory, selectedBrand, resultLimit]);
+  }, [activeQuery, activeCategory, activeBrand, resultLimit]);
 
   // Dynamic Top 15 / 20 Quick-Access items that auto-update with every sale
   const quickTopItems = useMemo<QuickTopEntry[]>(() => {
@@ -192,7 +211,6 @@ export const PosView: React.FC<PosViewProps> = ({
     const usedCodes = new Set(fromInv.map((i) => i.codigo));
     const combined: QuickTopEntry[] = [...fromInv];
 
-    // Fill remaining slots up to topCount with real Colombian tienda staples
     for (const st of staples) {
       if (combined.length >= topCount) break;
       if (usedCodes.has(st.id)) continue;
@@ -215,7 +233,7 @@ export const PosView: React.FC<PosViewProps> = ({
   }, [inventario, ventas, staples, topCount]);
 
   const inventoryMatches = useMemo(() => {
-    const q = query
+    const q = activeQuery
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase()
@@ -223,14 +241,14 @@ export const PosView: React.FC<PosViewProps> = ({
     return inventario
       .filter((item) => {
         if (
-          selectedCategory !== 'TODOS' &&
-          item.categoria.toUpperCase() !== selectedCategory.toUpperCase()
+          activeCategory !== 'TODOS' &&
+          item.categoria.toUpperCase() !== activeCategory.toUpperCase()
         ) {
           return false;
         }
         if (
-          selectedBrand !== 'TODAS' &&
-          item.marca.toLowerCase() !== selectedBrand.toLowerCase()
+          activeBrand !== 'TODAS' &&
+          item.marca.toLowerCase() !== activeBrand.toLowerCase()
         ) {
           return false;
         }
@@ -242,15 +260,14 @@ export const PosView: React.FC<PosViewProps> = ({
         return q.split(/\s+/).every((tok) => hay.includes(tok));
       })
       .sort((a, b) => (b.ventasTotales || 0) - (a.ventasTotales || 0))
-      .slice(0, 16);
-  }, [inventario, query, selectedCategory, selectedBrand]);
+      .slice(0, 12);
+  }, [inventario, activeQuery, activeCategory, activeBrand]);
 
   const inventoryCodes = useMemo(
     () => new Set(inventario.map((i) => i.codigo)),
     [inventario]
   );
 
-  // Match customer automatically by WhatsApp digits
   const normalizedPhone = normalizeWhatsappCO(whatsappInput);
   const matchedCustomer = useMemo(() => {
     if (normalizedPhone.length < 7) return null;
@@ -455,35 +472,294 @@ export const PosView: React.FC<PosViewProps> = ({
       setWhatsappInput('');
       setCustomerNameInput('');
       setMetodoPago('efectivo');
+      setMobileCartOpen(false);
     }
   }
 
-  const categories = useMemo(() => {
-    const base = [{ categoria: 'TODOS', total: catalogStats?.total || 0 }];
-    if (catalogStats?.categorias) {
-      base.push(...catalogStats.categorias);
-    }
-    return base;
-  }, [catalogStats]);
-
   const realSalesTopCount = quickTopItems.filter((i) => i.isFromSales).length;
+  const hasActiveConsolidatedFilters =
+    selectedCategory !== 'TODOS' || selectedType !== 'TODOS' || selectedBrand !== 'TODAS';
+
+  // Reusable Checkout Content (rendered in desktop sticky sidebar AND mobile floating bottom sheet)
+  const renderCheckoutBody = () => (
+    <>
+      {cart.length === 0 ? (
+        <div className="empty-state" style={{ padding: '20px 10px' }}>
+          <ShoppingBag size={28} />
+          <h3>Toca productos para armar la cuenta</h3>
+          <p>
+            Cada venta actualiza tu Top 20, descuenta inventario y envía el comprobante
+            por WhatsApp en 1 toque.
+          </p>
+        </div>
+      ) : (
+        <div className="cart-list">
+          {cart.map((item) => (
+            <div key={item.key} className="cart-row">
+              <div className="cart-row-info">
+                <div className="cart-row-name" title={item.nombre}>
+                  {item.nombre}
+                </div>
+                <div className="cart-row-sub">
+                  <span>$</span>
+                  <input
+                    type="number"
+                    className="price-inline-input tabular"
+                    value={item.precioUnitario}
+                    min={0}
+                    step={50}
+                    onChange={(e) =>
+                      updateItemPrice(item.key, Number(e.target.value))
+                    }
+                    aria-label={`Precio de ${item.nombre}`}
+                  />
+                  <span
+                    className="tabular"
+                    style={{ fontWeight: 700, color: 'var(--ink-primary)' }}
+                  >
+                    = {formatCOP(item.precioUnitario * item.cantidad)}
+                  </span>
+                </div>
+              </div>
+              <div className="qty-control">
+                <button
+                  type="button"
+                  className="qty-btn"
+                  onClick={() => updateQty(item.key, -1)}
+                  aria-label="Restar uno"
+                >
+                  <Minus size={14} />
+                </button>
+                <span className="qty-val tabular">{item.cantidad}</span>
+                <button
+                  type="button"
+                  className="qty-btn"
+                  onClick={() => updateQty(item.key, 1)}
+                  aria-label="Sumar uno"
+                >
+                  <Plus size={14} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Payment Method */}
+      <div className="method-grid" role="radiogroup" aria-label="Forma de pago">
+        <button
+          type="button"
+          className={`method-btn efectivo ${metodoPago === 'efectivo' ? 'active' : ''}`}
+          onClick={() => setMetodoPago('efectivo')}
+        >
+          <Banknote size={18} />
+          Efectivo
+        </button>
+        <button
+          type="button"
+          className={`method-btn transferencia ${metodoPago === 'transferencia' ? 'active' : ''}`}
+          onClick={() => setMetodoPago('transferencia')}
+        >
+          <Smartphone size={18} />
+          Nequi / Transf.
+        </button>
+        <button
+          type="button"
+          className={`method-btn fiado ${metodoPago === 'fiado' ? 'active' : ''}`}
+          onClick={() => setMetodoPago('fiado')}
+        >
+          <BookOpenCheck size={18} />
+          Fiado
+        </button>
+      </div>
+
+      {/* WhatsApp-first customer input */}
+      <div className="field">
+        <label htmlFor="pos-whatsapp-input">
+          <span>
+            WhatsApp del cliente{' '}
+            {metodoPago === 'fiado' ? '(obligatorio)' : '(opcional)'}
+          </span>
+          {normalizedPhone.length >= 7 && (
+            <span style={{ color: 'var(--wa-green-dark)' }}>
+              {formatWhatsappDisplay(normalizedPhone)}
+            </span>
+          )}
+        </label>
+        <div className="phone-input-group">
+          <span className="phone-prefix">
+            <MessageCircle size={14} />
+            +57
+          </span>
+          <input
+            id="pos-whatsapp-input"
+            type="tel"
+            inputMode="numeric"
+            placeholder="313 273 9519"
+            value={whatsappInput}
+            onChange={(e) => setWhatsappInput(e.target.value)}
+          />
+        </div>
+      </div>
+
+      {matchedCustomer ? (
+        <div
+          className={`customer-match-box ${matchedCustomer.saldoDeuda > 0 ? 'has-debt' : ''}`}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+            <UserCheck size={16} />
+            <div style={{ minWidth: 0 }}>
+              <strong>{matchedCustomer.nombre}</strong>
+              <div style={{ fontSize: '0.75rem' }}>
+                {matchedCustomer.saldoDeuda > 0
+                  ? `Saldo actual: ${formatCOP(matchedCustomer.saldoDeuda)}`
+                  : 'Cliente al día ($0 pendiente)'}
+              </div>
+            </div>
+          </div>
+          {metodoPago === 'fiado' && (
+            <span style={{ fontWeight: 800, fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
+              Nuevo: {formatCOP(matchedCustomer.saldoDeuda + cartTotal)}
+            </span>
+          )}
+        </div>
+      ) : (
+        normalizedPhone.length >= 7 && (
+          <div className="field">
+            <label htmlFor="pos-customer-name">Nombre del cliente nuevo</label>
+            <input
+              id="pos-customer-name"
+              type="text"
+              className="input"
+              placeholder="Ej: Doña Marta, Don Carlos..."
+              value={customerNameInput}
+              onChange={(e) => setCustomerNameInput(e.target.value)}
+              maxLength={100}
+            />
+          </div>
+        )
+      )}
+
+      {metodoPago === 'fiado' && !whatsappInput && clientes.length > 0 && (
+        <div style={{ marginBottom: 11 }}>
+          <div
+            style={{
+              fontSize: '0.74rem',
+              fontWeight: 700,
+              color: 'var(--ink-muted)',
+              marginBottom: 6,
+            }}
+          >
+            Clientes frecuentes:
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {clientes.slice(0, 6).map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className="chip"
+                onClick={() => {
+                  setWhatsappInput(
+                    c.whatsapp.startsWith('57') ? c.whatsapp.slice(2) : c.whatsapp
+                  );
+                  setCustomerNameInput(c.nombre);
+                }}
+              >
+                {c.nombre}
+                {c.saldoDeuda > 0 ? ` · ${formatCOP(c.saldoDeuda)}` : ''}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {normalizedPhone.length >= 7 && (
+        <label className="wa-toggle">
+          <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+            <MessageCircle size={16} />
+            Enviar comprobante por WhatsApp
+          </span>
+          <input
+            type="checkbox"
+            checked={sendWhatsapp}
+            onChange={(e) => setSendWhatsapp(e.target.checked)}
+          />
+        </label>
+      )}
+
+      {formError && (
+        <div
+          role="alert"
+          style={{
+            background: 'var(--crimson-soft)',
+            color: 'var(--crimson-ink)',
+            padding: '9px 12px',
+            borderRadius: 10,
+            fontSize: '0.82rem',
+            fontWeight: 600,
+            marginBottom: 10,
+          }}
+        >
+          {formError}
+        </div>
+      )}
+
+      <div className="checkout-total-bar">
+        <span className="checkout-total-label">Total a cobrar</span>
+        <span className="checkout-total-val tabular">{formatCOP(cartTotal)}</span>
+      </div>
+
+      <button
+        id="pos-checkout-btn"
+        type="button"
+        className={`btn btn-block ${
+          metodoPago === 'fiado'
+            ? 'btn-amber'
+            : normalizedPhone.length >= 7 && sendWhatsapp
+            ? 'btn-wa'
+            : 'btn-primary'
+        }`}
+        disabled={savingSale || cart.length === 0}
+        onClick={handleCheckout}
+        style={{ padding: '14px 18px', fontSize: '0.96rem' }}
+      >
+        {savingSale ? (
+          'Registrando...'
+        ) : metodoPago === 'fiado' ? (
+          <>
+            <BookOpenCheck size={18} />
+            Anotar Fiado{' '}
+            {normalizedPhone.length >= 7 && sendWhatsapp ? 'y Enviar WhatsApp' : ''}
+          </>
+        ) : normalizedPhone.length >= 7 && sendWhatsapp ? (
+          <>
+            <MessageCircle size={18} />
+            Cobrar y Enviar por WhatsApp
+          </>
+        ) : (
+          <>
+            <Banknote size={18} />
+            Registrar Venta ({formatCOP(cartTotal)})
+          </>
+        )}
+      </button>
+    </>
+  );
 
   return (
     <div className="pos-grid">
-      {/* Left: Dynamic Top 15/20 Quick-Bill + Type/Brand Search */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* Left: Dynamic Top 15/20 + Separated Search (Text vs. Consolidated Filters) */}
+      <div className="pos-main-col">
         {/* Dynamic Top 15 / 20 Quick-Access Panel */}
         <section className="panel" aria-label="Acceso rápido más vendidos">
-          <div className="panel-header" style={{ padding: '12px 16px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <h2 className="panel-title" style={{ fontSize: '0.96rem' }}>
-                <Flame size={18} color="var(--amber)" />
-                Acceso Rápido · Top {topCount} Más Vendidos
+          <div className="panel-header" style={{ padding: '11px 14px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', minWidth: 0 }}>
+              <h2 className="panel-title" style={{ fontSize: '0.94rem' }}>
+                <Flame size={17} color="var(--amber)" />
+                Top {topCount} Rápidos
               </h2>
-              <span className="mora-badge ok" style={{ fontSize: '0.7rem' }}>
-                {realSalesTopCount > 0
-                  ? `${realSalesTopCount} actualizados con tus ventas`
-                  : 'Se actualiza automático al vender'}
+              <span className="mora-badge ok" style={{ fontSize: '0.68rem' }}>
+                {realSalesTopCount > 0 ? `${realSalesTopCount} de tus ventas` : 'Auto-actualizable'}
               </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -491,18 +767,18 @@ export const PosView: React.FC<PosViewProps> = ({
                 <button
                   type="button"
                   className={`subtab ${topCount === 15 ? 'active' : ''}`}
-                  style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+                  style={{ padding: '4px 9px', fontSize: '0.74rem' }}
                   onClick={() => setTopCount(15)}
                 >
-                  Top 15
+                  15
                 </button>
                 <button
                   type="button"
                   className={`subtab ${topCount === 20 ? 'active' : ''}`}
-                  style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+                  style={{ padding: '4px 9px', fontSize: '0.74rem' }}
                   onClick={() => setTopCount(20)}
                 >
-                  Top 20
+                  20
                 </button>
               </div>
               <button
@@ -518,7 +794,7 @@ export const PosView: React.FC<PosViewProps> = ({
           </div>
 
           {topExpanded && (
-            <div className="panel-body" style={{ padding: '12px 14px' }}>
+            <div className="panel-body" style={{ padding: '10px 12px' }}>
               <div className="quick-top-grid">
                 {quickTopItems.map((entry, idx) => (
                   <button
@@ -547,24 +823,44 @@ export const PosView: React.FC<PosViewProps> = ({
           )}
         </section>
 
-        {/* Smart Search by Article Type + Brand Facets */}
-        <section className="panel" aria-label="Buscador rápido por tipo y marca">
-          <div className="panel-header">
-            <h2 className="panel-title">
-              <ShoppingBag size={18} />
-              Buscar por Tipo de Artículo y Marca
-            </h2>
+        {/* Separated Catalog Explorer: Mode 1 Text Search | Mode 2 Consolidated Category/Type/Brand */}
+        <section className="panel" aria-label="Catálogo y buscador">
+          <div className="panel-header" style={{ padding: '12px 14px' }}>
+            <div className="search-mode-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={searchMode === 'texto'}
+                className={`search-mode-btn ${searchMode === 'texto' ? 'active' : ''}`}
+                onClick={() => setSearchMode('texto')}
+              >
+                <Search size={15} />
+                Buscar por texto
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={searchMode === 'filtros'}
+                className={`search-mode-btn ${searchMode === 'filtros' ? 'active' : ''}`}
+                onClick={() => setSearchMode('filtros')}
+              >
+                <SlidersHorizontal size={15} />
+                Categoría · Tipo · Marca
+                {hasActiveConsolidatedFilters && <span className="filter-dot" />}
+              </button>
+            </div>
+
             <button
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={() => setShowQuickAdd((v) => !v)}
             >
-              <Plus size={15} />
+              <Plus size={14} />
               Venta libre
             </button>
           </div>
 
-          <div className="panel-body">
+          <div className="panel-body" style={{ padding: '12px 14px' }}>
             {showQuickAdd && (
               <form
                 onSubmit={handleAddQuickManual}
@@ -572,7 +868,7 @@ export const PosView: React.FC<PosViewProps> = ({
                   background: 'var(--bg-subtle)',
                   padding: 12,
                   borderRadius: 12,
-                  marginBottom: 14,
+                  marginBottom: 12,
                   display: 'flex',
                   gap: 8,
                   flexWrap: 'wrap',
@@ -581,10 +877,10 @@ export const PosView: React.FC<PosViewProps> = ({
                 <input
                   type="text"
                   className="input"
-                  placeholder="Ej: Pan fresco, Recarga, Bolsa de hielo..."
+                  placeholder="Ej: Pan fresco, Recarga, Hielo..."
                   value={quickName}
                   onChange={(e) => setQuickName(e.target.value)}
-                  style={{ flex: '2 1 180px' }}
+                  style={{ flex: '2 1 160px' }}
                   required
                 />
                 <input
@@ -595,7 +891,7 @@ export const PosView: React.FC<PosViewProps> = ({
                   onChange={(e) => setQuickPrice(e.target.value)}
                   min={50}
                   step={50}
-                  style={{ flex: '1 1 110px' }}
+                  style={{ flex: '1 1 100px' }}
                   required
                 />
                 <button type="submit" className="btn btn-primary btn-sm">
@@ -604,95 +900,126 @@ export const PosView: React.FC<PosViewProps> = ({
               </form>
             )}
 
-            <div className="search-wrap">
-              <Search size={18} className="search-icon" />
-              <input
-                id="pos-search-input"
-                type="search"
-                className="search-input"
-                placeholder={`Escribe el tipo de artículo (ej: arroz, aceite, leche, café, huevos)...`}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                autoComplete="off"
-              />
-              {query && (
-                <button
-                  type="button"
-                  className="search-clear"
-                  onClick={() => setQuery('')}
-                  aria-label="Limpiar búsqueda"
-                >
-                  <X size={14} />
-                </button>
-              )}
-            </div>
-
-            {/* 1-tap Article Type Shortcuts */}
-            <div className="chip-row" aria-label="Tipos de artículo rápidos">
-              {QUICK_TYPES.map((t) => {
-                const isActive = query.trim().toLowerCase() === t.toLowerCase();
-                return (
-                  <button
-                    key={t}
-                    type="button"
-                    className={`chip type-chip ${isActive ? 'active' : ''}`}
-                    onClick={() => {
-                      setSelectedCategory('TODOS');
-                      setQuery(isActive ? '' : t);
-                    }}
-                  >
-                    {t}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Dynamic Brand Facets when searching a type (e.g. "arroz" -> Roa, Diana, Supremo...) */}
-            {query.trim() && brandFacets.length > 1 && (
-              <div className="brand-filter-box">
-                <div className="brand-filter-label">
-                  <Tag size={13} />
-                  Marcas de "{query.trim()}":
-                </div>
-                <div className="chip-row" style={{ padding: '4px 0 2px' }}>
+            {/* MODE 1: Pure Text Search */}
+            {searchMode === 'texto' ? (
+              <div className="search-wrap">
+                <Search size={18} className="search-icon" />
+                <input
+                  id="pos-search-input"
+                  type="search"
+                  className="search-input"
+                  placeholder="Escribe nombre, marca o código (ej: arroz diana, coca cola)..."
+                  value={textQuery}
+                  onChange={(e) => setTextQuery(e.target.value)}
+                  autoComplete="off"
+                />
+                {textQuery && (
                   <button
                     type="button"
-                    className={`chip ${selectedBrand === 'TODAS' ? 'active' : ''}`}
-                    onClick={() => setSelectedBrand('TODAS')}
+                    className="search-clear"
+                    onClick={() => setTextQuery('')}
+                    aria-label="Limpiar búsqueda"
                   >
-                    Todas ({brandFacets.reduce((acc, b) => acc + b.total, 0)})
+                    <X size={14} />
                   </button>
-                  {brandFacets.map((b) => (
-                    <button
-                      key={b.marca}
-                      type="button"
-                      className={`chip ${selectedBrand === b.marca ? 'active' : ''}`}
-                      onClick={() =>
-                        setSelectedBrand(selectedBrand === b.marca ? 'TODAS' : b.marca)
-                      }
-                    >
-                      {b.marca} ({b.total})
-                    </button>
-                  ))}
-                </div>
+                )}
               </div>
-            )}
+            ) : (
+              /* MODE 2: Consolidated Category + Article Type + Dynamic Brand */
+              <div className="consolidated-filter-box">
+                <div className="filter-select-grid">
+                  <div className="filter-field">
+                    <label htmlFor="flt-cat">Categoría</label>
+                    <select
+                      id="flt-cat"
+                      className="select"
+                      value={selectedCategory}
+                      onChange={(e) => setSelectedCategory(e.target.value)}
+                    >
+                      <option value="TODOS">
+                        Todas ({(catalogStats?.total || 20250).toLocaleString('es-CO')})
+                      </option>
+                      {catalogStats?.categorias.map((cat) => (
+                        <option key={cat.categoria} value={cat.categoria}>
+                          {cat.categoria} ({cat.total.toLocaleString('es-CO')})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-            {/* Category filter */}
-            {!query.trim() && (
-              <div className="chip-row" role="tablist" aria-label="Categorías">
-                {categories.map((cat) => (
-                  <button
-                    key={cat.categoria}
-                    type="button"
-                    className={`chip ${selectedCategory === cat.categoria ? 'active' : ''}`}
-                    onClick={() => setSelectedCategory(cat.categoria)}
-                  >
-                    {cat.categoria === 'TODOS'
-                      ? `Todos (${cat.total.toLocaleString('es-CO')})`
-                      : cat.categoria}
-                  </button>
-                ))}
+                  <div className="filter-field">
+                    <label htmlFor="flt-type">Tipo de artículo</label>
+                    <select
+                      id="flt-type"
+                      className="select"
+                      value={selectedType}
+                      onChange={(e) => setSelectedType(e.target.value)}
+                    >
+                      <option value="TODOS">Todos los tipos</option>
+                      {QUICK_TYPES.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="filter-field">
+                    <label htmlFor="flt-brand">
+                      Marca {brandFacets.length > 0 ? `(${brandFacets.length})` : ''}
+                    </label>
+                    <select
+                      id="flt-brand"
+                      className="select"
+                      value={selectedBrand}
+                      onChange={(e) => setSelectedBrand(e.target.value)}
+                    >
+                      <option value="TODAS">Todas las marcas</option>
+                      {brandFacets.map((b) => (
+                        <option key={b.marca} value={b.marca}>
+                          {b.marca} ({b.total})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Quick 1-tap Type Pills inside Filter Mode */}
+                <div className="chip-row" style={{ paddingTop: 10 }}>
+                  {QUICK_TYPES.slice(0, 10).map((t) => {
+                    const active = selectedType === t;
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        className={`chip ${active ? 'active' : ''}`}
+                        onClick={() => setSelectedType(active ? 'TODOS' : t)}
+                      >
+                        {t}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {hasActiveConsolidatedFilters && (
+                  <div className="active-filters-foot">
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <Filter size={13} />
+                      {catalogTotalMatches.toLocaleString('es-CO')} artículos coinciden
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => {
+                        setSelectedCategory('TODOS');
+                        setSelectedType('TODOS');
+                        setSelectedBrand('TODAS');
+                      }}
+                    >
+                      Limpiar filtros
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -700,7 +1027,7 @@ export const PosView: React.FC<PosViewProps> = ({
               <>
                 <div className="section-sublabel">
                   <span>En tu inventario ({inventoryMatches.length})</span>
-                  <span>Toca para agregar</span>
+                  <span>Toca para sumar</span>
                 </div>
                 <div className="product-grid">
                   {inventoryMatches.map((item) => {
@@ -716,10 +1043,10 @@ export const PosView: React.FC<PosViewProps> = ({
                           <div className="product-meta-top">
                             <span className="cat-tag">{item.marca || item.categoria}</span>
                             <span className={`stock-pill ${isLow ? 'low' : ''}`}>
-                              Stock: {item.stock}
+                              {item.stock} uds
                             </span>
                           </div>
-                          <div className="product-name" style={{ marginTop: 6 }}>
+                          <div className="product-name" style={{ marginTop: 5 }}>
                             {item.nombre}
                           </div>
                           <div className="product-brand">
@@ -732,7 +1059,7 @@ export const PosView: React.FC<PosViewProps> = ({
                             {formatCOP(item.precioVenta)}
                           </span>
                           <span className="add-circle" aria-hidden="true">
-                            <Plus size={16} />
+                            <Plus size={15} />
                           </span>
                         </div>
                       </button>
@@ -744,18 +1071,18 @@ export const PosView: React.FC<PosViewProps> = ({
 
             <div className="section-sublabel">
               <span>
-                {query.trim()
-                  ? `Todos los tipos y marcas de "${query.trim()}" (${catalogTotalMatches.toLocaleString('es-CO')} encontrados)`
-                  : `Catálogo maestro (${(catalogStats?.total || 20250).toLocaleString('es-CO')} productos)`}
+                {activeQuery || hasActiveConsolidatedFilters
+                  ? `Resultados (${catalogTotalMatches.toLocaleString('es-CO')})`
+                  : `Catálogo maestro (${(catalogStats?.total || 20250).toLocaleString('es-CO')})`}
               </span>
               {loadingCatalog && <span>Buscando...</span>}
             </div>
 
             {catalogResults.length === 0 && !loadingCatalog ? (
               <div className="empty-state">
-                <Search size={28} />
-                <h3>Sin resultados para "{query}"</h3>
-                <p>Prueba con otra palabra o usa "Venta libre" arriba para cobrar al instante.</p>
+                <Search size={26} />
+                <h3>Sin resultados con este filtro</h3>
+                <p>Prueba otra palabra o usa "Venta libre" para cobrar al instante.</p>
               </div>
             ) : (
               <>
@@ -774,7 +1101,7 @@ export const PosView: React.FC<PosViewProps> = ({
                             <span className="cat-tag">{prod.marca || prod.categoria}</span>
                             <span className="stock-pill catalog">Catálogo</span>
                           </div>
-                          <div className="product-name" style={{ marginTop: 6 }}>
+                          <div className="product-name" style={{ marginTop: 5 }}>
                             {prod.nombre}
                           </div>
                           <div className="product-brand">
@@ -787,7 +1114,7 @@ export const PosView: React.FC<PosViewProps> = ({
                             {formatCOP(prod.precio)}
                           </span>
                           <span className="add-circle" aria-hidden="true">
-                            <Plus size={16} />
+                            <Plus size={15} />
                           </span>
                         </div>
                       </button>
@@ -799,9 +1126,9 @@ export const PosView: React.FC<PosViewProps> = ({
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
-                      onClick={() => setResultLimit((prev) => Math.min(150, prev + 48))}
+                      onClick={() => setResultLimit((prev) => Math.min(150, prev + 36))}
                     >
-                      Ver más resultados ({catalogResults.length} de{' '}
+                      Ver más ({catalogResults.length} de{' '}
                       {catalogTotalMatches.toLocaleString('es-CO')})
                     </button>
                   </div>
@@ -812,8 +1139,8 @@ export const PosView: React.FC<PosViewProps> = ({
         </section>
       </div>
 
-      {/* Right: Fast Checkout & Automatic WhatsApp */}
-      <aside className="panel cart-panel" aria-label="Cuenta actual y cobro">
+      {/* Desktop Right Sticky Checkout Column */}
+      <aside className="panel cart-panel desktop-cart-only" aria-label="Cuenta actual y cobro">
         <div className="panel-header">
           <h2 className="panel-title">
             <Sparkles size={18} />
@@ -831,270 +1158,64 @@ export const PosView: React.FC<PosViewProps> = ({
             </button>
           )}
         </div>
+        <div className="panel-body">{renderCheckoutBody()}</div>
+      </aside>
 
-        <div className="panel-body">
-          {cart.length === 0 ? (
-            <div className="empty-state" style={{ padding: '22px 10px' }}>
-              <ShoppingBag size={30} />
-              <h3>Toca un producto del Top o del buscador</h3>
-              <p>
-                Cada venta actualiza tu Top 20 más vendidos, descuenta inventario y prepara
-                el comprobante por WhatsApp en 1 toque.
-              </p>
-            </div>
-          ) : (
-            <div className="cart-list">
-              {cart.map((item) => (
-                <div key={item.key} className="cart-row">
-                  <div className="cart-row-info">
-                    <div className="cart-row-name" title={item.nombre}>
-                      {item.nombre}
-                    </div>
-                    <div className="cart-row-sub">
-                      <span>Precio:</span>
-                      <input
-                        type="number"
-                        className="price-inline-input tabular"
-                        value={item.precioUnitario}
-                        min={0}
-                        step={50}
-                        onChange={(e) =>
-                          updateItemPrice(item.key, Number(e.target.value))
-                        }
-                        aria-label={`Precio de ${item.nombre}`}
-                      />
-                      <span
-                        className="tabular"
-                        style={{ fontWeight: 700, color: 'var(--ink-primary)' }}
-                      >
-                        = {formatCOP(item.precioUnitario * item.cantidad)}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="qty-control">
-                    <button
-                      type="button"
-                      className="qty-btn"
-                      onClick={() => updateQty(item.key, -1)}
-                      aria-label="Restar uno"
-                    >
-                      <Minus size={14} />
-                    </button>
-                    <span className="qty-val tabular">{item.cantidad}</span>
-                    <button
-                      type="button"
-                      className="qty-btn"
-                      onClick={() => updateQty(item.key, 1)}
-                      aria-label="Sumar uno"
-                    >
-                      <Plus size={14} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Payment Method */}
-          <div className="method-grid" role="radiogroup" aria-label="Forma de pago">
-            <button
-              type="button"
-              className={`method-btn efectivo ${metodoPago === 'efectivo' ? 'active' : ''}`}
-              onClick={() => setMetodoPago('efectivo')}
-            >
-              <Banknote size={18} />
-              Efectivo
-            </button>
-            <button
-              type="button"
-              className={`method-btn transferencia ${metodoPago === 'transferencia' ? 'active' : ''}`}
-              onClick={() => setMetodoPago('transferencia')}
-            >
-              <Smartphone size={18} />
-              Nequi / Transf.
-            </button>
-            <button
-              type="button"
-              className={`method-btn fiado ${metodoPago === 'fiado' ? 'active' : ''}`}
-              onClick={() => setMetodoPago('fiado')}
-            >
-              <BookOpenCheck size={18} />
-              Fiado
-            </button>
+      {/* Mobile / Tablet Floating Pay Bar — Always accessible without scrolling down! */}
+      <div className={`floating-pay-bar ${cart.length > 0 ? 'has-items' : ''}`}>
+        <div className="floating-pay-inner">
+          <div className="floating-pay-summary">
+            <span className="floating-pay-count">
+              <ShoppingBag size={15} />
+              {totalUnits} {totalUnits === 1 ? 'producto' : 'productos'}
+            </span>
+            <strong className="floating-pay-total tabular">{formatCOP(cartTotal)}</strong>
           </div>
-
-          {/* WhatsApp-first customer input */}
-          <div className="field">
-            <label htmlFor="pos-whatsapp-input">
-              <span>
-                WhatsApp del cliente{' '}
-                {metodoPago === 'fiado' ? '(obligatorio)' : '(opcional)'}
-              </span>
-              {normalizedPhone.length >= 7 && (
-                <span style={{ color: 'var(--wa-green-dark)' }}>
-                  {formatWhatsappDisplay(normalizedPhone)}
-                </span>
-              )}
-            </label>
-            <div className="phone-input-group">
-              <span className="phone-prefix">
-                <MessageCircle size={14} />
-                +57
-              </span>
-              <input
-                id="pos-whatsapp-input"
-                type="tel"
-                inputMode="numeric"
-                placeholder="313 273 9519"
-                value={whatsappInput}
-                onChange={(e) => setWhatsappInput(e.target.value)}
-              />
-            </div>
-          </div>
-
-          {matchedCustomer ? (
-            <div
-              className={`customer-match-box ${matchedCustomer.saldoDeuda > 0 ? 'has-debt' : ''}`}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                <UserCheck size={16} />
-                <div>
-                  <strong>{matchedCustomer.nombre}</strong>
-                  <div style={{ fontSize: '0.75rem' }}>
-                    {matchedCustomer.saldoDeuda > 0
-                      ? `Saldo fiado actual: ${formatCOP(matchedCustomer.saldoDeuda)}`
-                      : 'Cliente al día ($0 pendiente)'}
-                  </div>
-                </div>
-              </div>
-              {metodoPago === 'fiado' && (
-                <span style={{ fontWeight: 800, fontSize: '0.78rem' }}>
-                  Nuevo: {formatCOP(matchedCustomer.saldoDeuda + cartTotal)}
-                </span>
-              )}
-            </div>
-          ) : (
-            normalizedPhone.length >= 7 && (
-              <div className="field">
-                <label htmlFor="pos-customer-name">Nombre del cliente nuevo</label>
-                <input
-                  id="pos-customer-name"
-                  type="text"
-                  className="input"
-                  placeholder="Ej: Doña Marta, Don Carlos..."
-                  value={customerNameInput}
-                  onChange={(e) => setCustomerNameInput(e.target.value)}
-                  maxLength={100}
-                />
-              </div>
-            )
-          )}
-
-          {metodoPago === 'fiado' && !whatsappInput && clientes.length > 0 && (
-            <div style={{ marginBottom: 11 }}>
-              <div
-                style={{
-                  fontSize: '0.74rem',
-                  fontWeight: 700,
-                  color: 'var(--ink-muted)',
-                  marginBottom: 6,
-                }}
-              >
-                Clientes frecuentes:
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {clientes.slice(0, 6).map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    className="chip"
-                    onClick={() => {
-                      setWhatsappInput(
-                        c.whatsapp.startsWith('57') ? c.whatsapp.slice(2) : c.whatsapp
-                      );
-                      setCustomerNameInput(c.nombre);
-                    }}
-                  >
-                    {c.nombre}
-                    {c.saldoDeuda > 0 ? ` · ${formatCOP(c.saldoDeuda)}` : ''}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {normalizedPhone.length >= 7 && (
-            <label className="wa-toggle">
-              <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                <MessageCircle size={16} />
-                Enviar comprobante por WhatsApp
-              </span>
-              <input
-                type="checkbox"
-                checked={sendWhatsapp}
-                onChange={(e) => setSendWhatsapp(e.target.checked)}
-              />
-            </label>
-          )}
-
-          {formError && (
-            <div
-              role="alert"
-              style={{
-                background: 'var(--crimson-soft)',
-                color: 'var(--crimson-ink)',
-                padding: '9px 12px',
-                borderRadius: 10,
-                fontSize: '0.82rem',
-                fontWeight: 600,
-                marginBottom: 10,
-              }}
-            >
-              {formError}
-            </div>
-          )}
-
-          <div className="checkout-total-bar">
-            <span className="checkout-total-label">Total a cobrar</span>
-            <span className="checkout-total-val tabular">{formatCOP(cartTotal)}</span>
-          </div>
-
           <button
-            id="pos-checkout-btn"
             type="button"
-            className={`btn btn-block ${
-              metodoPago === 'fiado'
-                ? 'btn-amber'
-                : normalizedPhone.length >= 7 && sendWhatsapp
-                ? 'btn-wa'
-                : 'btn-primary'
-            }`}
-            disabled={savingSale || cart.length === 0}
-            onClick={handleCheckout}
-            style={{ padding: '14px 18px', fontSize: '0.96rem' }}
+            className="btn btn-primary floating-pay-cta"
+            onClick={() => setMobileCartOpen(true)}
           >
-            {savingSale ? (
-              'Registrando...'
-            ) : metodoPago === 'fiado' ? (
-              <>
-                <BookOpenCheck size={18} />
-                Anotar Fiado{' '}
-                {normalizedPhone.length >= 7 && sendWhatsapp ? 'y Enviar WhatsApp' : ''}
-              </>
-            ) : normalizedPhone.length >= 7 && sendWhatsapp ? (
-              <>
-                <MessageCircle size={18} />
-                Cobrar y Enviar por WhatsApp
-              </>
-            ) : (
-              <>
-                <Banknote size={18} />
-                Registrar Venta ({formatCOP(cartTotal)})
-              </>
-            )}
+            <Banknote size={18} />
+            {cart.length > 0 ? 'Pagar / Cobrar' : 'Ver Cuenta'}
           </button>
         </div>
-      </aside>
+      </div>
+
+      {/* Mobile / Tablet Checkout Bottom Sheet */}
+      {mobileCartOpen && (
+        <div className="sheet-backdrop" onClick={() => setMobileCartOpen(false)}>
+          <div className="sheet-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <ShoppingBag size={18} />
+                Cobrar Cuenta
+                {totalUnits > 0 && <span className="nav-badge">{totalUnits} uds</span>}
+              </h3>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {cart.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setCart([])}
+                  >
+                    Vaciar
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setMobileCartOpen(false)}
+                  aria-label="Cerrar cobro"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            <div className="modal-body">{renderCheckoutBody()}</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

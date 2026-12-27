@@ -754,7 +754,7 @@ export function App() {
                 title="Abrir Coach IA APPTIENDO"
               >
                 <Sparkles size={15} />
-                <span className="hide-xs">Coach IA</span>
+                <span>Coach IA</span>
               </button>
             )}
             <button
@@ -764,7 +764,7 @@ export function App() {
               aria-label="Configurar mi tienda"
               onClick={() => setShowTiendaModal(true)}
             >
-              <Settings size={18} />
+              <Settings size={17} />
             </button>
             {user ? (
               <button
@@ -791,11 +791,62 @@ export function App() {
                 onClick={() => ensureSignedIn()}
               >
                 <LogIn size={15} />
-                Iniciar sesión con Google
+                <span>Entrar</span>
               </button>
             )}
           </div>
         </div>
+
+        {/* Fixed Top Navigation Tabs for Mobile & Tablet */}
+        <nav
+          className={`mobile-top-nav ${isAdmin ? 'cols-5' : 'cols-4'}`}
+          aria-label="Navegación rápida superior"
+        >
+          <button
+            type="button"
+            className={`mobile-top-tab ${activeTab === 'vender' ? 'active' : ''}`}
+            onClick={() => setActiveTab('vender')}
+          >
+            <ShoppingBag size={15} />
+            <span>Vender</span>
+          </button>
+          <button
+            type="button"
+            className={`mobile-top-tab ${activeTab === 'fiados' ? 'active' : ''}`}
+            onClick={() => setActiveTab('fiados')}
+          >
+            <BookOpenCheck size={15} />
+            <span>
+              Fiados{quickStats.deudoresCount > 0 ? ` (${quickStats.deudoresCount})` : ''}
+            </span>
+          </button>
+          <button
+            type="button"
+            className={`mobile-top-tab ${activeTab === 'inventario' ? 'active' : ''}`}
+            onClick={() => setActiveTab('inventario')}
+          >
+            <Boxes size={15} />
+            <span>Stock</span>
+          </button>
+          <button
+            type="button"
+            className={`mobile-top-tab ${activeTab === 'indicadores' ? 'active' : ''}`}
+            onClick={() => setActiveTab('indicadores')}
+          >
+            <BarChart3 size={15} />
+            <span>Reportes</span>
+          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              className={`mobile-top-tab ${activeTab === 'admin' ? 'active' : ''}`}
+              onClick={() => setActiveTab('admin')}
+            >
+              <ShieldCheck size={15} />
+              <span>Admin</span>
+            </button>
+          )}
+        </nav>
 
         {/* Admin Demo Switcher Strip (Only visible to Administrator!) */}
         {isAdmin && (
@@ -803,7 +854,7 @@ export function App() {
             <div className="admin-demo-inner">
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
                 <ShieldCheck size={15} />
-                Modo Administrador · Simular versión comercial:
+                Modo Admin · Simular plan:
               </span>
               <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                 {(['basico', 'pro', 'top'] as PlanTier[]).map((t) => (
@@ -813,7 +864,7 @@ export function App() {
                     className={`demo-tier-btn ${adminPreviewPlan === t ? 'active' : ''}`}
                     onClick={() => setAdminPreviewPlan(t)}
                   >
-                    {PLANS[t].nombre}
+                    {PLANS[t].badge}
                   </button>
                 ))}
                 <button
@@ -821,7 +872,7 @@ export function App() {
                   className="demo-tier-btn manage"
                   onClick={() => setActiveTab('admin')}
                 >
-                  Gestionar perfiles ({allProfiles.length})
+                  Perfiles ({allProfiles.length})
                 </button>
               </div>
             </div>
@@ -839,7 +890,7 @@ export function App() {
               rel="noopener noreferrer"
               className="banner-link"
             >
-              Abrir en el navegador para iniciar sesión
+              Abrir en el navegador
               <ExternalLink size={14} />
             </a>
           )}
@@ -849,9 +900,8 @@ export function App() {
       {authReady && !user && !authNotice && (
         <div className="status-banner info">
           <span>
-            Prueba el mostrador con el Top 15/20 y los{' '}
-            {(catalogStats?.total || 20250).toLocaleString('es-CO')} productos. Al guardar tu
-            primera venta o cliente, inicia sesión con Google para sincronizar tu tienda.
+            Explora tus {(catalogStats?.total || 20250).toLocaleString('es-CO')} productos. Al
+            cobrar o guardar, inicia sesión con Google para respaldar tu tienda.
           </span>
           {isEmbeddedPreview() && (
             <a
@@ -904,33 +954,33 @@ export function App() {
                       {formatCOP(quickStats.ventasHoy)}
                     </div>
                     <div className="strip-sub">
-                      {quickStats.numVentasHoy} tickets registrados hoy
+                      {quickStats.numVentasHoy} tickets hoy
                     </div>
                   </div>
                   <div className="strip-card">
-                    <div className="strip-label">Cartera por cobrar</div>
+                    <div className="strip-label">Por cobrar</div>
                     <div className="strip-value amber tabular">
                       {formatCOP(quickStats.totalFiados)}
                     </div>
                     <div className="strip-sub">
-                      {quickStats.deudoresCount} vecinos con saldo
+                      {quickStats.deudoresCount} con saldo
                     </div>
                   </div>
                   <div className="strip-card">
-                    <div className="strip-label">Mi inventario activo</div>
+                    <div className="strip-label">Mi inventario</div>
                     <div className="strip-value tabular">{inventario.length}</div>
                     <div className="strip-sub">
                       {quickStats.stockBajo > 0
-                        ? `${quickStats.stockBajo} con stock bajo`
-                        : 'Todo con buen stock'}
+                        ? `${quickStats.stockBajo} stock bajo`
+                        : 'Stock al día'}
                     </div>
                   </div>
                   <div className="strip-card">
-                    <div className="strip-label">Catálogo maestro</div>
+                    <div className="strip-label">Catálogo</div>
                     <div className="strip-value tabular">
                       {(catalogStats?.total || 20250).toLocaleString('es-CO')}
                     </div>
-                    <div className="strip-sub">Búsqueda rápida por tipo y marca</div>
+                    <div className="strip-sub">Productos listos</div>
                   </div>
                 </div>
 
@@ -1001,8 +1051,8 @@ export function App() {
         )}
       </main>
 
-      {/* Floating Coach IA Launcher for Top Plan */}
-      {canUseAiCoach && !isLicensePaused && (
+      {/* Floating Coach IA Launcher (Desktop & non-POS views) */}
+      {canUseAiCoach && !isLicensePaused && activeTab !== 'vender' && (
         <button
           type="button"
           className="ai-fab"
@@ -1013,55 +1063,6 @@ export function App() {
           <span>Coach IA</span>
         </button>
       )}
-
-      {/* Mobile Bottom Navigation */}
-      <nav
-        className={`mobile-nav ${isAdmin ? 'cols-5' : ''}`}
-        aria-label="Menú móvil"
-      >
-        <button
-          type="button"
-          className={`mobile-nav-btn ${activeTab === 'vender' ? 'active' : ''}`}
-          onClick={() => setActiveTab('vender')}
-        >
-          <ShoppingBag size={19} />
-          Vender
-        </button>
-        <button
-          type="button"
-          className={`mobile-nav-btn ${activeTab === 'fiados' ? 'active' : ''}`}
-          onClick={() => setActiveTab('fiados')}
-        >
-          <BookOpenCheck size={19} />
-          Fiados
-        </button>
-        <button
-          type="button"
-          className={`mobile-nav-btn ${activeTab === 'inventario' ? 'active' : ''}`}
-          onClick={() => setActiveTab('inventario')}
-        >
-          <Boxes size={19} />
-          Stock
-        </button>
-        <button
-          type="button"
-          className={`mobile-nav-btn ${activeTab === 'indicadores' ? 'active' : ''}`}
-          onClick={() => setActiveTab('indicadores')}
-        >
-          <BarChart3 size={19} />
-          Reportes
-        </button>
-        {isAdmin && (
-          <button
-            type="button"
-            className={`mobile-nav-btn ${activeTab === 'admin' ? 'active' : ''}`}
-            onClick={() => setActiveTab('admin')}
-          >
-            <ShieldCheck size={19} />
-            Admin
-          </button>
-        )}
-      </nav>
 
       {showTiendaModal && (
         <TiendaModal
