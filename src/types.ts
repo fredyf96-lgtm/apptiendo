@@ -172,6 +172,7 @@ export interface CartItem {
   categoria: string;
   tamano: string;
   precioUnitario: number;
+  precioSugerido?: number;
   costoUnitario: number;
   cantidad: number;
   inventarioId?: string;

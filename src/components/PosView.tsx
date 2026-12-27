@@ -6,7 +6,9 @@ import {
   Flame,
   MessageCircle,
   Minus,
+  Pencil,
   Plus,
+  RotateCcw,
   Search,
   ShoppingBag,
   Smartphone,
@@ -76,6 +78,7 @@ export const PosView: React.FC<PosViewProps> = ({
 
   // Cart & Mobile Floating Checkout Sheet
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [metodoPago, setMetodoPago] = useState<MetodoPago>('efectivo');
   const [whatsappInput, setWhatsappInput] = useState('');
@@ -287,6 +290,7 @@ export const PosView: React.FC<PosViewProps> = ({
           categoria: item.categoria,
           tamano: item.tamano,
           precioUnitario: item.precio,
+          precioSugerido: item.precio,
           costoUnitario: item.costo,
           cantidad: 1,
           inventarioId: item.inventarioId,
@@ -311,6 +315,7 @@ export const PosView: React.FC<PosViewProps> = ({
         categoria: 'ABARROTES',
         tamano: '',
         precioUnitario: price,
+        precioSugerido: price,
         costoUnitario: Math.round(price * 0.78),
         cantidad: 1,
       },
@@ -330,12 +335,45 @@ export const PosView: React.FC<PosViewProps> = ({
     );
   }
 
-  function updateItemPrice(key: string, nextPrice: number) {
+  function handlePriceDraftChange(key: string, rawValue: string) {
+    const digitsOnly = rawValue.replace(/[^\d]/g, '').slice(0, 8);
+    setPriceDrafts((prev) => ({ ...prev, [key]: digitsOnly }));
+    const parsed = digitsOnly === '' ? 0 : Math.max(0, Math.round(Number(digitsOnly) || 0));
     setCart((prev) =>
       prev.map((item) =>
-        item.key === key
-          ? { ...item, precioUnitario: Math.max(0, Math.round(nextPrice || 0)) }
-          : item
+        item.key === key ? { ...item, precioUnitario: parsed } : item
+      )
+    );
+  }
+
+  function handlePriceDraftBlur(item: CartItem) {
+    const draft = priceDrafts[item.key];
+    if (draft === '' && typeof item.precioSugerido === 'number' && item.precioSugerido > 0) {
+      setCart((prev) =>
+        prev.map((c) =>
+          c.key === item.key ? { ...c, precioUnitario: item.precioSugerido! } : c
+        )
+      );
+    }
+    setPriceDrafts((prev) => {
+      if (!(item.key in prev)) return prev;
+      const next = { ...prev };
+      delete next[item.key];
+      return next;
+    });
+  }
+
+  function restoreSuggestedPrice(item: CartItem) {
+    const suggested = item.precioSugerido ?? item.precioUnitario;
+    setPriceDrafts((prev) => {
+      if (!(item.key in prev)) return prev;
+      const next = { ...prev };
+      delete next[item.key];
+      return next;
+    });
+    setCart((prev) =>
+      prev.map((c) =>
+        c.key === item.key ? { ...c, precioUnitario: suggested } : c
       )
     );
   }
@@ -388,6 +426,7 @@ export const PosView: React.FC<PosViewProps> = ({
       }
 
       setCart([]);
+      setPriceDrafts({});
       setWhatsappInput('');
       setCustomerNameInput('');
       setMetodoPago('efectivo');
@@ -453,54 +492,89 @@ export const PosView: React.FC<PosViewProps> = ({
         </div>
       ) : (
         <div className="cart-list">
-          {cart.map((item) => (
-            <div key={item.key} className="cart-row">
-              <div className="cart-row-info">
-                <div className="cart-row-name" title={item.nombre}>
-                  {item.nombre}
+          {cart.map((item) => {
+            const suggested = item.precioSugerido ?? item.precioUnitario;
+            const isModified = suggested > 0 && item.precioUnitario !== suggested;
+            const inputValue =
+              item.key in priceDrafts
+                ? priceDrafts[item.key]
+                : item.precioUnitario > 0
+                ? String(item.precioUnitario)
+                : '';
+
+            return (
+              <div key={item.key} className="cart-row">
+                <div className="cart-row-info">
+                  <div className="cart-row-name" title={item.nombre}>
+                    {item.nombre}
+                  </div>
+                  <div className="cart-row-sub">
+                    <label
+                      className={`cart-price-edit-wrap ${isModified ? 'modified' : ''}`}
+                      title="Precio sugerido · toca el valor para modificar"
+                    >
+                      <span className="cart-price-currency">$</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        className="price-inline-input tabular"
+                        value={inputValue}
+                        placeholder={suggested > 0 ? String(suggested) : '0'}
+                        onFocus={(e) => e.currentTarget.select()}
+                        onChange={(e) => handlePriceDraftChange(item.key, e.target.value)}
+                        onBlur={() => handlePriceDraftBlur(item)}
+                        aria-label={`Precio de ${item.nombre}`}
+                      />
+                      <Pencil size={11} className="cart-price-pencil" aria-hidden="true" />
+                    </label>
+                    <span
+                      className="tabular"
+                      style={{ fontWeight: 800, color: 'var(--ink-primary)' }}
+                    >
+                      = {formatCOP(item.precioUnitario * item.cantidad)}
+                    </span>
+                  </div>
+                  <div className={`cart-price-hint ${isModified ? 'modified' : ''}`}>
+                    {isModified ? (
+                      <>
+                        <span>Valor modificado · sugerido {formatCOP(suggested)}</span>
+                        <button
+                          type="button"
+                          className="cart-price-reset-btn"
+                          onClick={() => restoreSuggestedPrice(item)}
+                        >
+                          <RotateCcw size={10} />
+                          Restaurar
+                        </button>
+                      </>
+                    ) : (
+                      <span>Precio sugerido · toca el valor para modificar</span>
+                    )}
+                  </div>
                 </div>
-                <div className="cart-row-sub">
-                  <span>$</span>
-                  <input
-                    type="number"
-                    className="price-inline-input tabular"
-                    value={item.precioUnitario}
-                    min={0}
-                    step={50}
-                    onChange={(e) =>
-                      updateItemPrice(item.key, Number(e.target.value))
-                    }
-                    aria-label={`Precio de ${item.nombre}`}
-                  />
-                  <span
-                    className="tabular"
-                    style={{ fontWeight: 800, color: 'var(--ink-primary)' }}
+                <div className="qty-control">
+                  <button
+                    type="button"
+                    className="qty-btn"
+                    onClick={() => updateQty(item.key, -1)}
+                    aria-label="Restar uno"
                   >
-                    = {formatCOP(item.precioUnitario * item.cantidad)}
-                  </span>
+                    <Minus size={15} />
+                  </button>
+                  <span className="qty-val tabular">{item.cantidad}</span>
+                  <button
+                    type="button"
+                    className="qty-btn"
+                    onClick={() => updateQty(item.key, 1)}
+                    aria-label="Sumar uno"
+                  >
+                    <Plus size={15} />
+                  </button>
                 </div>
               </div>
-              <div className="qty-control">
-                <button
-                  type="button"
-                  className="qty-btn"
-                  onClick={() => updateQty(item.key, -1)}
-                  aria-label="Restar uno"
-                >
-                  <Minus size={15} />
-                </button>
-                <span className="qty-val tabular">{item.cantidad}</span>
-                <button
-                  type="button"
-                  className="qty-btn"
-                  onClick={() => updateQty(item.key, 1)}
-                  aria-label="Sumar uno"
-                >
-                  <Plus size={15} />
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -876,7 +950,10 @@ export const PosView: React.FC<PosViewProps> = ({
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => setCart([])}
+              onClick={() => {
+                  setCart([]);
+                  setPriceDrafts({});
+                }}
             >
               <Trash2 size={14} />
               Limpiar
@@ -924,7 +1001,10 @@ export const PosView: React.FC<PosViewProps> = ({
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
-                    onClick={() => setCart([])}
+                    onClick={() => {
+                  setCart([]);
+                  setPriceDrafts({});
+                }}
                   >
                     Limpiar
                   </button>

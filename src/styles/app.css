@@ -678,21 +678,97 @@ button {
 }
 
 .cart-row-sub {
-  font-size: 0.75rem;
+  font-size: 0.76rem;
   color: var(--ink-muted);
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
+  margin-top: 3px;
+}
+
+.cart-price-edit-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: #fff;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  padding: 2px 6px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.cart-price-edit-wrap:focus-within {
+  border-style: solid;
+  border-color: var(--brand-emerald);
+  box-shadow: 0 0 0 2px rgba(15, 110, 79, 0.14);
+}
+
+.cart-price-edit-wrap.modified {
+  border-style: solid;
+  border-color: rgba(217, 119, 6, 0.55);
+  background: #fffbeb;
+}
+
+.cart-price-currency {
+  font-weight: 800;
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
 }
 
 .price-inline-input {
-  width: 82px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  border: 1px solid var(--border-strong);
-  background: #fff;
-  font-size: 0.76rem;
+  width: 68px;
+  padding: 2px 2px;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.price-inline-input::placeholder {
+  color: #9ca3af;
+  font-weight: 600;
+}
+
+.cart-price-pencil {
+  color: var(--ink-muted);
+  opacity: 0.72;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.cart-price-hint {
+  margin-top: 3px;
+  font-size: 0.69rem;
+  color: #8a9690;
+  font-style: italic;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  line-height: 1.25;
+}
+
+.cart-price-hint.modified {
+  color: #92400e;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.cart-price-reset-btn {
+  border: none;
+  background: transparent;
+  padding: 0 2px;
+  color: var(--brand-emerald);
+  font-size: 0.69rem;
   font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  text-decoration: underline;
 }
 
 .qty-control {
