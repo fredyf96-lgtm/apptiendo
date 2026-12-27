@@ -2541,3 +2541,55 @@ body,
     gap: 4px;
   }
 }
+
+/* Commercial Pitch Modal & Admin Demo Bar Enhancements */
+.demo-tier-btn.pitch {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: #fff;
+}
+
+.pitch-modal-card {
+  max-width: 900px;
+}
+
+.pitch-header {
+  background: linear-gradient(135deg, #0d5c42 0%, #13251e 100%);
+  color: #fff;
+  padding: 20px 22px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.pitch-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #86efac;
+  margin-bottom: 6px;
+}
+
+.pitch-title {
+  margin: 0;
+  font-size: 1.24rem;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.pitch-sub {
+  margin: 6px 0 0;
+  font-size: 0.84rem;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.plan-card.is-recommended {
+  border-color: var(--brand-emerald);
+  background: #fff;
+  box-shadow: var(--shadow-md);
+}

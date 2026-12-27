@@ -76,8 +76,10 @@ import { InventarioView } from './components/InventarioView';
 import { IndicadoresView } from './components/IndicadoresView';
 import { AdminView } from './components/AdminView';
 import { AuthModal } from './components/AuthModal';
+import { PitchModal } from './components/PitchModal';
 import { TiendaModal } from './components/TiendaModal';
 import { TenderoAiModal } from './analyst/TenderoAiModal';
+import { clearAdminDemoStore, seedAdminDemoStore } from './services/demoSeedService';
 
 type Tab = 'vender' | 'fiados' | 'inventario' | 'indicadores' | 'admin';
 
@@ -117,6 +119,8 @@ export function App() {
   const [adminPreviewPlan, setAdminPreviewPlan] = useState<PlanTier>('top');
 
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showPitchModal, setShowPitchModal] = useState(false);
+  const [loadingDemo, setLoadingDemo] = useState(false);
   const [onboardingTienda, setOnboardingTienda] = useState(false);
   const [showTiendaModal, setShowTiendaModal] = useState(false);
   const [showAiModal, setShowAiModal] = useState(false);
@@ -699,13 +703,55 @@ export function App() {
     }
   }
 
-  async function handleDeletePerfil(emailKey: string) {
+  async function handleDeletePerfil(storeUid: string) {
     if (!isAdmin) return;
     try {
-      await deletePerfilAcceso(emailKey);
+      await deletePerfilAcceso(storeUid);
       showToast('Perfil eliminado');
     } catch {
       showToast('No se pudo eliminar el perfil.');
+    }
+  }
+
+  async function handleLoadDemoData() {
+    if (!user || !isAdmin) return;
+    setLoadingDemo(true);
+    try {
+      await seedAdminDemoStore(user.uid);
+      showToast('¡Tienda demo cargada! Ventas 7 días, Top 9 y 5 clientes fiados listos.');
+    } catch {
+      showToast('No se pudo cargar la tienda demo.');
+    } finally {
+      setLoadingDemo(false);
+    }
+  }
+
+  async function handleClearDemoData() {
+    if (!user || !isAdmin) return;
+    setLoadingDemo(true);
+    try {
+      await clearAdminDemoStore(user.uid);
+      showToast('Datos de demostración limpiados.');
+    } catch {
+      showToast('No se pudo limpiar la demo.');
+    } finally {
+      setLoadingDemo(false);
+    }
+  }
+
+  function handleLaunchPlanDemo(plan: PlanTier) {
+    setAdminPreviewPlan(plan);
+    setShowPitchModal(false);
+    if (plan === 'basico') {
+      setActiveTab('vender');
+      showToast('Mostrando Plan Básico: Mostrador rápido + Stock + Fiados WhatsApp');
+    } else if (plan === 'pro') {
+      setActiveTab('indicadores');
+      showToast('Mostrando Plan Pro: Reportes detallados de 7 días y ganancias por categoría');
+    } else {
+      setActiveTab('indicadores');
+      setShowAiModal(true);
+      showToast('Mostrando Plan Top + IA: Coach Comercial en vivo');
     }
   }
 
@@ -899,7 +945,7 @@ export function App() {
             <div className="admin-demo-inner">
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
                 <ShieldCheck size={15} />
-                Modo Admin · Simular plan:
+                Modo Admin · Demo en vivo:
               </span>
               <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                 {(['basico', 'pro', 'top'] as PlanTier[]).map((t) => (
@@ -914,11 +960,30 @@ export function App() {
                 ))}
                 <button
                   type="button"
-                  className="demo-tier-btn manage"
-                  onClick={() => setActiveTab('admin')}
+                  className="demo-tier-btn pitch"
+                  onClick={() => setShowPitchModal(true)}
                 >
-                  Perfiles ({allProfiles.length})
+                  Presentar Planes
                 </button>
+                {ventas.length === 0 && inventario.length === 0 ? (
+                  <button
+                    type="button"
+                    className="demo-tier-btn manage"
+                    disabled={loadingDemo}
+                    onClick={handleLoadDemoData}
+                  >
+                    {loadingDemo ? 'Cargando...' : '✨ Cargar Demo'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="demo-tier-btn"
+                    disabled={loadingDemo}
+                    onClick={handleClearDemoData}
+                  >
+                    {loadingDemo ? 'Limpiando...' : 'Limpiar Demo'}
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -1112,6 +1177,16 @@ export function App() {
           <Sparkles size={20} />
           <span>Coach IA</span>
         </button>
+      )}
+
+      {showPitchModal && isAdmin && (
+        <PitchModal
+          onClose={() => setShowPitchModal(false)}
+          onLaunchPlanDemo={handleLaunchPlanDemo}
+          hasDemoData={ventas.length > 0 || inventario.length > 0}
+          loadingDemo={loadingDemo}
+          onLoadDemoData={handleLoadDemoData}
+        />
       )}
 
       {showAuthModal && (

@@ -356,7 +356,8 @@ service cloud.firestore {
         && (request.resource.data.clienteId == ''
           || (existsAfter(/databases/$(database)/documents/clientes/$(request.resource.data.clienteId))
             && getAfter(/databases/$(database)/documents/clientes/$(request.resource.data.clienteId)).data.ownerId == request.auth.uid));
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isAdmin() && isDocOwner();
     }
 
     match /movimientos_cartera/{movId} {
@@ -370,7 +371,8 @@ service cloud.firestore {
         && (request.resource.data.ventaId == ''
           || (existsAfter(/databases/$(database)/documents/ventas/$(request.resource.data.ventaId))
             && getAfter(/databases/$(database)/documents/ventas/$(request.resource.data.ventaId)).data.ownerId == request.auth.uid));
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isAdmin() && isDocOwner();
     }
 
     match /{document=**} {
