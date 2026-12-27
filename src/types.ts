@@ -1,3 +1,20 @@
+export type PlanTier = 'basico' | 'pro' | 'top';
+
+export interface PerfilAcceso {
+  id: string; // normalized lowercase email
+  email: string;
+  nombreTienda: string;
+  nombrePropietario: string;
+  whatsapp: string;
+  ciudad: string;
+  plan: PlanTier;
+  activo: boolean;
+  notasAdmin: string;
+  creadoPor: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CatalogProduct {
   id: string;
   nombre: string;
@@ -5,6 +22,11 @@ export interface CatalogProduct {
   categoria: string;
   tamano: string;
   precio: number;
+}
+
+export interface BrandFacet {
+  marca: string;
+  total: number;
 }
 
 export interface CatalogStats {

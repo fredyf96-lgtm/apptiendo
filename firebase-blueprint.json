@@ -1,5 +1,73 @@
 {
   "entities": {
+    "PerfilAcceso": {
+      "title": "PerfilAcceso",
+      "description": "Licencia y plan comercial asignado por el administrador a cada tienda por correo de Google",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "nombreTienda": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "nombrePropietario": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "whatsapp": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^[0-9]{0,20}$"
+        },
+        "ciudad": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "plan": {
+          "type": "string",
+          "pattern": "^(basico|pro|top)$"
+        },
+        "activo": {
+          "type": "boolean"
+        },
+        "creadoPor": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 40
+        }
+      },
+      "required": ["email", "nombreTienda", "plan", "activo", "creadoPor", "createdAt", "updatedAt"]
+    },
+    "AdminNotaPerfil": {
+      "title": "AdminNotaPerfil",
+      "description": "Notas comerciales privadas del administrador por tienda (solo lectura/escritura admin)",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "notasAdmin": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 40
+        }
+      },
+      "required": ["email", "notasAdmin", "updatedAt"]
+    },
     "Tienda": {
       "title": "Tienda",
       "description": "Configuración y perfil comercial de la tienda de barrio",
@@ -7,42 +75,34 @@
       "properties": {
         "ownerId": {
           "type": "string",
-          "description": "UID del propietario autenticado",
           "maxLength": 128
         },
         "nombreNegocio": {
           "type": "string",
-          "description": "Nombre comercial de la tienda",
           "maxLength": 100
         },
         "nombrePropietario": {
           "type": "string",
-          "description": "Nombre del tendero o encargado",
           "maxLength": 100
         },
         "whatsappTienda": {
           "type": "string",
-          "description": "Número WhatsApp de la tienda (solo dígitos)",
           "maxLength": 20,
           "pattern": "^[0-9]{0,20}$"
         },
         "ciudad": {
           "type": "string",
-          "description": "Ciudad o barrio",
           "maxLength": 80
         },
         "metaDiaria": {
-          "type": "number",
-          "description": "Meta de ventas diarias en COP"
+          "type": "number"
         },
         "mensajePieRecibo": {
           "type": "string",
-          "description": "Mensaje de despedida en los comprobantes de WhatsApp",
           "maxLength": 200
         },
         "updatedAt": {
-          "type": "string",
-          "description": "Marca temporal de última actualización"
+          "type": "string"
         }
       },
       "required": ["ownerId", "nombreNegocio", "metaDiaria"]
@@ -150,8 +210,7 @@
           "maxLength": 128
         },
         "items": {
-          "type": "array",
-          "description": "Lista de artículos vendidos"
+          "type": "array"
         },
         "total": {
           "type": "number"
@@ -239,6 +298,14 @@
     }
   },
   "firestore": {
+    "/perfiles_acceso/{emailKey}": {
+      "schema": "PerfilAcceso",
+      "description": "Perfiles de acceso y planes comerciales gestionados exclusivamente por el administrador"
+    },
+    "/admin_notas_perfiles/{emailKey}": {
+      "schema": "AdminNotaPerfil",
+      "description": "Notas comerciales privadas del administrador, inaccesibles para los tenderos"
+    },
     "/tiendas/{tiendaId}": {
       "schema": "Tienda",
       "description": "Configuración comercial de cada tienda (tiendaId == ownerId)"

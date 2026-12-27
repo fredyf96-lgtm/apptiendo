@@ -12,6 +12,8 @@ import type {
   CartItem,
   Cliente,
   MetodoPago,
+  PerfilAcceso,
+  PlanTier,
   ProductoInventario,
   TiendaConfig,
   VentaItem,
@@ -450,5 +452,109 @@ export async function markWhatsappReminderSent(clienteId: string): Promise<void>
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `clientes/${clienteId}`);
+  }
+}
+
+export async function savePerfilAcceso(
+  adminUid: string,
+  data: {
+    email: string;
+    nombreTienda: string;
+    nombrePropietario: string;
+    whatsapp: string;
+    ciudad: string;
+    plan: PlanTier;
+    activo: boolean;
+    notasAdmin: string;
+    isEdit?: boolean;
+    createdAt?: string;
+  }
+): Promise<void> {
+  const emailKey = data.email.trim().toLowerCase();
+  const path = `perfiles_acceso/${emailKey}`;
+  const now = new Date().toISOString();
+  const batch = writeBatch(db);
+
+  const profileRef = doc(db, 'perfiles_acceso', emailKey);
+  const noteRef = doc(db, 'admin_notas_perfiles', emailKey);
+
+  if (data.isEdit) {
+    batch.update(profileRef, {
+      nombreTienda: data.nombreTienda.trim().slice(0, 100),
+      nombrePropietario: data.nombrePropietario.trim().slice(0, 100),
+      whatsapp: normalizeWhatsappCO(data.whatsapp).slice(0, 20),
+      ciudad: data.ciudad.trim().slice(0, 80),
+      plan: data.plan,
+      activo: Boolean(data.activo),
+      updatedAt: now,
+    });
+  } else {
+    batch.set(profileRef, {
+      email: emailKey.slice(0, 320),
+      nombreTienda: data.nombreTienda.trim().slice(0, 100),
+      nombrePropietario: data.nombrePropietario.trim().slice(0, 100),
+      whatsapp: normalizeWhatsappCO(data.whatsapp).slice(0, 20),
+      ciudad: data.ciudad.trim().slice(0, 80),
+      plan: data.plan,
+      activo: Boolean(data.activo),
+      creadoPor: adminUid,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  batch.set(noteRef, {
+    email: emailKey.slice(0, 320),
+    notasAdmin: data.notasAdmin.trim().slice(0, 250),
+    updatedAt: now,
+  });
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      data.isEdit ? OperationType.UPDATE : OperationType.CREATE,
+      path
+    );
+  }
+}
+
+export async function updatePerfilPlan(
+  perfil: PerfilAcceso,
+  plan: PlanTier
+): Promise<void> {
+  const path = `perfiles_acceso/${perfil.id}`;
+  try {
+    await updateDoc(doc(db, 'perfiles_acceso', perfil.id), {
+      plan,
+      updatedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function togglePerfilActivo(perfil: PerfilAcceso): Promise<void> {
+  const path = `perfiles_acceso/${perfil.id}`;
+  try {
+    await updateDoc(doc(db, 'perfiles_acceso', perfil.id), {
+      activo: !perfil.activo,
+      updatedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deletePerfilAcceso(emailKey: string): Promise<void> {
+  const path = `perfiles_acceso/${emailKey}`;
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'perfiles_acceso', emailKey));
+  batch.delete(doc(db, 'admin_notas_perfiles', emailKey));
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }

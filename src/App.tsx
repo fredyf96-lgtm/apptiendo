@@ -12,11 +12,15 @@ import {
   BarChart3,
   BookOpenCheck,
   Boxes,
+  Crown,
   ExternalLink,
   LogIn,
   LogOut,
+  MessageCircle,
   Settings,
+  ShieldCheck,
   ShoppingBag,
+  Sparkles,
   Store,
 } from 'lucide-react';
 import {
@@ -31,33 +35,49 @@ import {
 } from './firebase';
 import type {
   CartItem,
+  CatalogProduct,
   CatalogStats,
   Cliente,
   MetodoPago,
   MovimientoCartera,
+  PerfilAcceso,
+  PlanTier,
   ProductoInventario,
   TiendaConfig,
   Venta,
 } from './types';
 import {
+  ADMIN_WHATSAPP,
+  hasPlanAccess,
+  isAdminEmail,
+  PLANS,
+} from './config/plans';
+import {
   adjustInventoryStock,
   deleteInventoryItem,
+  deletePerfilAcceso,
   markWhatsappReminderSent,
   registerAbono,
   registerManualFiado,
   registerSale,
   saveCliente,
   saveInventoryItem,
+  savePerfilAcceso,
   saveTiendaConfig,
+  togglePerfilActivo,
+  updatePerfilPlan,
 } from './services/storeService';
 import { formatCOP, isSameLocalDay } from './utils/format';
+import { openWhatsapp } from './utils/whatsapp';
 import { PosView } from './components/PosView';
 import { FiadosView } from './components/FiadosView';
 import { InventarioView } from './components/InventarioView';
 import { IndicadoresView } from './components/IndicadoresView';
+import { AdminView } from './components/AdminView';
 import { TiendaModal } from './components/TiendaModal';
+import { TenderoAiModal } from './analyst/TenderoAiModal';
 
-type Tab = 'vender' | 'fiados' | 'inventario' | 'indicadores';
+type Tab = 'vender' | 'fiados' | 'inventario' | 'indicadores' | 'admin';
 
 const DEFAULT_TIENDA: TiendaConfig = {
   ownerId: '',
@@ -79,15 +99,44 @@ export function App() {
   } | null>(null);
 
   const [catalogStats, setCatalogStats] = useState<CatalogStats | null>(null);
+  const [staples, setStaples] = useState<CatalogProduct[]>([]);
+
   const [tienda, setTienda] = useState<TiendaConfig>(DEFAULT_TIENDA);
   const [inventario, setInventario] = useState<ProductoInventario[]>([]);
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [ventas, setVentas] = useState<Venta[]>([]);
   const [movimientos, setMovimientos] = useState<MovimientoCartera[]>([]);
 
+  // Commercial plans & Admin state
+  const [myAccessProfile, setMyAccessProfile] = useState<PerfilAcceso | null>(null);
+  const [profileResolved, setProfileResolved] = useState(false);
+  const [allProfilesRaw, setAllProfilesRaw] = useState<PerfilAcceso[]>([]);
+  const [adminNotesMap, setAdminNotesMap] = useState<Record<string, string>>({});
+  const [adminPreviewPlan, setAdminPreviewPlan] = useState<PlanTier>('top');
+
   const [showTiendaModal, setShowTiendaModal] = useState(false);
+  const [showAiModal, setShowAiModal] = useState(false);
   const [savingSale, setSavingSale] = useState(false);
   const [toast, setToast] = useState<{ text: string; waUrl?: string } | null>(null);
+
+  const isAdmin = isAdminEmail(user?.email);
+
+  const allProfiles = useMemo<PerfilAcceso[]>(
+    () =>
+      allProfilesRaw.map((p) => ({
+        ...p,
+        notasAdmin: adminNotesMap[p.id] || '',
+      })),
+    [allProfilesRaw, adminNotesMap]
+  );
+
+  const effectivePlan: PlanTier = useMemo(() => {
+    if (isAdmin) return adminPreviewPlan;
+    if (myAccessProfile?.plan) return myAccessProfile.plan;
+    return 'basico';
+  }, [isAdmin, adminPreviewPlan, myAccessProfile]);
+
+  const isLicensePaused = Boolean(!isAdmin && myAccessProfile && !myAccessProfile.activo);
 
   function showToast(text: string, waUrl?: string) {
     setToast({ text, waUrl });
@@ -108,7 +157,7 @@ export function App() {
     }
   }, []);
 
-  // Load 20,250-product catalog stats
+  // Load 20,250-product catalog stats + Top 20 Colombian staples
   useEffect(() => {
     fetch('/api/catalogo/stats')
       .then((r) => (r.ok ? r.json() : null))
@@ -116,9 +165,16 @@ export function App() {
         if (data) setCatalogStats(data);
       })
       .catch(() => {});
+
+    fetch('/api/catalogo/staples')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.items) setStaples(data.items);
+      })
+      .catch(() => {});
   }, []);
 
-  // Auth listener + scoped Firestore subscriptions
+  // Auth listener + access profile & admin subscriptions
   useEffect(() => {
     let unsubs: Unsubscribe[] = [];
 
@@ -139,99 +195,80 @@ export function App() {
       setAuthReady(true);
 
       if (!u) {
+        setMyAccessProfile(null);
+        setProfileResolved(false);
+        setAllProfilesRaw([]);
+        setAdminNotesMap({});
         setTienda(DEFAULT_TIENDA);
         setInventario([]);
         setClientes([]);
         setVentas([]);
         setMovimientos([]);
+        if (activeTab === 'admin') setActiveTab('vender');
         return;
       }
 
       setAuthNotice(null);
+      const userIsAdmin = isAdminEmail(u.email);
 
-      unsubs.push(
-        onSnapshot(
-          doc(db, 'tiendas', u.uid),
-          (snap) => {
-            if (snap.exists()) {
-              setTienda({
-                ...DEFAULT_TIENDA,
-                ...(snap.data() as TiendaConfig),
+      if (userIsAdmin) {
+        setProfileResolved(true);
+        unsubs.push(
+          onSnapshot(
+            collection(db, 'perfiles_acceso'),
+            (snap) => {
+              const list: PerfilAcceso[] = snap.docs.map((d) => ({
+                id: d.id,
+                notasAdmin: '',
+                ...(d.data() as Omit<PerfilAcceso, 'id' | 'notasAdmin'>),
+              }));
+              setAllProfilesRaw(list);
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, 'perfiles_acceso')
+          )
+        );
+        unsubs.push(
+          onSnapshot(
+            collection(db, 'admin_notas_perfiles'),
+            (snap) => {
+              const nextMap: Record<string, string> = {};
+              snap.docs.forEach((d) => {
+                const data = d.data() as { notasAdmin?: string };
+                nextMap[d.id] = data.notasAdmin || '';
               });
-            } else {
-              setTienda({
-                ...DEFAULT_TIENDA,
-                ownerId: u.uid,
-                nombreNegocio: u.displayName
-                  ? `Tienda de ${u.displayName.split(' ')[0]}`
-                  : 'Mi Tienda',
-                nombrePropietario: u.displayName || '',
-              });
+              setAdminNotesMap(nextMap);
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, 'admin_notas_perfiles')
+          )
+        );
+      } else if (u.email) {
+        setProfileResolved(false);
+        const emailKey = u.email.trim().toLowerCase();
+        unsubs.push(
+          onSnapshot(
+            doc(db, 'perfiles_acceso', emailKey),
+            (snap) => {
+              if (snap.exists()) {
+                setMyAccessProfile({
+                  id: snap.id,
+                  notasAdmin: '',
+                  ...(snap.data() as Omit<PerfilAcceso, 'id' | 'notasAdmin'>),
+                });
+              } else {
+                setMyAccessProfile(null);
+              }
+              setProfileResolved(true);
+            },
+            () => {
+              setMyAccessProfile(null);
+              setProfileResolved(true);
             }
-          },
-          (err) => handleFirestoreError(err, OperationType.GET, `tiendas/${u.uid}`)
-        )
-      );
-
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, 'inventario'), where('ownerId', '==', u.uid)),
-          (snap) => {
-            const list: ProductoInventario[] = snap.docs.map((d) => ({
-              id: d.id,
-              ...(d.data() as Omit<ProductoInventario, 'id'>),
-            }));
-            setInventario(list);
-          },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'inventario')
-        )
-      );
-
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, 'clientes'), where('ownerId', '==', u.uid)),
-          (snap) => {
-            const list: Cliente[] = snap.docs.map((d) => ({
-              id: d.id,
-              ...(d.data() as Omit<Cliente, 'id'>),
-            }));
-            setClientes(list);
-          },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'clientes')
-        )
-      );
-
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, 'ventas'), where('ownerId', '==', u.uid)),
-          (snap) => {
-            const list: Venta[] = snap.docs
-              .map((d) => ({
-                id: d.id,
-                ...(d.data() as Omit<Venta, 'id'>),
-              }))
-              .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-            setVentas(list);
-          },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'ventas')
-        )
-      );
-
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, 'movimientos_cartera'), where('ownerId', '==', u.uid)),
-          (snap) => {
-            const list: MovimientoCartera[] = snap.docs
-              .map((d) => ({
-                id: d.id,
-                ...(d.data() as Omit<MovimientoCartera, 'id'>),
-              }))
-              .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-            setMovimientos(list);
-          },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'movimientos_cartera')
-        )
-      );
+          )
+        );
+      } else {
+        setMyAccessProfile(null);
+        setProfileResolved(true);
+      }
     });
 
     return () => {
@@ -239,6 +276,132 @@ export function App() {
       unsubAuth();
     };
   }, []);
+
+  // Scoped store data subscriptions — ONLY attach once license is resolved and active
+  useEffect(() => {
+    if (!user || !profileResolved || isLicensePaused) {
+      setTienda(DEFAULT_TIENDA);
+      setInventario([]);
+      setClientes([]);
+      setVentas([]);
+      setMovimientos([]);
+      return;
+    }
+
+    const u = user;
+    const unsubs: Unsubscribe[] = [];
+
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'tiendas', u.uid),
+        (snap) => {
+          if (snap.exists()) {
+            setTienda({
+              ...DEFAULT_TIENDA,
+              ...(snap.data() as TiendaConfig),
+            });
+          } else {
+            setTienda({
+              ...DEFAULT_TIENDA,
+              ownerId: u.uid,
+              nombreNegocio: u.displayName
+                ? `Tienda de ${u.displayName.split(' ')[0]}`
+                : 'Mi Tienda',
+              nombrePropietario: u.displayName || '',
+            });
+          }
+        },
+        (err) => handleFirestoreError(err, OperationType.GET, `tiendas/${u.uid}`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'inventario'), where('ownerId', '==', u.uid)),
+        (snap) => {
+          const list: ProductoInventario[] = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<ProductoInventario, 'id'>),
+          }));
+          setInventario(list);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'inventario')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'clientes'), where('ownerId', '==', u.uid)),
+        (snap) => {
+          const list: Cliente[] = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<Cliente, 'id'>),
+          }));
+          setClientes(list);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'clientes')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'ventas'), where('ownerId', '==', u.uid)),
+        (snap) => {
+          const list: Venta[] = snap.docs
+            .map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<Venta, 'id'>),
+            }))
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          setVentas(list);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'ventas')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'movimientos_cartera'), where('ownerId', '==', u.uid)),
+        (snap) => {
+          const list: MovimientoCartera[] = snap.docs
+            .map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<MovimientoCartera, 'id'>),
+            }))
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          setMovimientos(list);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'movimientos_cartera')
+      )
+    );
+
+    return () => {
+      for (const unsub of unsubs) {
+        try {
+          unsub();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [user, profileResolved, isLicensePaused]);
+
+  // Merge store display name from admin-assigned profile if store hasn't customized yet
+  const resolvedTienda = useMemo<TiendaConfig>(() => {
+    if (
+      myAccessProfile?.nombreTienda &&
+      (tienda.nombreNegocio === 'APPTIENDO' ||
+        tienda.nombreNegocio.startsWith('Tienda de '))
+    ) {
+      return {
+        ...tienda,
+        nombreNegocio: myAccessProfile.nombreTienda,
+        nombrePropietario: tienda.nombrePropietario || myAccessProfile.nombrePropietario,
+        ciudad: tienda.ciudad === 'Colombia' && myAccessProfile.ciudad ? myAccessProfile.ciudad : tienda.ciudad,
+      };
+    }
+    return tienda;
+  }, [tienda, myAccessProfile]);
 
   async function ensureSignedIn(): Promise<User | null> {
     if (auth.currentUser) return auth.currentUser;
@@ -331,10 +494,7 @@ export function App() {
     const u = await ensureSignedIn();
     if (!u) return { ok: false };
     try {
-      const res = await registerAbono({
-        uid: u.uid,
-        ...params,
-      });
+      const res = await registerAbono({ uid: u.uid, ...params });
       showToast(`Abono de ${formatCOP(params.monto)} registrado`);
       return { ok: true, ...res };
     } catch {
@@ -447,6 +607,70 @@ export function App() {
     }
   }
 
+  // Admin handlers
+  async function handleSavePerfil(data: {
+    email: string;
+    nombreTienda: string;
+    nombrePropietario: string;
+    whatsapp: string;
+    ciudad: string;
+    plan: PlanTier;
+    activo: boolean;
+    notasAdmin: string;
+    isEdit?: boolean;
+    createdAt?: string;
+  }) {
+    if (!user || !isAdmin) return false;
+    try {
+      await savePerfilAcceso(user.uid, data);
+      showToast(
+        data.isEdit
+          ? `Perfil de ${data.nombreTienda} actualizado`
+          : `Perfil ${PLANS[data.plan].badge} creado para ${data.nombreTienda}`
+      );
+      return true;
+    } catch {
+      showToast('No se pudo guardar el perfil de tienda.');
+      return false;
+    }
+  }
+
+  async function handleUpdatePerfilPlan(perfil: PerfilAcceso, plan: PlanTier) {
+    if (!isAdmin) return;
+    try {
+      await updatePerfilPlan(perfil, plan);
+      showToast(`${perfil.nombreTienda} ahora tiene ${PLANS[plan].nombre}`);
+    } catch {
+      showToast('No se pudo cambiar el plan.');
+    }
+  }
+
+  async function handleTogglePerfilActivo(perfil: PerfilAcceso) {
+    if (!isAdmin) return;
+    try {
+      await togglePerfilActivo(perfil);
+      showToast(
+        perfil.activo
+          ? `Acceso pausado para ${perfil.nombreTienda}`
+          : `Acceso reactivado para ${perfil.nombreTienda}`
+      );
+    } catch {
+      showToast('No se pudo actualizar el estado.');
+    }
+  }
+
+  async function handleDeletePerfil(emailKey: string) {
+    if (!isAdmin) return;
+    try {
+      await deletePerfilAcceso(emailKey);
+      showToast('Perfil eliminado');
+    } catch {
+      showToast('No se pudo eliminar el perfil.');
+    }
+  }
+
+  const canUseAiCoach = hasPlanAccess(effectivePlan, 'top');
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -456,7 +680,14 @@ export function App() {
               <Store size={21} />
             </div>
             <div className="brand-text">
-              <h1 className="brand-title">{tienda.nombreNegocio || 'APPTIENDO'}</h1>
+              <h1 className="brand-title">
+                <span>{resolvedTienda.nombreNegocio || 'APPTIENDO'}</span>
+                <span className={`plan-pill tier-${effectivePlan}`}>
+                  {effectivePlan === 'top' && <Crown size={11} />}
+                  {effectivePlan === 'pro' && <Sparkles size={11} />}
+                  {PLANS[effectivePlan].badge}
+                </span>
+              </h1>
               <p className="brand-subtitle">
                 Ventas ágiles · Inventario · Fiados por WhatsApp
               </p>
@@ -499,9 +730,33 @@ export function App() {
               <BarChart3 size={16} />
               Indicadores
             </button>
+            {isAdmin && (
+              <button
+                type="button"
+                className={`nav-tab ${activeTab === 'admin' ? 'active' : ''}`}
+                onClick={() => setActiveTab('admin')}
+              >
+                <ShieldCheck size={16} />
+                Admin
+                {allProfiles.length > 0 && (
+                  <span className="nav-badge">{allProfiles.length}</span>
+                )}
+              </button>
+            )}
           </nav>
 
           <div className="topbar-actions">
+            {canUseAiCoach && !isLicensePaused && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setShowAiModal(true)}
+                title="Abrir Coach IA APPTIENDO"
+              >
+                <Sparkles size={15} />
+                <span className="hide-xs">Coach IA</span>
+              </button>
+            )}
             <button
               type="button"
               className="icon-btn"
@@ -526,7 +781,7 @@ export function App() {
                     referrerPolicy="no-referrer"
                   />
                 )}
-                <span>{user.displayName?.split(' ')[0] || 'Mi cuenta'}</span>
+                <span className="hide-xs">{user.displayName?.split(' ')[0] || 'Mi cuenta'}</span>
                 <LogOut size={14} />
               </button>
             ) : (
@@ -541,6 +796,37 @@ export function App() {
             )}
           </div>
         </div>
+
+        {/* Admin Demo Switcher Strip (Only visible to Administrator!) */}
+        {isAdmin && (
+          <div className="admin-demo-bar">
+            <div className="admin-demo-inner">
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+                <ShieldCheck size={15} />
+                Modo Administrador · Simular versión comercial:
+              </span>
+              <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                {(['basico', 'pro', 'top'] as PlanTier[]).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    className={`demo-tier-btn ${adminPreviewPlan === t ? 'active' : ''}`}
+                    onClick={() => setAdminPreviewPlan(t)}
+                  >
+                    {PLANS[t].nombre}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="demo-tier-btn manage"
+                  onClick={() => setActiveTab('admin')}
+                >
+                  Gestionar perfiles ({allProfiles.length})
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </header>
 
       {authNotice && (
@@ -563,9 +849,9 @@ export function App() {
       {authReady && !user && !authNotice && (
         <div className="status-banner info">
           <span>
-            Explora los {(catalogStats?.total || 20250).toLocaleString('es-CO')} productos y prueba
-            el mostrador. Al registrar tu primera venta o cliente, te pediremos iniciar sesión con
-            Google para guardar tus datos de forma privada.
+            Prueba el mostrador con el Top 15/20 y los{' '}
+            {(catalogStats?.total || 20250).toLocaleString('es-CO')} productos. Al guardar tu
+            primera venta o cliente, inicia sesión con Google para sincronizar tu tienda.
           </span>
           {isEmbeddedPreview() && (
             <a
@@ -582,98 +868,163 @@ export function App() {
       )}
 
       <main className="main-content">
-        {activeTab === 'vender' && (
-          <>
-            <div className="daily-strip">
-              <div className="strip-card">
-                <div className="strip-label">Ventas de hoy</div>
-                <div className="strip-value emerald tabular">
-                  {formatCOP(quickStats.ventasHoy)}
-                </div>
-                <div className="strip-sub">
-                  {quickStats.numVentasHoy} tickets registrados hoy
-                </div>
-              </div>
-              <div className="strip-card">
-                <div className="strip-label">Cartera por cobrar</div>
-                <div className="strip-value amber tabular">
-                  {formatCOP(quickStats.totalFiados)}
-                </div>
-                <div className="strip-sub">
-                  {quickStats.deudoresCount} vecinos con saldo
-                </div>
-              </div>
-              <div className="strip-card">
-                <div className="strip-label">Mi inventario activo</div>
-                <div className="strip-value tabular">{inventario.length}</div>
-                <div className="strip-sub">
-                  {quickStats.stockBajo > 0
-                    ? `${quickStats.stockBajo} con stock bajo`
-                    : 'Todo con buen stock'}
-                </div>
-              </div>
-              <div className="strip-card">
-                <div className="strip-label">Catálogo maestro</div>
-                <div className="strip-value tabular">
-                  {(catalogStats?.total || 20250).toLocaleString('es-CO')}
-                </div>
-                <div className="strip-sub">Productos listos para buscar y vender</div>
-              </div>
+        {isLicensePaused ? (
+          <section className="panel" style={{ maxWidth: 520, margin: '40px auto' }}>
+            <div className="empty-state" style={{ padding: '42px 24px' }}>
+              <ShieldCheck size={40} color="var(--amber)" />
+              <h3>Tu licencia de APPTIENDO está pausada</h3>
+              <p>
+                Comunícate por WhatsApp con el administrador de APPTIENDO para reactivar el acceso
+                de <strong>{myAccessProfile?.nombreTienda}</strong>.
+              </p>
+              <button
+                type="button"
+                className="btn btn-wa"
+                style={{ marginTop: 10 }}
+                onClick={() =>
+                  openWhatsapp(
+                    ADMIN_WHATSAPP,
+                    `Hola 👋 Solicito reactivar la licencia de mi tienda *${myAccessProfile?.nombreTienda}* (${user?.email}).`
+                  )
+                }
+              >
+                <MessageCircle size={16} />
+                Contactar por WhatsApp
+              </button>
             </div>
+          </section>
+        ) : (
+          <>
+            {activeTab === 'vender' && (
+              <>
+                <div className="daily-strip">
+                  <div className="strip-card">
+                    <div className="strip-label">Ventas de hoy</div>
+                    <div className="strip-value emerald tabular">
+                      {formatCOP(quickStats.ventasHoy)}
+                    </div>
+                    <div className="strip-sub">
+                      {quickStats.numVentasHoy} tickets registrados hoy
+                    </div>
+                  </div>
+                  <div className="strip-card">
+                    <div className="strip-label">Cartera por cobrar</div>
+                    <div className="strip-value amber tabular">
+                      {formatCOP(quickStats.totalFiados)}
+                    </div>
+                    <div className="strip-sub">
+                      {quickStats.deudoresCount} vecinos con saldo
+                    </div>
+                  </div>
+                  <div className="strip-card">
+                    <div className="strip-label">Mi inventario activo</div>
+                    <div className="strip-value tabular">{inventario.length}</div>
+                    <div className="strip-sub">
+                      {quickStats.stockBajo > 0
+                        ? `${quickStats.stockBajo} con stock bajo`
+                        : 'Todo con buen stock'}
+                    </div>
+                  </div>
+                  <div className="strip-card">
+                    <div className="strip-label">Catálogo maestro</div>
+                    <div className="strip-value tabular">
+                      {(catalogStats?.total || 20250).toLocaleString('es-CO')}
+                    </div>
+                    <div className="strip-sub">Búsqueda rápida por tipo y marca</div>
+                  </div>
+                </div>
 
-            <PosView
-              tienda={tienda}
-              inventario={inventario}
-              clientes={clientes}
-              catalogStats={catalogStats}
-              onCompleteSale={handleCompleteSale}
-              savingSale={savingSale}
-            />
+                <PosView
+                  tienda={resolvedTienda}
+                  inventario={inventario}
+                  ventas={ventas}
+                  clientes={clientes}
+                  catalogStats={catalogStats}
+                  staples={staples}
+                  onCompleteSale={handleCompleteSale}
+                  savingSale={savingSale}
+                />
+              </>
+            )}
+
+            {activeTab === 'fiados' && (
+              <FiadosView
+                tienda={resolvedTienda}
+                clientes={clientes}
+                movimientos={movimientos}
+                onRegisterAbono={handleRegisterAbono}
+                onRegisterManualFiado={handleRegisterManualFiado}
+                onCreateCliente={handleCreateCliente}
+                onMarkReminderSent={handleMarkReminder}
+              />
+            )}
+
+            {activeTab === 'inventario' && (
+              <InventarioView
+                inventario={inventario}
+                catalogStats={catalogStats}
+                onSaveItem={handleSaveInventoryItem}
+                onAdjustStock={handleAdjustStock}
+                onDeleteItem={handleDeleteInventoryItem}
+              />
+            )}
+
+            {activeTab === 'indicadores' && (
+              <IndicadoresView
+                plan={effectivePlan}
+                tienda={resolvedTienda}
+                ventas={ventas}
+                inventario={inventario}
+                clientes={clientes}
+                movimientos={movimientos}
+                onGoToFiados={() => setActiveTab('fiados')}
+                onGoToInventario={() => setActiveTab('inventario')}
+                onOpenAiCoach={() => setShowAiModal(true)}
+              />
+            )}
+
+            {activeTab === 'admin' && isAdmin && (
+              <AdminView
+                perfiles={allProfiles}
+                previewPlan={adminPreviewPlan}
+                onChangePreviewPlan={(p) => {
+                  setAdminPreviewPlan(p);
+                  showToast(`Vista comercial cambiada a ${PLANS[p].nombre}`);
+                }}
+                onSavePerfil={handleSavePerfil}
+                onUpdatePlan={handleUpdatePerfilPlan}
+                onToggleActivo={handleTogglePerfilActivo}
+                onDeletePerfil={handleDeletePerfil}
+              />
+            )}
           </>
-        )}
-
-        {activeTab === 'fiados' && (
-          <FiadosView
-            tienda={tienda}
-            clientes={clientes}
-            movimientos={movimientos}
-            onRegisterAbono={handleRegisterAbono}
-            onRegisterManualFiado={handleRegisterManualFiado}
-            onCreateCliente={handleCreateCliente}
-            onMarkReminderSent={handleMarkReminder}
-          />
-        )}
-
-        {activeTab === 'inventario' && (
-          <InventarioView
-            inventario={inventario}
-            catalogStats={catalogStats}
-            onSaveItem={handleSaveInventoryItem}
-            onAdjustStock={handleAdjustStock}
-            onDeleteItem={handleDeleteInventoryItem}
-          />
-        )}
-
-        {activeTab === 'indicadores' && (
-          <IndicadoresView
-            tienda={tienda}
-            ventas={ventas}
-            inventario={inventario}
-            clientes={clientes}
-            onGoToFiados={() => setActiveTab('fiados')}
-            onGoToInventario={() => setActiveTab('inventario')}
-          />
         )}
       </main>
 
+      {/* Floating Coach IA Launcher for Top Plan */}
+      {canUseAiCoach && !isLicensePaused && (
+        <button
+          type="button"
+          className="ai-fab"
+          onClick={() => setShowAiModal(true)}
+          aria-label="Abrir Coach IA APPTIENDO"
+        >
+          <Sparkles size={20} />
+          <span>Coach IA</span>
+        </button>
+      )}
+
       {/* Mobile Bottom Navigation */}
-      <nav className="mobile-nav" aria-label="Menú móvil">
+      <nav
+        className={`mobile-nav ${isAdmin ? 'cols-5' : ''}`}
+        aria-label="Menú móvil"
+      >
         <button
           type="button"
           className={`mobile-nav-btn ${activeTab === 'vender' ? 'active' : ''}`}
           onClick={() => setActiveTab('vender')}
         >
-          <ShoppingBag size={20} />
+          <ShoppingBag size={19} />
           Vender
         </button>
         <button
@@ -681,7 +1032,7 @@ export function App() {
           className={`mobile-nav-btn ${activeTab === 'fiados' ? 'active' : ''}`}
           onClick={() => setActiveTab('fiados')}
         >
-          <BookOpenCheck size={20} />
+          <BookOpenCheck size={19} />
           Fiados
         </button>
         <button
@@ -689,24 +1040,48 @@ export function App() {
           className={`mobile-nav-btn ${activeTab === 'inventario' ? 'active' : ''}`}
           onClick={() => setActiveTab('inventario')}
         >
-          <Boxes size={20} />
-          Inventario
+          <Boxes size={19} />
+          Stock
         </button>
         <button
           type="button"
           className={`mobile-nav-btn ${activeTab === 'indicadores' ? 'active' : ''}`}
           onClick={() => setActiveTab('indicadores')}
         >
-          <BarChart3 size={20} />
-          Indicadores
+          <BarChart3 size={19} />
+          Reportes
         </button>
+        {isAdmin && (
+          <button
+            type="button"
+            className={`mobile-nav-btn ${activeTab === 'admin' ? 'active' : ''}`}
+            onClick={() => setActiveTab('admin')}
+          >
+            <ShieldCheck size={19} />
+            Admin
+          </button>
+        )}
       </nav>
 
       {showTiendaModal && (
         <TiendaModal
-          tienda={tienda}
+          tienda={resolvedTienda}
           onClose={() => setShowTiendaModal(false)}
           onSave={handleSaveTienda}
+        />
+      )}
+
+      {canUseAiCoach && (
+        <TenderoAiModal
+          isOpen={showAiModal}
+          onClose={() => setShowAiModal(false)}
+          context={{
+            tienda: resolvedTienda,
+            ventas,
+            inventario,
+            clientes,
+            movimientos,
+          }}
         />
       )}
 
