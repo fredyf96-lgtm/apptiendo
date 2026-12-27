@@ -116,8 +116,8 @@ export const CatalogDrilldown: React.FC<CatalogDrilldownProps> = ({
     setLoading(true);
     const params = new URLSearchParams({
       categoria: selectedCat,
-      q: selectedType.query,
-      limit: '40',
+      tipo: selectedType.tipo,
+      limit: '48',
     });
     if (selectedBrand !== '__TODAS__') {
       params.set('marca', selectedBrand);

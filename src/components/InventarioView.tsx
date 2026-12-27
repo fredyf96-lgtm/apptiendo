@@ -318,7 +318,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
         <div className="strip-card">
           <div className="strip-label">Catálogo maestro listo</div>
           <div className="strip-value tabular">
-            {(catalogStats?.total || 20250).toLocaleString('es-CO')}
+            {(catalogStats?.total || 19817).toLocaleString('es-CO')}
           </div>
           <div className="strip-sub">Búsqueda ágil para surtir</div>
         </div>
