@@ -159,21 +159,33 @@ const RAW_CATEGORY_TYPES = {
     { label: 'Arroz', terms: ['arroz'] },
     { label: 'Aceite', terms: ['aceite'] },
     { label: 'Gaseosa', terms: ['gaseosa', 'coca cola', 'coca-cola', 'postobon', 'pepsi', 'colombiana', 'sprite', 'quatro'] },
-    { label: 'Cerveza', terms: ['cerveza', 'poker', 'aguila', 'club colombia', 'costena'] },
+    {
+      label: 'Cerveza',
+      terms: ['cerveza', 'poker', 'aguila', 'club colombia', 'costena', 'andina', 'pilsen', 'budweiser', 'heineken', 'corona'],
+      excludeTerms: ['salsa', 'bbq', 'marinad', 'adobo'],
+    },
     { label: 'Agua', terms: ['agua'] },
-    { label: 'Jugos y Malta', terms: ['jugo', 'bebida', 'pony malta', 'malta', 'nectar', 'hit'] },
+    { label: 'Jugos y Malta', terms: ['jugo', 'bebida', 'pony malta', 'malta', 'nectar', 'hit', 'gatorade', 'vive 100', 'speed max', 'red bull', 'energizante', 'hidratante'] },
     { label: 'Pasta', terms: ['pasta', 'espagueti', 'fideo', 'macarron'] },
     { label: 'Atún y Sardina', terms: ['atun', 'sardina'] },
     { label: 'Salsas', terms: ['salsa', 'mayonesa', 'mostaza', 'aderezo'] },
     { label: 'Harina', terms: ['harina'] },
     { label: 'Granos (Fríjol/Lenteja)', terms: ['frijol', 'lenteja', 'garbanzo', 'arveja', 'maiz'] },
-    { label: 'Galletas y Mecato', terms: ['galleta', 'papa', 'pasaboca', 'mani', 'detodito', 'chocoramo', 'ponque'] },
+    {
+      label: 'Galletas y Mecato',
+      terms: [
+        'galleta', 'papa', 'pasaboca', 'mani', 'detodito', 'chocoramo', 'ponque',
+        'dorito', 'cheeto', 'gansito', 'tostaco', 'maizito', 'chocolatina',
+        'oreo', 'festival', 'ducales', 'club social', 'margarita', 'super ricas', 'ramo',
+      ],
+      excludeTerms: ['salchicha', 'frijol', 'salsa', 'sopa', 'atun', 'sardina', 'aceite'],
+    },
     { label: 'Salchichas y Embutidos', terms: ['salchicha', 'mortadela', 'jamon', 'chorizo'] },
     { label: 'Sal y Condimentos', terms: ['sal', 'refisal', 'condimento', 'caldo', 'sazonador', 'maggi', 'ricostilla', 'especia'] },
   ],
   desayuno: [
-    { label: 'Café', terms: ['cafe', 'colcafe', 'nescafe', 'juan valdez', 'sello rojo'] },
-    { label: 'Leche', terms: ['leche'] },
+    { label: 'Café', terms: ['cafe', 'colcafe', 'nescafe', 'juan valdez', 'sello rojo', 'aguila roja', 'lukafe'] },
+    { label: 'Leche', terms: ['leche'], excludeTerms: ['cafe', 'capuchino', 'cappuccino', 'latte', 'colcafe', 'nescafe', 'juan valdez'] },
     { label: 'Huevos', terms: ['huevo'] },
     { label: 'Pan y Arepa', terms: ['pan', 'arepa', 'tostada', 'bimbo', 'comapan'] },
     { label: 'Chocolate', terms: ['chocolate', 'cocoa', 'milo', 'chocolisto'] },
@@ -188,10 +200,10 @@ const RAW_CATEGORY_TYPES = {
     { label: 'Shampoo', terms: ['shampoo', 'champu'] },
     { label: 'Acondicionador', terms: ['acondicionador'] },
     { label: 'Jabón de Baño', terms: ['jabon'] },
-    { label: 'Cuidado Oral', terms: ['crema dental', 'dental', 'cepillo dental', 'enjuague', 'seda dental', 'colgate', 'fortident', 'listerine'] },
-    { label: 'Desodorante', terms: ['desodorante', 'rexona', 'speed stick', 'balance'] },
-    { label: 'Crema Corporal', terms: ['crema'] },
-    { label: 'Afeitado', terms: ['afeitar', 'prestobarba', 'gillette', 'rasuradora'] },
+    { label: 'Cuidado Oral', terms: ['crema dental', 'dental', 'cepillo dental', 'enjuague', 'seda dental', 'colgate', 'fortident', 'oral-b', 'oral b', 'fluocardent', 'listerine'] },
+    { label: 'Desodorante', terms: ['desodorante', 'rexona', 'speed stick', 'lady speed stick', 'balance', 'axe', 'old spice'], excludeTerms: ['shampoo', 'champu', 'jabon'] },
+    { label: 'Crema Corporal', terms: ['crema'], excludeTerms: ['dental', 'peinar', 'afeitar', 'desodorante'] },
+    { label: 'Afeitado', terms: ['afeitar', 'prestobarba', 'gillette', 'schick', 'rasuradora'] },
     { label: 'Tratamiento Capilar', terms: ['tratamiento', 'mascarilla'] },
     { label: 'Talco y Gel', terms: ['talco', 'gel'] },
     { label: 'Belleza y Maquillaje', terms: ['maquillaje', 'labial', 'rubor', 'sombra', 'brocha', 'esmalte', 'pestana', 'ceja', 'espejo'] },
@@ -199,14 +211,14 @@ const RAW_CATEGORY_TYPES = {
   drogueria: [
     { label: 'Analgésicos y Fiebre', terms: ['acetaminofen', 'ibuprofeno', 'naproxeno', 'dolex', 'advil', 'aspirina', 'diclofenaco', 'meloxicam'] },
     { label: 'Antigripales y Tos', terms: ['gripa', 'antigripal', 'noxpirin', 'noraver', 'vick', 'loratadina', 'cetirizina', 'jarabe', 'tos'] },
-    { label: 'Digestivos y Suero', terms: ['alka-seltzer', 'sal de frutas', 'omeprazol', 'esomeprazol', 'suero', 'pedialyte', 'buscapina', 'antiacido', 'bicarbonato'] },
+    { label: 'Digestivos y Suero', terms: ['alka-seltzer', 'sal de frutas', 'omeprazol', 'esomeprazol', 'suero', 'pedialyte', 'electrolit', 'buscapina', 'antiacido', 'bicarbonato'] },
     { label: 'Vitaminas y Suplementos', terms: ['vitamina', 'calcio', 'magnesio', 'zinc', 'colageno', 'omega', 'complejo b', 'hierro', 'proteina'] },
     { label: 'Botiquín y Curación', terms: ['alcohol', 'algodon', 'curita', 'gasa', 'venda', 'micropore', 'isodine', 'agua oxigenada'] },
     { label: 'Tabletas y Cápsulas', terms: ['tab', 'cap', 'comprimido', 'gragea'] },
     { label: 'Gotas, Cremas y Geles', terms: ['gotas', 'unguento', 'pomada', 'crema', 'gel', 'spray'] },
   ],
   'linea hogar': [
-    { label: 'Detergentes', terms: ['detergente', 'fab', 'ariel', 'top terra', 'dersa'] },
+    { label: 'Detergentes', terms: ['detergente', 'fab', 'ariel', 'top terra', 'dersa', 'puro'] },
     { label: 'Jabón en Barra', terms: ['jabon', 'rey'] },
     { label: 'Lavaloza', terms: ['lavaloza', 'axion', 'loza crem'] },
     { label: 'Blanqueador', terms: ['blanqueador', 'clorox', 'blancox'] },
@@ -215,7 +227,7 @@ const RAW_CATEGORY_TYPES = {
     { label: 'Esponjas y Limpieza', terms: ['esponja', 'esponjilla', 'sabra', 'brilla king', 'escoba', 'trapero'] },
     { label: 'Bolsas de Basura', terms: ['bolsa', 'basura'] },
     { label: 'Velas y Fósforos', terms: ['vela', 'velon', 'fosforo', 'carbon'] },
-    { label: 'Ambientadores e Insecticidas', terms: ['ambientador', 'difusor', 'humidificador', 'glade', 'insecticida', 'raid'] },
+    { label: 'Ambientadores e Insecticidas', terms: ['ambientador', 'difusor', 'humidificador', 'glade', 'insecticida', 'raid', 'baygon'] },
   ],
   'linea higienica': [
     { label: 'Papel Higiénico', terms: ['papel higienico'] },
@@ -235,17 +247,109 @@ const RAW_CATEGORY_TYPES = {
   ],
 };
 
+// Flagship Colombian tienda-de-barrio brands ranked first per category so
+// everyday leaders (Savital, Pantene, Head & Shoulders, Colgate, Diana, Coca-Cola, etc.)
+// always appear ahead of obscure/niche salon or imported brands.
+const RAW_POPULAR_BRANDS = {
+  'aseo personal': [
+    'savital', 'pantene', 'head & shoulders', 'sedal', 'dove', 'ego', 'clear', 'elvive', 'garnier fructis', 'tio nacho', "johnson's",
+    'colgate', 'fortident', 'oral-b', 'fluocardent', 'listerine',
+    'protex', 'palmolive', 'rexona', 'lux', 'nivea',
+    'balance', 'speed stick', 'lady speed stick', 'axe', 'yodora', 'deo pies', 'mexsana',
+    'lubriderm', "pond's", 'vaseline', 'gillette', 'schick',
+  ],
+  abarrotes: [
+    'diana', 'roa', 'florhuila', 'supremo', 'federal', 'sonora',
+    'gourmet', 'premier', 'oliosoya',
+    'coca-cola', 'postobon', 'colombiana', 'pepsi', 'sprite', 'quatro', 'kola roman', 'pony malta', 'hit', 'cristal', 'brisa', 'gatorade', 'vive 100', 'speed max', 'red bull',
+    'poker', 'aguila', 'club colombia', 'costena', 'andina', 'pilsen', 'corona', 'budweiser', 'heineken',
+    'doria', 'la muneca', 'conzazoni', 'monticello', 'barilla',
+    "van camp's", 'isabel', 'alamar', 'la soberana', 'zenu', 'ranchera',
+    'fruco', 'la constancia', 'san jorge', 'bary', 'heinz', 'refisal', 'maggi', 'ricostilla',
+    'margarita', 'ramo', 'detodito', 'festival', 'saltin noel', 'ducales', 'oreo', 'club social', 'doritos', 'cheetos', 'super ricas', 'jet', 'noel', 'bimbo',
+    'harina p.a.n.', 'haz de oros', 'promasa', 'don maiz',
+  ],
+  desayuno: [
+    'sello rojo', 'aguila roja', 'colcafe', 'nescafe', 'juan valdez', 'lukafe', 'buendia', 'oma',
+    'colanta', 'alqueria', 'alpina', 'klim', 'parmalat', 'el rodeo',
+    'santa reyes', 'kikes', 'santa anita', 'avinal',
+    'bimbo', 'comapan', 'sary', 'don maiz',
+    'corona', 'sol', 'luker', 'milo', 'chocolisto',
+    'manuelita', 'incauca', 'riopaila', 'mayaguez', 'providencia',
+    'quaker', 'tosh', "kellogg's", 'nestle', 'choco krispis', 'zucaritas', 'flips',
+    'rama', 'la fina', 'royal', "gel'hada", 'hindu', 'jaibel',
+  ],
+  drogueria: [
+    'dolex', 'advil', 'aspirina', 'alka-seltzer', 'sal de frutas lua', 'noxpirin', 'noraver',
+    'vick', 'buscapina', 'pedialyte', 'electrolit', 'jgb', 'band-aid', 'curitas',
+    'mk', 'genfar', 'lafrancol', 'bayer', 'gsk', 'tecnoquimicas',
+  ],
+  'linea hogar': [
+    'fab', 'ariel', 'top terra', 'dersa', 'puro', 'jabon rey', 'axion', 'loza crem',
+    'clorox', 'blancox', 'aromatel', 'suavitel', 'fabuloso', 'scotch-brite', 'brilla king',
+    'el rey', 'tigre', 'glade', 'raid', 'baygon',
+  ],
+  'linea higienica': [
+    'familia', 'scott', 'rosal', 'suave gold', 'nosotras', 'kotex', 'pequenin', 'winny', 'huggies',
+  ],
+  desechables: [
+    'darnel', 'wenco', 'reynolds', 'familia', 'vanyplas', 'plastilene',
+  ],
+};
+
+const POPULAR_BRAND_RANK = {};
+const GLOBAL_POPULAR_BRANDS = new Map();
+for (const [cat, list] of Object.entries(RAW_POPULAR_BRANDS)) {
+  const m = new Map();
+  list.forEach((b, idx) => {
+    const nb = normalizeText(b);
+    if (!m.has(nb)) m.set(nb, idx + 1);
+    if (!GLOBAL_POPULAR_BRANDS.has(nb)) GLOBAL_POPULAR_BRANDS.set(nb, idx + 1);
+  });
+  POPULAR_BRAND_RANK[cat] = m;
+}
+
+function getBrandPriority(catNorm, brandName) {
+  const nb = normalizeText(brandName);
+  if (nb === 'generica') return 99999;
+  if (catNorm && POPULAR_BRAND_RANK[catNorm]) {
+    const r = POPULAR_BRAND_RANK[catNorm].get(nb);
+    if (r) return r;
+  }
+  const g = GLOBAL_POPULAR_BRANDS.get(nb);
+  return g ? 500 + g : 5000;
+}
+
+function sortBrandsByPopularity(entries, catNorm) {
+  return entries.sort((a, b) => {
+    const pa = getBrandPriority(catNorm, a.marca);
+    const pb = getBrandPriority(catNorm, b.marca);
+    const aPop = pa < 5000;
+    const bPop = pb < 5000;
+    if (aPop && !bPop) return -1;
+    if (!aPop && bPop) return 1;
+    if (aPop && bPop && pa !== pb) return pa - pb;
+    if (pa === 99999 && pb !== 99999) return 1;
+    if (pb === 99999 && pa !== 99999) return -1;
+    return b.total - a.total || a.marca.localeCompare(b.marca);
+  });
+}
+
 const CATEGORY_TYPES = Object.fromEntries(
   Object.entries(RAW_CATEGORY_TYPES).map(([cat, defs]) => [
     cat,
     defs.map((d) => ({
       ...d,
       regexes: compileTerms(d.terms),
+      excludeRegexes: d.excludeTerms ? compileTerms(d.excludeTerms) : [],
     })),
   ])
 );
 
 function matchesTypeEntry(item, typeEntry) {
+  if (typeEntry.excludeRegexes && typeEntry.excludeRegexes.some((rx) => rx.test(item._normName))) {
+    return false;
+  }
   return typeEntry.regexes.some((rx) => rx.test(item._normName));
 }
 
@@ -302,10 +406,10 @@ app.get('/api/catalogo/brands', (req, res) => {
     counts.set(brand, (counts.get(brand) || 0) + 1);
   }
 
-  const brands = Array.from(counts.entries())
-    .map(([marca, total]) => ({ marca, total }))
-    .sort((a, b) => b.total - a.total || a.marca.localeCompare(b.marca))
-    .slice(0, 30);
+  const brands = sortBrandsByPopularity(
+    Array.from(counts.entries()).map(([marca, total]) => ({ marca, total })),
+    catNorm
+  ).slice(0, 30);
 
   res.json({ categoria: catRaw, tipo: tipoRaw, total: totalMatches, brands });
 });
@@ -353,7 +457,7 @@ app.get('/api/catalogo/search', (req, res) => {
     }
     if (!allFound) continue;
 
-    // Strong type-first relevance (e.g. searching "arroz" puts real Arroz brands first)
+    // Strong type-first relevance (e.g. searching "arroz" or "shampoo" puts real flagship brands first)
     let score = 10;
     const firstTok = tokens[0];
     if (item._normId === qNorm) score += 200;
@@ -369,6 +473,9 @@ app.get('/api/catalogo/search', (req, res) => {
       if (item._normName.includes(tokens[t])) score += 10;
     }
     if (item.precio > 0) score += 2;
+    const brandPrio = getBrandPriority(item._normCat, item.marca);
+    if (brandPrio < 500) score += 32;
+    else if (brandPrio < 5000) score += 14;
 
     matchesBeforeBrand.push({ score, item });
   }
@@ -379,10 +486,10 @@ app.get('/api/catalogo/search', (req, res) => {
     const b = matchesBeforeBrand[i].item.marca || 'Genérica';
     brandCounts.set(b, (brandCounts.get(b) || 0) + 1);
   }
-  const brands = Array.from(brandCounts.entries())
-    .map(([marca, total]) => ({ marca, total }))
-    .sort((a, b) => b.total - a.total || a.marca.localeCompare(b.marca))
-    .slice(0, 24);
+  const brands = sortBrandsByPopularity(
+    Array.from(brandCounts.entries()).map(([marca, total]) => ({ marca, total })),
+    catNorm
+  ).slice(0, 24);
 
   const filtered = brandNorm && brandNorm !== 'todas'
     ? matchesBeforeBrand.filter((m) => m.item._normBrand === brandNorm)
@@ -404,6 +511,9 @@ app.get('/api/catalogo/search', (req, res) => {
       const pa = catPriority[a.item._normCat] || 9;
       const pb = catPriority[b.item._normCat] || 9;
       if (pa !== pb) return pa - pb;
+      const ba = getBrandPriority(a.item._normCat, a.item.marca);
+      const bb = getBrandPriority(b.item._normCat, b.item.marca);
+      if (ba !== bb) return ba - bb;
       return a.item.nombre.localeCompare(b.item.nombre);
     });
   }
