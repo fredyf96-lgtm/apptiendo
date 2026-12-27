@@ -5,6 +5,7 @@ import {
   Copy,
   Crown,
   KeyRound,
+  Lock,
   MessageCircle,
   PauseCircle,
   PlayCircle,
@@ -15,9 +16,12 @@ import {
   Sparkles,
   Store,
   Trash2,
+  UserCheck,
+  UserPlus,
+  Users,
   X,
 } from 'lucide-react';
-import type { PerfilAcceso, PlanTier } from '../types';
+import type { OperadorRol, PerfilAcceso, PlanTier } from '../types';
 import { PLANS } from '../config/plans';
 import { formatShortDateTime, formatWhatsappDisplay, normalizeWhatsappCO } from '../utils/format';
 import { openWhatsapp } from '../utils/whatsapp';
@@ -28,6 +32,8 @@ interface AdminViewProps {
   onChangePreviewPlan: (plan: PlanTier) => void;
   onSavePerfil: (data: {
     storeUid?: string;
+    rol?: OperadorRol;
+    tiendaOwnerId?: string;
     usuario: string;
     password?: string;
     nombreTienda: string;
@@ -60,8 +66,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [search, setSearch] = useState('');
   const [filterPlan, setFilterPlan] = useState<'todos' | PlanTier>('todos');
 
-  // Create / Edit modal
+  // Create / Edit Store (Dueño) OR Cashier (Cajero) modal
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalRole, setModalRole] = useState<OperadorRol>('dueno');
+  const [parentStore, setParentStore] = useState<PerfilAcceso | null>(null);
   const [isEdit, setIsEdit] = useState(false);
   const [editUid, setEditUid] = useState('');
   const [usuario, setUsuario] = useState('');
@@ -78,8 +86,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   // Newly created credentials confirmation dialog (kept only in memory, never in DB)
   const [createdCreds, setCreatedCreds] = useState<{
+    rol: OperadorRol;
     nombreTienda: string;
-    nombrePropietario: string;
+    nombrePersona: string;
     usuario: string;
     password: string;
     whatsapp: string;
@@ -87,32 +96,65 @@ export const AdminView: React.FC<AdminViewProps> = ({
   } | null>(null);
   const [copiedCreds, setCopiedCreds] = useState(false);
 
-  const summary = useMemo(() => {
-    const activos = perfiles.filter((p) => p.activo).length;
-    const basico = perfiles.filter((p) => p.plan === 'basico').length;
-    const pro = perfiles.filter((p) => p.plan === 'pro').length;
-    const top = perfiles.filter((p) => p.plan === 'top').length;
-    return { activos, basico, pro, top };
+  // Separate owner stores from dedicated cashier accounts linked to them
+  const { ownerStores, cashiersByStore, totalCashiers } = useMemo(() => {
+    const owners: PerfilAcceso[] = [];
+    const byStore = new Map<string, PerfilAcceso[]>();
+    let cCount = 0;
+
+    for (const p of perfiles) {
+      if (p.rol === 'cajero' && p.tiendaOwnerId) {
+        cCount++;
+        const list = byStore.get(p.tiendaOwnerId) || [];
+        list.push(p);
+        byStore.set(p.tiendaOwnerId, list);
+      } else {
+        owners.push(p);
+      }
+    }
+
+    for (const list of byStore.values()) {
+      list.sort((a, b) => (a.nombrePropietario || a.usuario).localeCompare(b.nombrePropietario || b.usuario));
+    }
+
+    return { ownerStores: owners, cashiersByStore: byStore, totalCashiers: cCount };
   }, [perfiles]);
 
-  const filtered = useMemo(() => {
+  const summary = useMemo(() => {
+    const activos = ownerStores.filter((p) => p.activo).length;
+    const basico = ownerStores.filter((p) => p.plan === 'basico').length;
+    const pro = ownerStores.filter((p) => p.plan === 'pro').length;
+    const top = ownerStores.filter((p) => p.plan === 'top').length;
+    return { activos, basico, pro, top };
+  }, [ownerStores]);
+
+  const filteredStores = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return perfiles
+    return ownerStores
       .filter((p) => {
         if (filterPlan !== 'todos' && p.plan !== filterPlan) return false;
         if (!q) return true;
-        return (
+        const storeMatch =
           p.nombreTienda.toLowerCase().includes(q) ||
           (p.usuario || '').toLowerCase().includes(q) ||
           p.nombrePropietario.toLowerCase().includes(q) ||
           p.ciudad.toLowerCase().includes(q) ||
-          p.whatsapp.includes(q)
+          p.whatsapp.includes(q);
+        if (storeMatch) return true;
+        const linked = cashiersByStore.get(p.id) || [];
+        return linked.some(
+          (c) =>
+            (c.nombrePropietario || '').toLowerCase().includes(q) ||
+            (c.usuario || '').toLowerCase().includes(q) ||
+            (c.whatsapp || '').includes(q)
         );
       })
       .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-  }, [perfiles, search, filterPlan]);
+  }, [ownerStores, cashiersByStore, search, filterPlan]);
 
-  function openCreate(defaultPlan: PlanTier = 'basico') {
+  function openCreateStore(defaultPlan: PlanTier = 'basico') {
+    setModalRole('dueno');
+    setParentStore(null);
     setIsEdit(false);
     setEditUid('');
     setUsuario('');
@@ -128,7 +170,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setModalOpen(true);
   }
 
-  function openEdit(p: PerfilAcceso) {
+  function openEditStore(p: PerfilAcceso) {
+    setModalRole('dueno');
+    setParentStore(null);
     setIsEdit(true);
     setEditUid(p.id);
     setUsuario(p.usuario || '');
@@ -144,13 +188,60 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setModalOpen(true);
   }
 
+  function openCreateCashier(store: PerfilAcceso) {
+    setModalRole('cajero');
+    setParentStore(store);
+    setIsEdit(false);
+    setEditUid('');
+    setUsuario('');
+    setPassword(generateQuickPin());
+    setNombreTienda(store.nombreTienda);
+    setNombrePropietario('');
+    setWhatsapp('');
+    setCiudad(store.ciudad);
+    setPlan(store.plan);
+    setActivo(true);
+    setNotasAdmin('');
+    setFormError('');
+    setModalOpen(true);
+  }
+
+  function openEditCashier(cashier: PerfilAcceso, store: PerfilAcceso) {
+    setModalRole('cajero');
+    setParentStore(store);
+    setIsEdit(true);
+    setEditUid(cashier.id);
+    setUsuario(cashier.usuario || '');
+    setPassword('');
+    setNombreTienda(store.nombreTienda);
+    setNombrePropietario(cashier.nombrePropietario);
+    setWhatsapp(cashier.whatsapp);
+    setCiudad(store.ciudad);
+    setPlan(store.plan);
+    setActivo(cashier.activo);
+    setNotasAdmin(cashier.notasAdmin);
+    setFormError('');
+    setModalOpen(true);
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError('');
-    if (!nombreTienda.trim()) {
+
+    if (modalRole === 'cajero') {
+      if (!parentStore) {
+        setFormError('No se encontró la tienda asociada para este cajero.');
+        return;
+      }
+      if (!nombrePropietario.trim()) {
+        setFormError('Escribe el nombre del cajero (ej: Marta o Andrés).');
+        return;
+      }
+    } else if (!nombreTienda.trim()) {
       setFormError('Escribe el nombre de la tienda.');
       return;
     }
+
     if (!isEdit && usuario.trim().length < 3) {
       setFormError('El usuario o celular de ingreso debe tener al menos 3 caracteres.');
       return;
@@ -160,16 +251,23 @@ export const AdminView: React.FC<AdminViewProps> = ({
       return;
     }
 
+    const resolvedStoreName =
+      modalRole === 'cajero' && parentStore ? parentStore.nombreTienda : nombreTienda.trim();
+    const resolvedPlan = modalRole === 'cajero' && parentStore ? parentStore.plan : plan;
+    const resolvedCity = modalRole === 'cajero' && parentStore ? parentStore.ciudad : ciudad.trim();
+
     setSaving(true);
     const res = await onSavePerfil({
       storeUid: isEdit ? editUid : undefined,
+      rol: modalRole,
+      tiendaOwnerId: modalRole === 'cajero' && parentStore ? parentStore.id : undefined,
       usuario: usuario.trim(),
       password: password.trim(),
-      nombreTienda: nombreTienda.trim(),
+      nombreTienda: resolvedStoreName,
       nombrePropietario: nombrePropietario.trim(),
       whatsapp: normalizeWhatsappCO(whatsapp),
-      ciudad: ciudad.trim(),
-      plan,
+      ciudad: resolvedCity,
+      plan: resolvedPlan,
       activo,
       notasAdmin: notasAdmin.trim(),
       isEdit,
@@ -177,47 +275,75 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setSaving(false);
 
     if (!res.ok) {
-      setFormError(res.error || 'No se pudo guardar el perfil de la tienda.');
+      setFormError(res.error || 'No se pudo guardar el perfil.');
       return;
     }
 
     setModalOpen(false);
     if (!isEdit) {
+      const targetWa =
+        normalizeWhatsappCO(whatsapp) ||
+        (modalRole === 'cajero' && parentStore ? parentStore.whatsapp : '');
       setCreatedCreds({
-        nombreTienda: nombreTienda.trim(),
-        nombrePropietario: nombrePropietario.trim(),
+        rol: modalRole,
+        nombreTienda: resolvedStoreName,
+        nombrePersona: nombrePropietario.trim(),
         usuario: res.usuario || usuario.trim(),
         password: password.trim(),
-        whatsapp: normalizeWhatsappCO(whatsapp),
-        plan,
+        whatsapp: targetWa,
+        plan: resolvedPlan,
       });
       setCopiedCreds(false);
     }
   }
 
   function buildAccessWhatsappMsg(params: {
+    rol: OperadorRol;
     nombreTienda: string;
-    nombrePropietario: string;
+    nombrePersona: string;
     usuario: string;
     password?: string;
     plan: PlanTier;
   }): string {
     const appUrl = window.location.origin;
     const planInfo = PLANS[params.plan];
+
+    if (params.rol === 'cajero') {
+      const lines = [
+        `¡Hola *${params.nombrePersona || 'Cajero'}*! 👋`,
+        `Ya quedó creado tu acceso exclusivo de *Cajero* para *${params.nombreTienda}* en *APPTIENDO* (con tu propia clave, aparte de la del dueño).`,
+        '',
+        `🔗 Ingresa aquí desde tu celular o computador:`,
+        appUrl,
+        '',
+        `👤 *Usuario Cajero:* ${params.usuario}`,
+      ];
+      if (params.password) {
+        lines.push(`🔑 *Clave Cajero:* ${params.password}`);
+      }
+      lines.push('');
+      lines.push(
+        'Toca *Entrar → Ingreso Tienda*, escribe tu usuario y clave, ¡y listo para facturar, anotar fiados, surtir stock y enviar tu Cierre de Caja al dueño!'
+      );
+      return lines.join('\n');
+    }
+
     const lines = [
-      `¡Hola *${params.nombrePropietario || params.nombreTienda}*! 👋`,
-      `Ya quedó creado tu acceso a *APPTIENDO* para *${params.nombreTienda}* con el *${planInfo.nombre}* (no necesitas cuenta de Google).`,
+      `¡Hola *${params.nombrePersona || params.nombreTienda}*! 👋`,
+      `Ya quedó creado tu acceso de *Dueño* a *APPTIENDO* para *${params.nombreTienda}* con el *${planInfo.nombre}* (no necesitas cuenta de Google).`,
       '',
       `🔗 Ingresa aquí desde tu celular o computador:`,
       appUrl,
       '',
-      `👤 *Usuario:* ${params.usuario}`,
+      `👤 *Usuario Dueño:* ${params.usuario}`,
     ];
     if (params.password) {
-      lines.push(`🔑 *Clave:* ${params.password}`);
+      lines.push(`🔑 *Clave Dueño:* ${params.password}`);
     }
     lines.push('');
-    lines.push('Toca *Entrar → Ingreso Tienda*, escribe tu usuario y clave, ¡y listo para vender y llevar tus fiados por WhatsApp!');
+    lines.push(
+      'Toca *Entrar → Ingreso Tienda*, escribe tu usuario y clave, ¡y listo para vender, auditar cajeros y llevar tus fiados por WhatsApp!'
+    );
     return lines.join('\n');
   }
 
@@ -229,13 +355,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
           <div>
             <h2 className="panel-title">
               <ShieldCheck size={20} color="var(--brand-emerald)" />
-              Panel de Administrador · Crear Tiendas y Planes
+              Panel de Administrador · Tiendas, Cajeros y Planes
             </h2>
             <p style={{ margin: '3px 0 0', fontSize: '0.82rem', color: 'var(--ink-muted)' }}>
-              Solo tú creas los usuarios y claves de las tiendas (los tenderos NO necesitan cuenta de Google).
+              Crea accesos de Dueño y perfiles de Cajero con usuario y clave propios para cada tienda (sin cuentas de Google).
             </p>
           </div>
-          <button type="button" className="btn btn-primary" onClick={() => openCreate('basico')}>
+          <button type="button" className="btn btn-primary" onClick={() => openCreateStore('basico')}>
             <Plus size={16} />
             Crear Acceso de Tienda
           </button>
@@ -289,7 +415,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
-                      onClick={() => openCreate(tier)}
+                      onClick={() => openCreateStore(tier)}
                     >
                       + Crear
                     </button>
@@ -305,8 +431,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
       <div className="daily-strip">
         <div className="strip-card">
           <div className="strip-label">Tiendas creadas</div>
-          <div className="strip-value tabular">{perfiles.length}</div>
-          <div className="strip-sub">{summary.activos} activas</div>
+          <div className="strip-value tabular">{ownerStores.length}</div>
+          <div className="strip-sub">
+            {summary.activos} activas · {totalCashiers}{' '}
+            {totalCashiers === 1 ? 'cajero con clave' : 'cajeros con clave'}
+          </div>
         </div>
         <div className="strip-card">
           <div className="strip-label">Plan Básico</div>
@@ -325,7 +454,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         </div>
       </div>
 
-      {/* Stores Table */}
+      {/* Stores & Linked Cashiers Table */}
       <section className="panel">
         <div className="panel-header">
           <div className="subtabs">
@@ -336,7 +465,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 className={`subtab ${filterPlan === t ? 'active' : ''}`}
                 onClick={() => setFilterPlan(t)}
               >
-                {t === 'todos' ? `Todas (${perfiles.length})` : PLANS[t].badge}
+                {t === 'todos' ? `Todas (${ownerStores.length})` : PLANS[t].badge}
               </button>
             ))}
           </div>
@@ -346,7 +475,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               type="search"
               className="search-input"
               style={{ padding: '9px 12px 9px 38px', fontSize: '0.85rem' }}
-              placeholder="Buscar tienda, usuario o ciudad..."
+              placeholder="Buscar tienda, dueño, cajero o ciudad..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -354,19 +483,18 @@ export const AdminView: React.FC<AdminViewProps> = ({
         </div>
 
         <div className="panel-body">
-          {filtered.length === 0 ? (
+          {filteredStores.length === 0 ? (
             <div className="empty-state">
               <Store size={34} />
               <h3>Aún no has creado accesos de tiendas</h3>
               <p>
-                Crea el primer usuario y clave para una tienda cliente. El tendero entra
-                directamente con ese usuario y clave sin necesitar cuenta de Google.
+                Crea el primer usuario y clave para una tienda cliente. Luego podrás agregarle perfiles de cajero con su propia clave aparte de la del dueño.
               </p>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
                 style={{ marginTop: 8 }}
-                onClick={() => openCreate('basico')}
+                onClick={() => openCreateStore('basico')}
               >
                 <Plus size={15} />
                 Crear primer acceso
@@ -377,7 +505,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Tienda / Tendero</th>
+                    <th>Tienda / Perfil</th>
                     <th>Usuario de ingreso</th>
                     <th>Plan Asignado</th>
                     <th>Estado</th>
@@ -385,99 +513,230 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((p) => (
-                    <tr key={p.id}>
-                      <td>
-                        <div style={{ fontWeight: 800 }}>{p.nombreTienda}</div>
-                        <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
-                          {p.nombrePropietario || 'Sin propietario'}
-                          {p.ciudad ? ` · ${p.ciudad}` : ''}
-                          {p.whatsapp ? ` · ${formatWhatsappDisplay(p.whatsapp)}` : ''}
-                        </div>
-                        {p.notasAdmin && (
-                          <div style={{ fontSize: '0.73rem', color: 'var(--ink-secondary)', marginTop: 2 }}>
-                            {p.notasAdmin}
-                          </div>
-                        )}
-                      </td>
-                      <td>
-                        <div className="mono-num" style={{ fontWeight: 700, fontSize: '0.86rem' }}>
-                          {p.usuario}
-                        </div>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
-                          Act.: {formatShortDateTime(p.updatedAt)}
-                        </div>
-                      </td>
-                      <td>
-                        <div style={{ display: 'inline-flex', gap: 4 }}>
-                          {(['basico', 'pro', 'top'] as PlanTier[]).map((tier) => (
-                            <button
-                              key={tier}
-                              type="button"
-                              className={`chip ${p.plan === tier ? 'active' : ''}`}
-                              style={{ padding: '4px 10px', fontSize: '0.74rem' }}
-                              onClick={() => onUpdatePlan(p, tier)}
-                            >
-                              {PLANS[tier].badge}
-                            </button>
-                          ))}
-                        </div>
-                      </td>
-                      <td>
-                        <span className={`mora-badge ${p.activo ? 'ok' : 'late'}`}>
-                          {p.activo ? 'Activo' : 'Pausado'}
-                        </span>
-                      </td>
-                      <td>
-                        <div style={{ display: 'inline-flex', gap: 5, flexWrap: 'wrap' }}>
-                          {p.whatsapp && (
-                            <button
-                              type="button"
-                              className="btn btn-wa btn-sm"
-                              title="Enviar enlace por WhatsApp"
-                              onClick={() =>
-                                openWhatsapp(
-                                  p.whatsapp,
-                                  buildAccessWhatsappMsg({
-                                    nombreTienda: p.nombreTienda,
-                                    nombrePropietario: p.nombrePropietario,
-                                    usuario: p.usuario,
-                                    plan: p.plan,
-                                  })
-                                )
-                              }
-                            >
-                              <MessageCircle size={14} />
-                              WhatsApp
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => openEdit(p)}
-                          >
-                            Editar
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            title={p.activo ? 'Pausar acceso' : 'Reactivar acceso'}
-                            onClick={() => onToggleActivo(p)}
-                          >
-                            {p.activo ? <PauseCircle size={15} /> : <PlayCircle size={15} />}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            title="Eliminar perfil"
-                            onClick={() => onDeletePerfil(p.id)}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                  {filteredStores.map((p) => {
+                    const linkedCashiers = cashiersByStore.get(p.id) || [];
+                    return (
+                      <React.Fragment key={p.id}>
+                        <tr>
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <strong style={{ fontWeight: 800 }}>{p.nombreTienda}</strong>
+                              <span className="admin-role-pill dueno">
+                                <ShieldCheck size={11} />
+                                Dueño
+                              </span>
+                              {linkedCashiers.length > 0 && (
+                                <span className="admin-role-pill count">
+                                  <Users size={11} />
+                                  {linkedCashiers.length}{' '}
+                                  {linkedCashiers.length === 1 ? 'cajero' : 'cajeros'}
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)', marginTop: 2 }}>
+                              {p.nombrePropietario || 'Sin propietario'}
+                              {p.ciudad ? ` · ${p.ciudad}` : ''}
+                              {p.whatsapp ? ` · ${formatWhatsappDisplay(p.whatsapp)}` : ''}
+                            </div>
+                            {p.notasAdmin && (
+                              <div style={{ fontSize: '0.73rem', color: 'var(--ink-secondary)', marginTop: 2 }}>
+                                {p.notasAdmin}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <div className="mono-num" style={{ fontWeight: 700, fontSize: '0.86rem' }}>
+                              {p.usuario}
+                            </div>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                              Act.: {formatShortDateTime(p.updatedAt)}
+                            </div>
+                          </td>
+                          <td>
+                            <div style={{ display: 'inline-flex', gap: 4 }}>
+                              {(['basico', 'pro', 'top'] as PlanTier[]).map((tier) => (
+                                <button
+                                  key={tier}
+                                  type="button"
+                                  className={`chip ${p.plan === tier ? 'active' : ''}`}
+                                  style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                                  onClick={() => onUpdatePlan(p, tier)}
+                                >
+                                  {PLANS[tier].badge}
+                                </button>
+                              ))}
+                            </div>
+                          </td>
+                          <td>
+                            <span className={`mora-badge ${p.activo ? 'ok' : 'late'}`}>
+                              {p.activo ? 'Activo' : 'Pausado'}
+                            </span>
+                          </td>
+                          <td>
+                            <div style={{ display: 'inline-flex', gap: 5, flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                title="Agregar perfil de cajero con su propia clave para esta tienda"
+                                onClick={() => openCreateCashier(p)}
+                              >
+                                <UserPlus size={14} />
+                                + Cajero
+                              </button>
+                              {p.whatsapp && (
+                                <button
+                                  type="button"
+                                  className="btn btn-wa btn-sm"
+                                  title="Enviar enlace al dueño por WhatsApp"
+                                  onClick={() =>
+                                    openWhatsapp(
+                                      p.whatsapp,
+                                      buildAccessWhatsappMsg({
+                                        rol: 'dueno',
+                                        nombreTienda: p.nombreTienda,
+                                        nombrePersona: p.nombrePropietario,
+                                        usuario: p.usuario,
+                                        plan: p.plan,
+                                      })
+                                    )
+                                  }
+                                >
+                                  <MessageCircle size={14} />
+                                  WhatsApp
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => openEditStore(p)}
+                              >
+                                Editar
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                title={p.activo ? 'Pausar acceso de la tienda' : 'Reactivar acceso'}
+                                onClick={() => onToggleActivo(p)}
+                              >
+                                {p.activo ? <PauseCircle size={15} /> : <PlayCircle size={15} />}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                title="Eliminar tienda y sus cajeros"
+                                onClick={() => onDeletePerfil(p.id)}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+
+                        {/* Linked Dedicated Cashier Sub-rows */}
+                        {linkedCashiers.map((c) => {
+                          const effectiveActive = p.activo && c.activo;
+                          const waTarget = c.whatsapp || p.whatsapp;
+                          return (
+                            <tr key={c.id} className="admin-cajero-subrow">
+                              <td>
+                                <div className="admin-cajero-indent">
+                                  <span className="admin-cajero-branch" aria-hidden="true">↳</span>
+                                  <div>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                      <strong style={{ fontWeight: 700, fontSize: '0.88rem' }}>
+                                        {c.nombrePropietario || c.usuario}
+                                      </strong>
+                                      <span className="admin-role-pill cajero">
+                                        <UserCheck size={11} />
+                                        Cajero (clave propia)
+                                      </span>
+                                    </div>
+                                    <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                                      {c.whatsapp
+                                        ? formatWhatsappDisplay(c.whatsapp)
+                                        : 'Sin WhatsApp propio'}
+                                      {c.notasAdmin ? ` · ${c.notasAdmin}` : ''}
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td>
+                                <div className="mono-num" style={{ fontWeight: 700, fontSize: '0.84rem' }}>
+                                  {c.usuario}
+                                </div>
+                                <div style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+                                  Solo mostrador · Sin reportes
+                                </div>
+                              </td>
+                              <td>
+                                <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)', fontWeight: 600 }}>
+                                  Heredado: {PLANS[p.plan].badge}
+                                </span>
+                              </td>
+                              <td>
+                                <span className={`mora-badge ${effectiveActive ? 'ok' : 'late'}`}>
+                                  {!p.activo
+                                    ? 'Tienda pausada'
+                                    : c.activo
+                                    ? 'Activo'
+                                    : 'Pausado'}
+                                </span>
+                              </td>
+                              <td>
+                                <div style={{ display: 'inline-flex', gap: 5, flexWrap: 'wrap' }}>
+                                  {waTarget && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-wa btn-sm"
+                                      title="Enviar acceso de cajero por WhatsApp"
+                                      onClick={() =>
+                                        openWhatsapp(
+                                          waTarget,
+                                          buildAccessWhatsappMsg({
+                                            rol: 'cajero',
+                                            nombreTienda: p.nombreTienda,
+                                            nombrePersona: c.nombrePropietario,
+                                            usuario: c.usuario,
+                                            plan: p.plan,
+                                          })
+                                        )
+                                      }
+                                    >
+                                      <MessageCircle size={13} />
+                                      WhatsApp
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => openEditCashier(c, p)}
+                                  >
+                                    Editar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-sm"
+                                    title={c.activo ? 'Pausar solo este cajero' : 'Reactivar cajero'}
+                                    onClick={() => onToggleActivo(c)}
+                                  >
+                                    {c.activo ? <PauseCircle size={15} /> : <PlayCircle size={15} />}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-sm"
+                                    title="Eliminar perfil de cajero"
+                                    onClick={() => onDeletePerfil(c.id)}
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </React.Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -485,14 +744,32 @@ export const AdminView: React.FC<AdminViewProps> = ({
         </div>
       </section>
 
-      {/* Modal: Create/Edit Store Access */}
+      {/* Modal: Create/Edit Store Access OR Dedicated Cashier Account */}
       {modalOpen && (
         <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
           <div className="modal-card admin-modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3 className="modal-title">
-                {isEdit ? 'Editar Tienda' : 'Crear Acceso de Tienda'}
-              </h3>
+              <div>
+                <h3 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {modalRole === 'cajero' ? (
+                    <>
+                      <UserPlus size={18} color="var(--brand-emerald)" />
+                      {isEdit ? 'Editar Perfil de Cajero' : 'Agregar Cajero con Clave Propia'}
+                    </>
+                  ) : isEdit ? (
+                    'Editar Tienda (Dueño)'
+                  ) : (
+                    'Crear Acceso de Tienda (Dueño)'
+                  )}
+                </h3>
+                {modalRole === 'cajero' && parentStore && (
+                  <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+                    Tienda: <strong>{parentStore.nombreTienda}</strong> · Dueño:{' '}
+                    {parentStore.nombrePropietario || parentStore.usuario} · Plan{' '}
+                    {PLANS[parentStore.plan].badge}
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
                 className="icon-btn"
@@ -504,66 +781,113 @@ export const AdminView: React.FC<AdminViewProps> = ({
             </div>
             <form onSubmit={handleSubmit}>
               <div className="modal-body">
-                <div className="form-grid-2">
-                  <div className="field">
-                    <label htmlFor="adm-store">Nombre de la tienda</label>
-                    <input
-                      id="adm-store"
-                      type="text"
-                      className="input"
-                      placeholder="Ej: Tienda La Esquina"
-                      value={nombreTienda}
-                      onChange={(e) => setNombreTienda(e.target.value)}
-                      maxLength={100}
-                      required
-                    />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="adm-owner">Nombre del tendero</label>
-                    <input
-                      id="adm-owner"
-                      type="text"
-                      className="input"
-                      placeholder="Ej: Don José"
-                      value={nombrePropietario}
-                      onChange={(e) => setNombrePropietario(e.target.value)}
-                      maxLength={100}
-                    />
-                  </div>
-                </div>
+                {modalRole === 'cajero' ? (
+                  <>
+                    <div className="operador-security-note" style={{ marginBottom: 12 }}>
+                      <Lock size={15} />
+                      <span>
+                        Este cajero entrará con su <strong>propio usuario y clave</strong> (aparte de la del dueño). Solo verá <strong>Facturar, Fiados, Inventario y Cierre de Caja</strong>; no podrá ver Reportes, Auditoría ni eliminar productos.
+                      </span>
+                    </div>
 
-                <div className="form-grid-2">
-                  <div className="field">
-                    <label htmlFor="adm-wa">WhatsApp del tendero (+57)</label>
-                    <input
-                      id="adm-wa"
-                      type="tel"
-                      inputMode="numeric"
-                      className="input"
-                      placeholder="300 123 4567"
-                      value={whatsapp}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setWhatsapp(val);
-                        if (!isEdit && (!usuario || usuario === whatsapp.replace(/\D/g, ''))) {
-                          setUsuario(val.replace(/\D/g, ''));
-                        }
-                      }}
-                    />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="adm-city">Ciudad / Barrio</label>
-                    <input
-                      id="adm-city"
-                      type="text"
-                      className="input"
-                      placeholder="Ej: Medellín · Belén"
-                      value={ciudad}
-                      onChange={(e) => setCiudad(e.target.value)}
-                      maxLength={80}
-                    />
-                  </div>
-                </div>
+                    <div className="form-grid-2">
+                      <div className="field">
+                        <label htmlFor="adm-cajero-name">Nombre del cajero</label>
+                        <input
+                          id="adm-cajero-name"
+                          type="text"
+                          className="input"
+                          placeholder="Ej: Marta López"
+                          value={nombrePropietario}
+                          onChange={(e) => setNombrePropietario(e.target.value)}
+                          maxLength={100}
+                          required
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="adm-cajero-wa">WhatsApp del cajero (opcional)</label>
+                        <input
+                          id="adm-cajero-wa"
+                          type="tel"
+                          inputMode="numeric"
+                          className="input"
+                          placeholder="310 555 1234"
+                          value={whatsapp}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setWhatsapp(val);
+                            if (!isEdit && (!usuario || usuario === whatsapp.replace(/\D/g, ''))) {
+                              setUsuario(val.replace(/\D/g, ''));
+                            }
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="form-grid-2">
+                      <div className="field">
+                        <label htmlFor="adm-store">Nombre de la tienda</label>
+                        <input
+                          id="adm-store"
+                          type="text"
+                          className="input"
+                          placeholder="Ej: Tienda La Esquina"
+                          value={nombreTienda}
+                          onChange={(e) => setNombreTienda(e.target.value)}
+                          maxLength={100}
+                          required
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="adm-owner">Nombre del dueño</label>
+                        <input
+                          id="adm-owner"
+                          type="text"
+                          className="input"
+                          placeholder="Ej: Don José"
+                          value={nombrePropietario}
+                          onChange={(e) => setNombrePropietario(e.target.value)}
+                          maxLength={100}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="form-grid-2">
+                      <div className="field">
+                        <label htmlFor="adm-wa">WhatsApp del dueño (+57)</label>
+                        <input
+                          id="adm-wa"
+                          type="tel"
+                          inputMode="numeric"
+                          className="input"
+                          placeholder="300 123 4567"
+                          value={whatsapp}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setWhatsapp(val);
+                            if (!isEdit && (!usuario || usuario === whatsapp.replace(/\D/g, ''))) {
+                              setUsuario(val.replace(/\D/g, ''));
+                            }
+                          }}
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="adm-city">Ciudad / Barrio</label>
+                        <input
+                          id="adm-city"
+                          type="text"
+                          className="input"
+                          placeholder="Ej: Medellín · Belén"
+                          value={ciudad}
+                          onChange={(e) => setCiudad(e.target.value)}
+                          maxLength={80}
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
 
                 <div
                   style={{
@@ -586,17 +910,25 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     }}
                   >
                     <KeyRound size={14} />
-                    Credenciales de ingreso (sin cuenta de Google)
+                    {modalRole === 'cajero'
+                      ? 'Usuario y clave exclusivos del cajero (aparte del dueño)'
+                      : 'Credenciales de ingreso del dueño (sin cuenta de Google)'}
                   </div>
 
                   <div className="form-grid-2">
                     <div className="field" style={{ marginBottom: 0 }}>
-                      <label htmlFor="adm-user">Usuario o celular</label>
+                      <label htmlFor="adm-user">
+                        {modalRole === 'cajero' ? 'Usuario o celular del cajero' : 'Usuario o celular'}
+                      </label>
                       <input
                         id="adm-user"
                         type="text"
                         className="input mono-num"
-                        placeholder="Ej: 3001234567 o donjose"
+                        placeholder={
+                          modalRole === 'cajero'
+                            ? 'Ej: marta.caja o 3105551234'
+                            : 'Ej: 3001234567 o donjose'
+                        }
                         value={usuario}
                         onChange={(e) => setUsuario(e.target.value)}
                         disabled={isEdit}
@@ -631,50 +963,71 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   </div>
                 </div>
 
-                <div className="field">
-                  <label>Plan asignado</label>
-                  <div className="method-grid" style={{ margin: '4px 0 0' }}>
-                    {(['basico', 'pro', 'top'] as PlanTier[]).map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        className={`method-btn ${
-                          t === 'basico'
-                            ? 'efectivo'
-                            : t === 'pro'
-                            ? 'transferencia'
-                            : 'fiado'
-                        } ${plan === t ? 'active' : ''}`}
-                        onClick={() => setPlan(t)}
-                      >
-                        <strong>{PLANS[t].badge}</strong>
-                        <span style={{ fontSize: '0.68rem', fontWeight: 500 }}>
-                          {t === 'basico'
-                            ? 'POS + Fiados'
-                            : t === 'pro'
-                            ? '+ Reportes Pro'
-                            : '+ Coach IA'}
-                        </span>
-                      </button>
-                    ))}
+                {modalRole === 'dueno' && (
+                  <div className="field">
+                    <label>Plan asignado</label>
+                    <div className="method-grid" style={{ margin: '4px 0 0' }}>
+                      {(['basico', 'pro', 'top'] as PlanTier[]).map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          className={`method-btn ${
+                            t === 'basico'
+                              ? 'efectivo'
+                              : t === 'pro'
+                              ? 'transferencia'
+                              : 'fiado'
+                          } ${plan === t ? 'active' : ''}`}
+                          onClick={() => setPlan(t)}
+                        >
+                          <strong>{PLANS[t].badge}</strong>
+                          <span style={{ fontSize: '0.68rem', fontWeight: 500 }}>
+                            {t === 'basico'
+                              ? 'POS + Fiados'
+                              : t === 'pro'
+                              ? '+ Reportes Pro'
+                              : '+ Coach IA'}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 <div className="field" style={{ marginTop: 10 }}>
-                  <label htmlFor="adm-notes">Notas comerciales privadas (solo visibles para ti)</label>
+                  <label htmlFor="adm-notes">
+                    {modalRole === 'cajero'
+                      ? 'Nota interna del cajero (ej: Turno mañana)'
+                      : 'Notas comerciales privadas (solo visibles para ti)'}
+                  </label>
                   <input
                     id="adm-notes"
                     type="text"
                     className="input"
-                    placeholder="Ej: Pago mensual el día 5, prueba 15 días..."
+                    placeholder={
+                      modalRole === 'cajero'
+                        ? 'Ej: Turno tarde, fines de semana...'
+                        : 'Ej: Pago mensual el día 5, prueba 15 días...'
+                    }
                     value={notasAdmin}
                     onChange={(e) => setNotasAdmin(e.target.value)}
                     maxLength={250}
                   />
                 </div>
 
-                <label className="wa-toggle" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--ink-primary)' }}>
-                  <span>Licencia activa (puede usar la app)</span>
+                <label
+                  className="wa-toggle"
+                  style={{
+                    background: 'var(--bg-subtle)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--ink-primary)',
+                  }}
+                >
+                  <span>
+                    {modalRole === 'cajero'
+                      ? 'Cajero activo (puede iniciar sesión en caja)'
+                      : 'Licencia activa (puede usar la app)'}
+                  </span>
                   <input
                     type="checkbox"
                     checked={activo}
@@ -692,6 +1045,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       borderRadius: 10,
                       fontSize: '0.82rem',
                       fontWeight: 600,
+                      marginTop: 8,
                     }}
                   >
                     {formError}
@@ -703,7 +1057,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   Cancelar
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={saving}>
-                  {saving ? 'Creando...' : isEdit ? 'Guardar Cambios' : 'Crear Usuario y Tienda'}
+                  {saving
+                    ? 'Guardando...'
+                    : isEdit
+                    ? 'Guardar Cambios'
+                    : modalRole === 'cajero'
+                    ? 'Crear Cajero con Clave'
+                    : 'Crear Usuario y Tienda'}
                 </button>
               </div>
             </form>
@@ -718,7 +1078,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
             <div className="modal-header">
               <h3 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <CheckCircle2 size={19} color="var(--brand-emerald)" />
-                Acceso Creado · {createdCreds.nombreTienda}
+                {createdCreds.rol === 'cajero'
+                  ? `Cajero Creado · ${createdCreds.nombreTienda}`
+                  : `Acceso Creado · ${createdCreds.nombreTienda}`}
               </h3>
               <button
                 type="button"
@@ -731,7 +1093,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
             </div>
             <div className="modal-body">
               <p style={{ margin: '0 0 12px', fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
-                Comparte estos datos con el tendero por WhatsApp. Por seguridad, la clave no queda guardada en texto visible después de cerrar esta ventana.
+                {createdCreds.rol === 'cajero'
+                  ? 'Comparte este usuario y clave con el cajero (o con el dueño) por WhatsApp. Por seguridad, la clave no queda guardada en texto visible al cerrar esta ventana.'
+                  : 'Comparte estos datos con el tendero por WhatsApp. Por seguridad, la clave no queda guardada en texto visible después de cerrar esta ventana.'}
               </p>
               <div
                 style={{
@@ -744,6 +1108,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   gap: 6,
                 }}
               >
+                <div>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>Perfil: </span>
+                  <strong>
+                    {createdCreds.rol === 'cajero'
+                      ? `Cajero (${createdCreds.nombrePersona})`
+                      : `Dueño (${createdCreds.nombrePersona || createdCreds.nombreTienda})`}
+                  </strong>
+                </div>
                 <div>
                   <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>Usuario: </span>
                   <strong className="mono-num" style={{ fontSize: '1rem' }}>

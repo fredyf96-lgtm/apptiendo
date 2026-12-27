@@ -1,17 +1,19 @@
 rules_version = '2';
 
 // Assumed Data Model:
-// - Collection perfiles_acceso (ID: {storeUid} == Firebase Auth UID of the storekeeper):
-//   uid: string (required, immutable, == storeUid, 1..128),
+// - Collection perfiles_acceso (ID: {accountUid} == Firebase Auth UID of owner or cashier):
+//   uid: string (required, immutable, == accountUid, 1..128),
 //   usuario: string (required, immutable, 3..100),
 //   authEmail: string (required, immutable, valid email, 5..320),
+//   rol: string (optional, immutable, 'dueno'|'cajero'; omitted on legacy owner docs),
+//   tiendaOwnerId: string (optional, immutable; required & must reference an existing owner profile when rol == 'cajero'),
 //   nombreTienda: string (required, 1..100), nombrePropietario: string (required, <= 100),
 //   whatsapp: string (required, <= 20, digits), ciudad: string (required, <= 80),
 //   plan: string (required, 'basico'|'pro'|'top'), activo: bool (required),
 //   creadoPor: string (required, immutable, 1..128),
 //   createdAt: string (required, immutable, 1..40), updatedAt: string (required, 1..40)
-// - Collection admin_notas_perfiles (ID: {storeUid} == Firebase Auth UID, admin-only private notes):
-//   uid: string (required, == storeUid, 1..128),
+// - Collection admin_notas_perfiles (ID: {accountUid} == Firebase Auth UID, admin-only private notes):
+//   uid: string (required, == accountUid, 1..128),
 //   notasAdmin: string (required, <= 250), updatedAt: string (required, 1..40)
 // - Collection tiendas (ID: {tiendaId} == ownerId):
 //   ownerId: string (required, immutable, <= 128), nombreNegocio: string (required, 1..100),
@@ -33,7 +35,8 @@ rules_version = '2';
 //   whatsapp: string (required, 7..20 digits), apodoDireccion: string (required, <= 140),
 //   limiteFiado: number (required, 0..100000000), saldoDeuda: number (required, 0..100000000),
 //   ultimoFiadoAt: string (required, <= 40), ultimoAbonoAt: string (required, <= 40),
-//   ultimoCobroWhatsappAt: string (required, <= 40), updatedAt: string (required, <= 40)
+//   ultimoCobroWhatsappAt: string (required, <= 40), aceptaPromos: bool (optional),
+//   updatedAt: string (required, <= 40)
 // - Collection ventas (ID: auto, append-only ledger):
 //   ownerId: string (required, immutable, <= 128), items: list (required, 1..50, first & last validated),
 //   total: number (required, 0..100000000), utilidadEstimada: number (required, 0..100000000),
@@ -41,7 +44,8 @@ rules_version = '2';
 //   clienteId: string (required, <= 128, non-empty when fiado), clienteNombre: string (required, <= 100),
 //   clienteWhatsapp: string (required, <= 20 digits), whatsappEnviado: bool (required),
 //   nota: string (required, <= 200), operadorNombre: string (optional, <= 80),
-//   operadorRol: string (optional, 'dueno'|'cajero'), createdAt: ISO-8601 UTC string (required)
+//   operadorRol: string (optional, 'dueno'|'cajero'; MUST be 'cajero' when written by a cashier account),
+//   createdAt: ISO-8601 UTC string (required)
 // - Collection movimientos_cartera (ID: auto, append-only ledger):
 //   ownerId: string (required, immutable, <= 128), clienteId: string (required, 1..128, owned FK),
 //   clienteNombre: string (required, 1..100), clienteWhatsapp: string (required, <= 20 digits),
@@ -61,14 +65,14 @@ rules_version = '2';
 //   enviadoDuenoWhatsapp: bool (required), createdAt: ISO-8601 UTC string (required)
 //
 // Access Matrix:
-// - perfiles_acceso/{storeUid}: get: admin OR matching UID owner; list/create/update/delete: admin ONLY (fredyf96@gmail.com, email_verified == true)
-// - admin_notas_perfiles/{storeUid}: get/list/create/update/delete: admin ONLY
-// - tiendas/{tiendaId}: get/delete: active owner (list denied); create/update: active owner + isValidTienda + ownerId immutable
-// - inventario/{itemId}: get/list/delete: active owner; create/update: active owner + isValidInventario + ownerId immutable
-// - clientes/{clienteId}: get/list/delete: active owner; create/update: active owner + isValidCliente + ownerId immutable
-// - ventas/{ventaId}: get/list: active owner; create: active owner + isValidVenta + owned clienteId FK; update: denied; delete: admin's own demo store only (isAdmin() && isDocOwner())
-// - movimientos_cartera/{movId}: get/list: active owner; create: active owner + isValidMovimiento + owned FKs; update: denied; delete: admin's own demo store only
-// - cierres_caja/{cierreId}: get/list: active owner; create: active owner + isValidCierreCaja; update: denied; delete: admin's own demo store only
+// - perfiles_acceso/{accountUid}: get: admin OR matching UID; list/create/update/delete: admin ONLY (fredyf96@gmail.com, email_verified == true)
+// - admin_notas_perfiles/{accountUid}: get/list/create/update/delete: admin ONLY
+// - tiendas/{tiendaId}: get: active owner OR active linked cashier (list denied); create/update/delete: active owner ONLY
+// - inventario/{itemId}: get/list/create/update: active owner OR active linked cashier; delete: active owner ONLY
+// - clientes/{clienteId}: get/list/create/update: active owner OR active linked cashier; delete: active owner ONLY
+// - ventas/{ventaId}: get/list/create: active owner OR active linked cashier (cashiers restricted to operadorRol == 'cajero'); update: denied; delete: admin's own demo store only
+// - movimientos_cartera/{movId}: get/list/create: active owner OR active linked cashier (cashiers restricted to operadorRol == 'cajero'); update: denied; delete: admin's own demo store only
+// - cierres_caja/{cierreId}: get/list/create: active owner OR active linked cashier (cashiers restricted to operadorRol == 'cajero'); update: denied; delete: admin's own demo store only
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -89,16 +93,56 @@ service cloud.firestore {
         && request.auth.token.email.lower() == 'fredyf96@gmail.com';
     }
 
-    // Only the Admin OR storekeepers explicitly provisioned by the Admin with activo == true
-    function isLicenseActive() {
+    // Active Owner license (Admin OR provisioned owner account with activo == true)
+    function isActiveOwnerLicense() {
+      let hasSelf = isAuthenticated()
+        && exists(/databases/$(database)/documents/perfiles_acceso/$(request.auth.uid));
+      let selfDoc = hasSelf
+        ? get(/databases/$(database)/documents/perfiles_acceso/$(request.auth.uid)).data
+        : null;
       return isAdmin()
-        || (isAuthenticated()
-          && exists(/databases/$(database)/documents/perfiles_acceso/$(request.auth.uid))
-          && get(/databases/$(database)/documents/perfiles_acceso/$(request.auth.uid)).data.activo == true);
+        || (hasSelf
+          && selfDoc.get('activo', false) == true
+          && (!('rol' in selfDoc) || selfDoc.rol == 'dueno'));
+    }
+
+    // Active Cashier linked to storeUid, AND parent store license is also active.
+    // Uses selfDoc.tiendaOwnerId inside get()/exists() so list queries evaluate statically.
+    function isActiveCashierOf(storeUid) {
+      let hasSelf = isAuthenticated()
+        && exists(/databases/$(database)/documents/perfiles_acceso/$(request.auth.uid));
+      let selfDoc = hasSelf
+        ? get(/databases/$(database)/documents/perfiles_acceso/$(request.auth.uid)).data
+        : null;
+      let isCashierSelf = hasSelf
+        && selfDoc.get('activo', false) == true
+        && ('rol' in selfDoc)
+        && selfDoc.rol == 'cajero'
+        && ('tiendaOwnerId' in selfDoc)
+        && selfDoc.tiendaOwnerId is string
+        && selfDoc.tiendaOwnerId.size() > 0;
+      let parentId = isCashierSelf ? selfDoc.tiendaOwnerId : '__none__';
+      let hasParent = isCashierSelf
+        && exists(/databases/$(database)/documents/perfiles_acceso/$(parentId));
+      let parentDoc = hasParent
+        ? get(/databases/$(database)/documents/perfiles_acceso/$(parentId)).data
+        : null;
+      return hasParent
+        && parentDoc.get('activo', false) == true
+        && (!('rol' in parentDoc) || parentDoc.rol == 'dueno')
+        && storeUid == parentId;
     }
 
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isActiveOwnerOf(storeUid) {
+      return isOwner(storeUid) && isActiveOwnerLicense();
+    }
+
+    function canAccessStore(storeUid) {
+      return isActiveOwnerOf(storeUid) || isActiveCashierOf(storeUid);
     }
 
     function isDocOwner() {
@@ -139,14 +183,15 @@ service cloud.firestore {
         && email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$');
     }
 
-    function isValidPerfilAcceso(data, storeUid) {
+    function isValidPerfilAcceso(data, storeUid, requireParentExists) {
       return data.keys().hasAll([
           'uid', 'usuario', 'authEmail', 'nombreTienda', 'nombrePropietario',
           'whatsapp', 'ciudad', 'plan', 'activo', 'creadoPor',
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'uid', 'usuario', 'authEmail', 'nombreTienda', 'nombrePropietario',
+          'uid', 'usuario', 'authEmail', 'rol', 'tiendaOwnerId',
+          'nombreTienda', 'nombrePropietario',
           'whatsapp', 'ciudad', 'plan', 'activo', 'creadoPor',
           'createdAt', 'updatedAt'
         ])
@@ -154,6 +199,18 @@ service cloud.firestore {
         && data.uid == storeUid
         && isBoundedString(data.usuario, 3, 100)
         && isValidEmail(data.authEmail)
+        && (!('rol' in data) || data.rol in ['dueno', 'cajero'])
+        && (
+          (('rol' in data) && data.rol == 'cajero')
+            ? (('tiendaOwnerId' in data)
+                && isBoundedString(data.tiendaOwnerId, 1, 128)
+                && data.tiendaOwnerId != storeUid
+                && (!requireParentExists
+                  || (exists(/databases/$(database)/documents/perfiles_acceso/$(data.tiendaOwnerId))
+                    && (!('rol' in get(/databases/$(database)/documents/perfiles_acceso/$(data.tiendaOwnerId)).data)
+                      || get(/databases/$(database)/documents/perfiles_acceso/$(data.tiendaOwnerId)).data.rol == 'dueno'))))
+            : (!('tiendaOwnerId' in data) || data.tiendaOwnerId == '' || data.tiendaOwnerId == storeUid)
+        )
         && isBoundedString(data.nombreTienda, 1, 100)
         && isBoundedString(data.nombrePropietario, 0, 100)
         && isOptionalDigits(data.whatsapp, 20)
@@ -171,6 +228,15 @@ service cloud.firestore {
         && isBoundedString(data.uid, 1, 128)
         && data.uid == storeUid
         && isBoundedString(data.notasAdmin, 0, 250)
+        && isBoundedString(data.updatedAt, 1, 40);
+    }
+
+    function isValidTiendaSeguridad(data, tiendaId) {
+      return data.keys().hasAll(['ownerId', 'pinDueno', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'pinDueno', 'updatedAt'])
+        && data.ownerId == tiendaId
+        && data.pinDueno is string
+        && (data.pinDueno == '' || data.pinDueno.matches('^[a-f0-9]{64}$'))
         && isBoundedString(data.updatedAt, 1, 40);
     }
 
@@ -394,15 +460,35 @@ service cloud.firestore {
         && isIsoTimestamp(data.createdAt);
     }
 
+    // Cashiers logging in with their own account can ONLY stamp operadorRol == 'cajero'
+    // and their own profile's nombrePropietario (or usuario), preventing audit spoofing.
+    function isAllowedOperatorForCreate(data) {
+      let hasSelf = isAuthenticated()
+        && exists(/databases/$(database)/documents/perfiles_acceso/$(request.auth.uid));
+      let selfDoc = hasSelf
+        ? get(/databases/$(database)/documents/perfiles_acceso/$(request.auth.uid)).data
+        : null;
+      let expectedName = hasSelf && selfDoc.get('nombrePropietario', '').size() > 0
+        ? selfDoc.nombrePropietario
+        : (hasSelf ? selfDoc.get('usuario', '') : '');
+      return isActiveOwnerOf(data.ownerId)
+        || (isActiveCashierOf(data.ownerId)
+          && ('operadorRol' in data)
+          && data.operadorRol == 'cajero'
+          && ('operadorNombre' in data)
+          && isBoundedString(data.operadorNombre, 1, 80)
+          && (data.operadorNombre == expectedName || data.operadorNombre == selfDoc.get('usuario', '')));
+    }
+
     match /perfiles_acceso/{storeUid} {
       allow get: if isAdmin() || isOwner(storeUid);
       allow list: if isAdmin();
       allow create: if isAdmin()
         && request.resource.data.creadoPor == request.auth.uid
-        && isValidPerfilAcceso(request.resource.data, storeUid);
+        && isValidPerfilAcceso(request.resource.data, storeUid, true);
       allow update: if isAdmin()
-        && areImmutableFieldsUnchanged(['uid', 'usuario', 'authEmail', 'creadoPor', 'createdAt'])
-        && isValidPerfilAcceso(request.resource.data, storeUid);
+        && areImmutableFieldsUnchanged(['uid', 'usuario', 'authEmail', 'rol', 'tiendaOwnerId', 'creadoPor', 'createdAt'])
+        && isValidPerfilAcceso(request.resource.data, storeUid, false);
       allow delete: if isAdmin();
     }
 
@@ -412,80 +498,78 @@ service cloud.firestore {
         && isValidAdminNota(request.resource.data, storeUid);
     }
 
-    match /tiendas/{tiendaId} {
-      allow get: if isOwner(tiendaId) && isLicenseActive();
+    match /tiendas_seguridad/{tiendaId} {
+      allow get, delete: if isActiveOwnerOf(tiendaId);
       allow list: if false;
-      allow create: if isOwner(tiendaId)
-        && isLicenseActive()
+      allow create, update: if isActiveOwnerOf(tiendaId)
+        && isValidTiendaSeguridad(request.resource.data, tiendaId);
+    }
+
+    match /tiendas/{tiendaId} {
+      allow get: if canAccessStore(tiendaId);
+      allow list: if false;
+      allow create: if isActiveOwnerOf(tiendaId)
         && request.resource.data.ownerId == request.auth.uid
         && isValidTienda(request.resource.data);
-      allow update: if isOwner(tiendaId)
+      allow update: if isActiveOwnerOf(tiendaId)
         && isDocOwner()
-        && isLicenseActive()
         && areImmutableFieldsUnchanged(['ownerId'])
         && isValidTienda(request.resource.data);
-      allow delete: if isOwner(tiendaId) && isLicenseActive();
+      allow delete: if isActiveOwnerOf(tiendaId);
     }
 
     match /inventario/{itemId} {
-      allow get, list: if isDocOwner() && isLicenseActive();
-      allow create: if isAuthenticated()
-        && isLicenseActive()
-        && request.resource.data.ownerId == request.auth.uid
+      allow get, list: if canAccessStore(resource.data.ownerId);
+      allow create: if canAccessStore(request.resource.data.ownerId)
         && isValidInventario(request.resource.data);
-      allow update: if isDocOwner()
-        && isLicenseActive()
+      allow update: if canAccessStore(resource.data.ownerId)
         && areImmutableFieldsUnchanged(['ownerId'])
+        && (isActiveOwnerOf(resource.data.ownerId)
+          || areImmutableFieldsUnchanged(['precioCosto']))
         && isValidInventario(request.resource.data);
-      allow delete: if isDocOwner() && isLicenseActive();
+      allow delete: if isActiveOwnerOf(resource.data.ownerId);
     }
 
     match /clientes/{clienteId} {
-      allow get, list: if isDocOwner() && isLicenseActive();
-      allow create: if isAuthenticated()
-        && isLicenseActive()
-        && request.resource.data.ownerId == request.auth.uid
+      allow get, list: if canAccessStore(resource.data.ownerId);
+      allow create: if canAccessStore(request.resource.data.ownerId)
         && isValidCliente(request.resource.data);
-      allow update: if isDocOwner()
-        && isLicenseActive()
+      allow update: if canAccessStore(resource.data.ownerId)
         && areImmutableFieldsUnchanged(['ownerId'])
+        && (isActiveOwnerOf(resource.data.ownerId)
+          || request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['saldoDeuda', 'ultimoFiadoAt', 'ultimoAbonoAt', 'ultimoCobroWhatsappAt', 'updatedAt']))
         && isValidCliente(request.resource.data);
-      allow delete: if isDocOwner() && isLicenseActive();
+      allow delete: if isActiveOwnerOf(resource.data.ownerId);
     }
 
     match /ventas/{ventaId} {
-      allow get, list: if isDocOwner() && isLicenseActive();
-      allow create: if isAuthenticated()
-        && isLicenseActive()
-        && request.resource.data.ownerId == request.auth.uid
+      allow get, list: if canAccessStore(resource.data.ownerId);
+      allow create: if isAllowedOperatorForCreate(request.resource.data)
         && isValidVenta(request.resource.data)
         && (request.resource.data.clienteId == ''
           || (existsAfter(/databases/$(database)/documents/clientes/$(request.resource.data.clienteId))
-            && getAfter(/databases/$(database)/documents/clientes/$(request.resource.data.clienteId)).data.ownerId == request.auth.uid));
+            && getAfter(/databases/$(database)/documents/clientes/$(request.resource.data.clienteId)).data.ownerId == request.resource.data.ownerId));
       allow update: if false;
       allow delete: if isAdmin() && isDocOwner();
     }
 
     match /movimientos_cartera/{movId} {
-      allow get, list: if isDocOwner() && isLicenseActive();
-      allow create: if isAuthenticated()
-        && isLicenseActive()
-        && request.resource.data.ownerId == request.auth.uid
+      allow get, list: if canAccessStore(resource.data.ownerId);
+      allow create: if isAllowedOperatorForCreate(request.resource.data)
         && isValidMovimiento(request.resource.data)
         && existsAfter(/databases/$(database)/documents/clientes/$(request.resource.data.clienteId))
-        && getAfter(/databases/$(database)/documents/clientes/$(request.resource.data.clienteId)).data.ownerId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/clientes/$(request.resource.data.clienteId)).data.ownerId == request.resource.data.ownerId
         && (request.resource.data.ventaId == ''
           || (existsAfter(/databases/$(database)/documents/ventas/$(request.resource.data.ventaId))
-            && getAfter(/databases/$(database)/documents/ventas/$(request.resource.data.ventaId)).data.ownerId == request.auth.uid));
+            && getAfter(/databases/$(database)/documents/ventas/$(request.resource.data.ventaId)).data.ownerId == request.resource.data.ownerId));
       allow update: if false;
       allow delete: if isAdmin() && isDocOwner();
     }
 
     match /cierres_caja/{cierreId} {
-      allow get, list: if isDocOwner() && isLicenseActive();
-      allow create: if isAuthenticated()
-        && isLicenseActive()
-        && request.resource.data.ownerId == request.auth.uid
+      allow get, list: if canAccessStore(resource.data.ownerId);
+      allow create: if isAllowedOperatorForCreate(request.resource.data)
         && isValidCierreCaja(request.resource.data);
       allow update: if false;
       allow delete: if isAdmin() && isDocOwner();

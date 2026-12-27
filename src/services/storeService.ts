@@ -49,24 +49,33 @@ export async function saveTiendaConfig(
       activo: Boolean(c.activo),
     }));
 
+  const now = new Date().toISOString();
+  const batch = writeBatch(db);
+  batch.set(
+    doc(db, 'tiendas', uid),
+    {
+      ownerId: uid,
+      nombreNegocio: config.nombreNegocio.trim().slice(0, 100) || 'Mi Tienda',
+      nombrePropietario: config.nombrePropietario.trim().slice(0, 100),
+      whatsappTienda: normalizeWhatsappCO(config.whatsappTienda).slice(0, 20),
+      whatsappDueno: normalizeWhatsappCO(config.whatsappDueno || config.whatsappTienda).slice(0, 20),
+      pinDueno: '',
+      cajeros: safeCajeros,
+      ciudad: config.ciudad.trim().slice(0, 80),
+      metaDiaria: Math.max(0, Math.round(Number(config.metaDiaria) || 0)),
+      mensajePieRecibo: config.mensajePieRecibo.trim().slice(0, 200),
+      updatedAt: now,
+    },
+    { merge: true }
+  );
+  batch.set(doc(db, 'tiendas_seguridad', uid), {
+    ownerId: uid,
+    pinDueno: safePinHash,
+    updatedAt: now,
+  });
+
   try {
-    await setDoc(
-      doc(db, 'tiendas', uid),
-      {
-        ownerId: uid,
-        nombreNegocio: config.nombreNegocio.trim().slice(0, 100) || 'Mi Tienda',
-        nombrePropietario: config.nombrePropietario.trim().slice(0, 100),
-        whatsappTienda: normalizeWhatsappCO(config.whatsappTienda).slice(0, 20),
-        whatsappDueno: normalizeWhatsappCO(config.whatsappDueno || config.whatsappTienda).slice(0, 20),
-        pinDueno: safePinHash,
-        cajeros: safeCajeros,
-        ciudad: config.ciudad.trim().slice(0, 80),
-        metaDiaria: Math.max(0, Math.round(Number(config.metaDiaria) || 0)),
-        mensajePieRecibo: config.mensajePieRecibo.trim().slice(0, 200),
-        updatedAt: new Date().toISOString(),
-      },
-      { merge: true }
-    );
+    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -517,10 +526,14 @@ export async function registerCierreCaja(
 ): Promise<{ id: string; createdAt: string }> {
   const now = cierre.createdAt || new Date().toISOString();
   try {
+    const safeOpRole = cierre.operadorRol === 'cajero' ? 'cajero' : 'dueno';
+    const safeOpName =
+      (cierre.operadorNombre || '').trim().slice(0, 80) ||
+      (safeOpRole === 'cajero' ? 'Cajero' : 'Dueño');
     const ref = await addDoc(collection(db, 'cierres_caja'), {
       ownerId: uid,
-      operadorNombre: (cierre.operadorNombre || 'Dueño').trim().slice(0, 80),
-      operadorRol: cierre.operadorRol === 'cajero' ? 'cajero' : 'dueno',
+      operadorNombre: safeOpName,
+      operadorRol: safeOpRole,
       numVentas: Math.max(0, Math.round(cierre.numVentas || 0)),
       totalVentas: Math.max(0, Math.round(cierre.totalVentas || 0)),
       ventasEfectivo: Math.max(0, Math.round(cierre.ventasEfectivo || 0)),
@@ -573,6 +586,8 @@ export async function savePerfilAcceso(
   adminUid: string,
   data: {
     storeUid?: string;
+    rol?: OperadorRol;
+    tiendaOwnerId?: string;
     usuario: string;
     password?: string;
     nombreTienda: string;
@@ -583,15 +598,20 @@ export async function savePerfilAcceso(
     activo: boolean;
     notasAdmin: string;
     isEdit?: boolean;
+    linkedCashierIds?: string[];
   }
 ): Promise<{ storeUid: string; usuario: string }> {
   const now = new Date().toISOString();
+  const rol: OperadorRol = data.rol === 'cajero' ? 'cajero' : 'dueno';
 
   let targetUid = data.storeUid || '';
   let resolvedUsuario = data.usuario.trim().toLowerCase();
   let resolvedAuthEmail = '';
 
   if (!data.isEdit) {
+    if (rol === 'cajero' && !data.tiendaOwnerId) {
+      throw new Error('Debes seleccionar la tienda a la que pertenece este cajero.');
+    }
     const provisioned = await provisionStoreAuthAccount(
       data.usuario,
       data.password || ''
@@ -606,25 +626,44 @@ export async function savePerfilAcceso(
   const profileRef = doc(db, 'perfiles_acceso', targetUid);
   const noteRef = doc(db, 'admin_notas_perfiles', targetUid);
 
+  const safeTienda = data.nombreTienda.trim().slice(0, 100);
+  const safeCiudad = data.ciudad.trim().slice(0, 80);
+
   if (data.isEdit) {
     batch.update(profileRef, {
-      nombreTienda: data.nombreTienda.trim().slice(0, 100),
+      nombreTienda: safeTienda,
       nombrePropietario: data.nombrePropietario.trim().slice(0, 100),
       whatsapp: normalizeWhatsappCO(data.whatsapp).slice(0, 20),
-      ciudad: data.ciudad.trim().slice(0, 80),
+      ciudad: safeCiudad,
       plan: data.plan,
       activo: Boolean(data.activo),
       updatedAt: now,
     });
+
+    // Keep linked cashiers synced when an owner's store name, city, or plan is updated
+    if (rol === 'dueno' && data.linkedCashierIds && data.linkedCashierIds.length > 0) {
+      for (const cUid of data.linkedCashierIds) {
+        batch.update(doc(db, 'perfiles_acceso', cUid), {
+          nombreTienda: safeTienda,
+          ciudad: safeCiudad,
+          plan: data.plan,
+          updatedAt: now,
+        });
+      }
+    }
   } else {
+    const resolvedOwnerId =
+      rol === 'cajero' ? (data.tiendaOwnerId || '').trim().slice(0, 128) : targetUid.slice(0, 128);
     batch.set(profileRef, {
       uid: targetUid.slice(0, 128),
       usuario: resolvedUsuario.slice(0, 100),
       authEmail: resolvedAuthEmail.slice(0, 320),
-      nombreTienda: data.nombreTienda.trim().slice(0, 100),
+      rol,
+      tiendaOwnerId: resolvedOwnerId,
+      nombreTienda: safeTienda,
       nombrePropietario: data.nombrePropietario.trim().slice(0, 100),
       whatsapp: normalizeWhatsappCO(data.whatsapp).slice(0, 20),
-      ciudad: data.ciudad.trim().slice(0, 80),
+      ciudad: safeCiudad,
       plan: data.plan,
       activo: Boolean(data.activo),
       creadoPor: adminUid,
@@ -653,14 +692,24 @@ export async function savePerfilAcceso(
 
 export async function updatePerfilPlan(
   perfil: PerfilAcceso,
-  plan: PlanTier
+  plan: PlanTier,
+  linkedCashierIds: string[] = []
 ): Promise<void> {
   const path = `perfiles_acceso/${perfil.id}`;
-  try {
-    await updateDoc(doc(db, 'perfiles_acceso', perfil.id), {
+  const now = new Date().toISOString();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'perfiles_acceso', perfil.id), {
+    plan,
+    updatedAt: now,
+  });
+  for (const cUid of linkedCashierIds) {
+    batch.update(doc(db, 'perfiles_acceso', cUid), {
       plan,
-      updatedAt: new Date().toISOString(),
+      updatedAt: now,
     });
+  }
+  try {
+    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -678,11 +727,18 @@ export async function togglePerfilActivo(perfil: PerfilAcceso): Promise<void> {
   }
 }
 
-export async function deletePerfilAcceso(storeUid: string): Promise<void> {
+export async function deletePerfilAcceso(
+  storeUid: string,
+  linkedCashierIds: string[] = []
+): Promise<void> {
   const path = `perfiles_acceso/${storeUid}`;
   const batch = writeBatch(db);
   batch.delete(doc(db, 'perfiles_acceso', storeUid));
   batch.delete(doc(db, 'admin_notas_perfiles', storeUid));
+  for (const cUid of linkedCashierIds) {
+    batch.delete(doc(db, 'perfiles_acceso', cUid));
+    batch.delete(doc(db, 'admin_notas_perfiles', cUid));
+  }
   try {
     await batch.commit();
   } catch (err) {

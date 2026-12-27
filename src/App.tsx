@@ -146,10 +146,24 @@ export function App() {
   const [showTiendaModal, setShowTiendaModal] = useState(false);
   const [showAiModal, setShowAiModal] = useState(false);
   const [savingSale, setSavingSale] = useState(false);
+  const [parentStorePaused, setParentStorePaused] = useState(false);
+  const [ownerPinHash, setOwnerPinHash] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; waUrl?: string } | null>(null);
 
-  const isAdmin = isAdminEmail(user?.email);
-  const isOwnerMode = operador.rol === 'dueno';
+  const isAdmin = Boolean(user?.emailVerified && isAdminEmail(user?.email));
+  const isCashierAccount = Boolean(
+    user && !isAdmin && myAccessProfile?.rol === 'cajero' && myAccessProfile.tiendaOwnerId
+  );
+  const activeStoreUid = useMemo(() => {
+    if (!user) return '';
+    if (isCashierAccount && myAccessProfile?.tiendaOwnerId) {
+      return myAccessProfile.tiendaOwnerId;
+    }
+    return user.uid;
+  }, [user, isCashierAccount, myAccessProfile]);
+  const isOwnerMode = Boolean(
+    (!user || profileResolved) && !isCashierAccount && operador.rol === 'dueno'
+  );
 
   const allProfiles = useMemo<PerfilAcceso[]>(
     () =>
@@ -170,7 +184,7 @@ export function App() {
     user &&
       profileResolved &&
       !isAdmin &&
-      (!myAccessProfile || !myAccessProfile.activo)
+      (!myAccessProfile || !myAccessProfile.activo || parentStorePaused)
   );
 
   function showToast(text: string, waUrl?: string) {
@@ -229,6 +243,7 @@ export function App() {
       setUser(u);
       setAuthReady(true);
 
+      setParentStorePaused(false);
       if (!u) {
         setMyAccessProfile(null);
         setProfileResolved(false);
@@ -282,6 +297,7 @@ export function App() {
           onSnapshot(
             doc(db, 'perfiles_acceso', u.uid),
             (snap) => {
+              setParentStorePaused(false);
               if (snap.exists()) {
                 setMyAccessProfile({
                   id: snap.id,
@@ -310,8 +326,9 @@ export function App() {
 
   // Scoped store data subscriptions — ONLY attach once license is resolved and active
   useEffect(() => {
-    if (!user || !profileResolved || isLicensePaused) {
+    if (!user || !activeStoreUid || !profileResolved || isLicensePaused) {
       setTienda(DEFAULT_TIENDA);
+      setOwnerPinHash(null);
       setInventario([]);
       setClientes([]);
       setVentas([]);
@@ -321,11 +338,43 @@ export function App() {
     }
 
     const u = user;
+    const storeId = activeStoreUid;
     const unsubs: Unsubscribe[] = [];
+
+    const onStoreReadError = (err: unknown, op: OperationType, path: string) => {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (isCashierAccount && code === 'permission-denied') {
+        setParentStorePaused(true);
+        return;
+      }
+      handleFirestoreError(err, op, path);
+    };
+
+    if (!isCashierAccount) {
+      unsubs.push(
+        onSnapshot(
+          doc(db, 'tiendas_seguridad', storeId),
+          (snap) => {
+            if (snap.exists()) {
+              const data = snap.data() as { pinDueno?: string };
+              setOwnerPinHash(typeof data.pinDueno === 'string' ? data.pinDueno : '');
+            } else {
+              setOwnerPinHash(null);
+            }
+          },
+          () => setOwnerPinHash(null)
+        )
+      );
+    } else {
+      setOwnerPinHash(null);
+    }
 
     unsubs.push(
       onSnapshot(
-        doc(db, 'tiendas', u.uid),
+        doc(db, 'tiendas', storeId),
         (snap) => {
           if (snap.exists()) {
             setOnboardingTienda(false);
@@ -336,25 +385,28 @@ export function App() {
           } else {
             setTienda({
               ...DEFAULT_TIENDA,
-              ownerId: u.uid,
-              nombreNegocio: u.displayName
-                ? `Tienda de ${u.displayName.split(' ')[0]}`
-                : 'Mi Tienda',
-              nombrePropietario: u.displayName || '',
+              ownerId: storeId,
+              nombreNegocio:
+                myAccessProfile?.nombreTienda ||
+                (u.displayName ? `Tienda de ${u.displayName.split(' ')[0]}` : 'Mi Tienda'),
+              nombrePropietario: isCashierAccount
+                ? ''
+                : u.displayName || myAccessProfile?.nombrePropietario || '',
+              ciudad: myAccessProfile?.ciudad || 'Colombia',
             });
-            if (!isAdminEmail(u.email)) {
+            if (!isAdminEmail(u.email) && !isCashierAccount) {
               setOnboardingTienda(true);
               setShowTiendaModal(true);
             }
           }
         },
-        (err) => handleFirestoreError(err, OperationType.GET, `tiendas/${u.uid}`)
+        (err) => onStoreReadError(err, OperationType.GET, `tiendas/${storeId}`)
       )
     );
 
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'inventario'), where('ownerId', '==', u.uid)),
+        query(collection(db, 'inventario'), where('ownerId', '==', storeId)),
         (snap) => {
           const list: ProductoInventario[] = snap.docs.map((d) => ({
             id: d.id,
@@ -362,13 +414,13 @@ export function App() {
           }));
           setInventario(list);
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'inventario')
+        (err) => onStoreReadError(err, OperationType.LIST, 'inventario')
       )
     );
 
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'clientes'), where('ownerId', '==', u.uid)),
+        query(collection(db, 'clientes'), where('ownerId', '==', storeId)),
         (snap) => {
           const list: Cliente[] = snap.docs.map((d) => ({
             id: d.id,
@@ -376,13 +428,13 @@ export function App() {
           }));
           setClientes(list);
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'clientes')
+        (err) => onStoreReadError(err, OperationType.LIST, 'clientes')
       )
     );
 
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'ventas'), where('ownerId', '==', u.uid)),
+        query(collection(db, 'ventas'), where('ownerId', '==', storeId)),
         (snap) => {
           const list: Venta[] = snap.docs
             .map((d) => ({
@@ -392,13 +444,13 @@ export function App() {
             .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
           setVentas(list);
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'ventas')
+        (err) => onStoreReadError(err, OperationType.LIST, 'ventas')
       )
     );
 
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'movimientos_cartera'), where('ownerId', '==', u.uid)),
+        query(collection(db, 'movimientos_cartera'), where('ownerId', '==', storeId)),
         (snap) => {
           const list: MovimientoCartera[] = snap.docs
             .map((d) => ({
@@ -408,13 +460,13 @@ export function App() {
             .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
           setMovimientos(list);
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'movimientos_cartera')
+        (err) => onStoreReadError(err, OperationType.LIST, 'movimientos_cartera')
       )
     );
 
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'cierres_caja'), where('ownerId', '==', u.uid)),
+        query(collection(db, 'cierres_caja'), where('ownerId', '==', storeId)),
         (snap) => {
           const list: CierreCaja[] = snap.docs
             .map((d) => ({
@@ -424,7 +476,7 @@ export function App() {
             .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
           setCierres(list);
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'cierres_caja')
+        (err) => onStoreReadError(err, OperationType.LIST, 'cierres_caja')
       )
     );
 
@@ -437,12 +489,20 @@ export function App() {
         }
       }
     };
-  }, [user, profileResolved, isLicensePaused]);
+  }, [user, activeStoreUid, profileResolved, isLicensePaused, isCashierAccount]);
 
-  // Restore saved store operator profile per UID
+  // Restore saved store operator profile per UID (or lock to Cajero for dedicated cashier accounts)
   useEffect(() => {
     if (!user) {
       setOperador({ id: 'dueno', nombre: 'Dueño', rol: 'dueno' });
+      return;
+    }
+    if (isCashierAccount && myAccessProfile) {
+      setOperador({
+        id: user.uid,
+        nombre: myAccessProfile.nombrePropietario?.trim() || myAccessProfile.usuario || 'Cajero',
+        rol: 'cajero',
+      });
       return;
     }
     try {
@@ -462,7 +522,7 @@ export function App() {
       nombre: tienda.nombrePropietario?.trim() || 'Dueño',
       rol: 'dueno',
     });
-  }, [user]);
+  }, [user, isCashierAccount, myAccessProfile]);
 
   // Guard restricted tabs when in Cajero mode
   useEffect(() => {
@@ -472,6 +532,7 @@ export function App() {
   }, [isOwnerMode, activeTab]);
 
   function handleSelectOperador(nextOp: OperadorActivo) {
+    if (isCashierAccount) return;
     setOperador(nextOp);
     if (user) {
       try {
@@ -491,22 +552,33 @@ export function App() {
     }
   }
 
-  // Merge store display name from admin-assigned profile if store hasn't customized yet
+  // Merge store display name from admin-assigned profile & owner-only PIN hash
   const resolvedTienda = useMemo<TiendaConfig>(() => {
+    const resolvedPin = isCashierAccount
+      ? ''
+      : ownerPinHash !== null
+      ? ownerPinHash
+      : tienda.pinDueno || '';
+    const base: TiendaConfig = { ...tienda, pinDueno: resolvedPin };
     if (
       myAccessProfile?.nombreTienda &&
-      (tienda.nombreNegocio === 'APPTIENDO' ||
-        tienda.nombreNegocio.startsWith('Tienda de '))
+      (base.nombreNegocio === 'APPTIENDO' ||
+        base.nombreNegocio.startsWith('Tienda de '))
     ) {
       return {
-        ...tienda,
+        ...base,
         nombreNegocio: myAccessProfile.nombreTienda,
-        nombrePropietario: tienda.nombrePropietario || myAccessProfile.nombrePropietario,
-        ciudad: tienda.ciudad === 'Colombia' && myAccessProfile.ciudad ? myAccessProfile.ciudad : tienda.ciudad,
+        nombrePropietario: isCashierAccount
+          ? base.nombrePropietario
+          : base.nombrePropietario || myAccessProfile.nombrePropietario,
+        ciudad:
+          base.ciudad === 'Colombia' && myAccessProfile.ciudad
+            ? myAccessProfile.ciudad
+            : base.ciudad,
       };
     }
-    return tienda;
-  }, [tienda, myAccessProfile]);
+    return base;
+  }, [tienda, myAccessProfile, ownerPinHash, isCashierAccount]);
 
   async function ensureSignedIn(): Promise<User | null> {
     if (auth.currentUser) return auth.currentUser;
@@ -586,10 +658,11 @@ export function App() {
   }) {
     const u = await ensureSignedIn();
     if (!u) return { ok: false };
+    const storeId = activeStoreUid || u.uid;
     setSavingSale(true);
     try {
       const result = await registerSale({
-        uid: u.uid,
+        uid: storeId,
         cart: payload.cart,
         inventoryById,
         inventoryByCodigo,
@@ -599,7 +672,7 @@ export function App() {
         customerNameInput: payload.customerNameInput,
         whatsappEnviado: payload.sendWhatsapp,
         operadorNombre: operador.nombre,
-        operadorRol: operador.rol,
+        operadorRol: isCashierAccount ? 'cajero' : operador.rol,
       });
       showToast(
         payload.metodoPago === 'fiado'
@@ -627,12 +700,13 @@ export function App() {
   }) {
     const u = await ensureSignedIn();
     if (!u) return { ok: false };
+    const storeId = activeStoreUid || u.uid;
     try {
       const res = await registerAbono({
-        uid: u.uid,
+        uid: storeId,
         ...params,
         operadorNombre: operador.nombre,
-        operadorRol: operador.rol,
+        operadorRol: isCashierAccount ? 'cajero' : operador.rol,
       });
       showToast(`Abono de ${formatCOP(params.monto)} registrado`);
       return { ok: true, ...res };
@@ -649,12 +723,13 @@ export function App() {
   }) {
     const u = await ensureSignedIn();
     if (!u) return false;
+    const storeId = activeStoreUid || u.uid;
     try {
       await registerManualFiado({
-        uid: u.uid,
+        uid: storeId,
         ...params,
         operadorNombre: operador.nombre,
-        operadorRol: operador.rol,
+        operadorRol: isCashierAccount ? 'cajero' : operador.rol,
       });
       showToast(`Fiado de ${formatCOP(params.monto)} sumado a ${params.cliente.nombre}`);
       return true;
@@ -669,8 +744,12 @@ export function App() {
   ): Promise<{ ok: boolean; createdAt?: string }> {
     const u = await ensureSignedIn();
     if (!u) return { ok: false };
+    const storeId = activeStoreUid || u.uid;
     try {
-      const res = await registerCierreCaja(u.uid, cierre);
+      const res = await registerCierreCaja(storeId, {
+        ...cierre,
+        operadorRol: isCashierAccount ? 'cajero' : cierre.operadorRol,
+      });
       showToast('✅ Cierre confirmado y enviado al WhatsApp del Dueño');
       return { ok: true, createdAt: res.createdAt };
     } catch {
@@ -687,8 +766,9 @@ export function App() {
   }) {
     const u = await ensureSignedIn();
     if (!u) return false;
+    const storeId = activeStoreUid || u.uid;
     try {
-      await saveCliente(u.uid, data);
+      await saveCliente(storeId, data);
       showToast(`Cliente ${data.nombre} guardado`);
       return true;
     } catch {
@@ -711,8 +791,9 @@ export function App() {
   }) {
     const u = await ensureSignedIn();
     if (!u) return false;
+    const storeId = activeStoreUid || u.uid;
     try {
-      await saveInventoryItem(u.uid, item);
+      await saveInventoryItem(storeId, item);
       showToast(item.id ? 'Producto actualizado' : 'Producto agregado a tu inventario');
       return true;
     } catch {
@@ -733,6 +814,7 @@ export function App() {
   }
 
   async function handleDeleteInventoryItem(itemId: string) {
+    if (isCashierAccount) return;
     const u = await ensureSignedIn();
     if (!u) return;
     try {
@@ -744,6 +826,7 @@ export function App() {
   }
 
   async function handleToggleClientePromos(clienteId: string, aceptaPromos: boolean) {
+    if (isCashierAccount) return;
     const u = await ensureSignedIn();
     if (!u) return;
     try {
@@ -759,6 +842,7 @@ export function App() {
   }
 
   async function handleSaveTienda(data: Omit<TiendaConfig, 'ownerId' | 'updatedAt'>) {
+    if (isCashierAccount) return false;
     const u = await ensureSignedIn();
     if (!u) return false;
     try {
@@ -782,8 +866,16 @@ export function App() {
   }
 
   // Admin handlers
+  function getLinkedCashierIds(ownerStoreUid: string): string[] {
+    return allProfiles
+      .filter((p) => p.rol === 'cajero' && p.tiendaOwnerId === ownerStoreUid)
+      .map((p) => p.id);
+  }
+
   async function handleSavePerfil(data: {
     storeUid?: string;
+    rol?: 'dueno' | 'cajero';
+    tiendaOwnerId?: string;
     usuario: string;
     password?: string;
     nombreTienda: string;
@@ -795,18 +887,30 @@ export function App() {
     notasAdmin: string;
     isEdit?: boolean;
   }): Promise<{ ok: boolean; usuario?: string; error?: string }> {
-    if (!user || !isAdmin) return { ok: false, error: 'Solo el administrador puede crear tiendas.' };
+    if (!user || !isAdmin) return { ok: false, error: 'Solo el administrador puede crear accesos.' };
     try {
-      const created = await savePerfilAcceso(user.uid, data);
+      const linkedCashierIds =
+        data.isEdit && data.rol !== 'cajero' && data.storeUid
+          ? getLinkedCashierIds(data.storeUid)
+          : [];
+      const created = await savePerfilAcceso(user.uid, {
+        ...data,
+        linkedCashierIds,
+      });
+      const isCashier = data.rol === 'cajero';
       showToast(
         data.isEdit
-          ? `Tienda ${data.nombreTienda} actualizada`
+          ? isCashier
+            ? `Cajero ${data.nombrePropietario || data.usuario} actualizado`
+            : `Tienda ${data.nombreTienda} actualizada`
+          : isCashier
+          ? `Cajero ${data.nombrePropietario || data.usuario} creado para ${data.nombreTienda}`
           : `Acceso creado para ${data.nombreTienda} (${PLANS[data.plan].badge})`
       );
       return { ok: true, usuario: created.usuario };
     } catch (err: unknown) {
       const msg =
-        err instanceof Error ? err.message : 'No se pudo guardar el perfil de tienda.';
+        err instanceof Error ? err.message : 'No se pudo guardar el perfil de acceso.';
       showToast(msg);
       return { ok: false, error: msg };
     }
@@ -815,7 +919,8 @@ export function App() {
   async function handleUpdatePerfilPlan(perfil: PerfilAcceso, plan: PlanTier) {
     if (!isAdmin) return;
     try {
-      await updatePerfilPlan(perfil, plan);
+      const linked = perfil.rol === 'cajero' ? [] : getLinkedCashierIds(perfil.id);
+      await updatePerfilPlan(perfil, plan, linked);
       showToast(`${perfil.nombreTienda} ahora tiene ${PLANS[plan].nombre}`);
     } catch {
       showToast('No se pudo cambiar el plan.');
@@ -826,10 +931,14 @@ export function App() {
     if (!isAdmin) return;
     try {
       await togglePerfilActivo(perfil);
+      const label =
+        perfil.rol === 'cajero'
+          ? `cajero ${perfil.nombrePropietario || perfil.usuario}`
+          : perfil.nombreTienda;
       showToast(
         perfil.activo
-          ? `Acceso pausado para ${perfil.nombreTienda}`
-          : `Acceso reactivado para ${perfil.nombreTienda}`
+          ? `Acceso pausado para ${label}`
+          : `Acceso reactivado para ${label}`
       );
     } catch {
       showToast('No se pudo actualizar el estado.');
@@ -839,8 +948,16 @@ export function App() {
   async function handleDeletePerfil(storeUid: string) {
     if (!isAdmin) return;
     try {
-      await deletePerfilAcceso(storeUid);
-      showToast('Perfil eliminado');
+      const target = allProfiles.find((p) => p.id === storeUid);
+      const linked = target?.rol === 'cajero' ? [] : getLinkedCashierIds(storeUid);
+      await deletePerfilAcceso(storeUid, linked);
+      showToast(
+        target?.rol === 'cajero'
+          ? 'Perfil de cajero eliminado'
+          : linked.length > 0
+          ? `Tienda y ${linked.length} cajero(s) eliminados`
+          : 'Perfil eliminado'
+      );
     } catch {
       showToast('No se pudo eliminar el perfil.');
     }
@@ -915,21 +1032,32 @@ export function App() {
                   {PLANS[effectivePlan].badge}
                 </span>
                 {user && !isLicensePaused && (
-                  <button
-                    type="button"
-                    className={`operador-switch-btn ${operador.rol}`}
-                    onClick={() => setShowOperadorModal(true)}
-                    title="Cambiar entre perfil Dueño y Cajero"
-                  >
-                    {operador.rol === 'dueno' ? (
-                      <ShieldCheck size={11} />
-                    ) : (
+                  isCashierAccount ? (
+                    <span
+                      className="operador-switch-btn cajero"
+                      style={{ cursor: 'default' }}
+                      title="Sesión exclusiva de cajero"
+                    >
                       <UserCheck size={11} />
-                    )}
-                    <span>
-                      {operador.rol === 'dueno' ? 'Dueño' : `Cajero: ${operador.nombre}`}
+                      <span>Cajero: {operador.nombre}</span>
                     </span>
-                  </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className={`operador-switch-btn ${operador.rol}`}
+                      onClick={() => setShowOperadorModal(true)}
+                      title="Cambiar entre perfil Dueño y Cajero"
+                    >
+                      {operador.rol === 'dueno' ? (
+                        <ShieldCheck size={11} />
+                      ) : (
+                        <UserCheck size={11} />
+                      )}
+                      <span>
+                        {operador.rol === 'dueno' ? 'Dueño' : `Cajero: ${operador.nombre}`}
+                      </span>
+                    </button>
+                  )
                 )}
               </div>
             </div>
@@ -981,8 +1109,10 @@ export function App() {
               >
                 <ShieldCheck size={16} />
                 Admin
-                {allProfiles.length > 0 && (
-                  <span className="nav-badge">{allProfiles.length}</span>
+                {allProfiles.filter((p) => p.rol !== 'cajero').length > 0 && (
+                  <span className="nav-badge">
+                    {allProfiles.filter((p) => p.rol !== 'cajero').length}
+                  </span>
                 )}
               </button>
             )}
@@ -1118,7 +1248,8 @@ export function App() {
             <div className="admin-demo-inner">
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
                 <UserCheck size={15} />
-                Modo Cajero: <strong>{operador.nombre}</strong>
+                {isCashierAccount ? 'Cuenta Cajero:' : 'Modo Cajero:'}{' '}
+                <strong>{operador.nombre}</strong>
               </span>
               <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                 <button
@@ -1128,13 +1259,15 @@ export function App() {
                 >
                   🔒 Cerrar Caja y Enviar al Dueño
                 </button>
-                <button
-                  type="button"
-                  className="demo-tier-btn"
-                  onClick={() => setShowOperadorModal(true)}
-                >
-                  Cambiar a Dueño (PIN)
-                </button>
+                {!isCashierAccount && (
+                  <button
+                    type="button"
+                    className="demo-tier-btn"
+                    onClick={() => setShowOperadorModal(true)}
+                  >
+                    Cambiar a Dueño (PIN)
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -1413,9 +1546,9 @@ export function App() {
         />
       )}
 
-      {showOperadorModal && user && (
+      {showOperadorModal && user && !isCashierAccount && (
         <OperadorModal
-          storeUid={user.uid}
+          storeUid={activeStoreUid || user.uid}
           operador={operador}
           nombrePropietario={resolvedTienda.nombrePropietario}
           cajeros={resolvedTienda.cajeros || []}

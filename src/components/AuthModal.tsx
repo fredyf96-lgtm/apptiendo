@@ -68,7 +68,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <div>
             <h3 className="modal-title">Ingresar a APPTIENDO</h3>
             <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
-              Acceso rápido para tiendas o administrador
+              Dueño, cajero (con su clave propia) o administrador
             </p>
           </div>
           <button

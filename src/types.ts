@@ -15,12 +15,14 @@ export interface OperadorActivo {
 }
 
 export interface PerfilAcceso {
-  id: string; // Firebase Auth UID of the storekeeper
+  id: string; // Firebase Auth UID of the account (owner or cashier)
   uid: string;
   usuario: string; // Friendly login handle or WhatsApp number
   authEmail: string; // Normalized Firebase Auth email
+  rol?: OperadorRol; // 'dueno' (default for legacy docs) or 'cajero'
+  tiendaOwnerId?: string; // Parent store owner UID when rol === 'cajero'
   nombreTienda: string;
-  nombrePropietario: string;
+  nombrePropietario: string; // Owner name (or Cashier name when rol === 'cajero')
   whatsapp: string;
   ciudad: string;
   plan: PlanTier;
