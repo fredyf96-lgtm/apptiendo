@@ -112,8 +112,8 @@ export const PosView: React.FC<PosViewProps> = ({
   const [catalogTotalMatches, setCatalogTotalMatches] = useState(0);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
 
-  // Top 15 / 20 Quick-Access panel
-  const [topCount, setTopCount] = useState<15 | 20>(15);
+  // Top 9 Quick-Access panel (auto-updates with every sale)
+  const TOP_COUNT = 9;
   const [topExpanded, setTopExpanded] = useState(true);
 
   // Cart & Mobile Floating Checkout Sheet
@@ -212,7 +212,7 @@ export const PosView: React.FC<PosViewProps> = ({
     const combined: QuickTopEntry[] = [...fromInv];
 
     for (const st of staples) {
-      if (combined.length >= topCount) break;
+      if (combined.length >= TOP_COUNT) break;
       if (usedCodes.has(st.id)) continue;
       usedCodes.add(st.id);
       combined.push({
@@ -229,8 +229,8 @@ export const PosView: React.FC<PosViewProps> = ({
       });
     }
 
-    return combined.slice(0, topCount);
-  }, [inventario, ventas, staples, topCount]);
+    return combined.slice(0, TOP_COUNT);
+  }, [inventario, ventas, staples]);
 
   const inventoryMatches = useMemo(() => {
     const q = activeQuery
@@ -750,47 +750,27 @@ export const PosView: React.FC<PosViewProps> = ({
     <div className="pos-grid">
       {/* Left: Dynamic Top 15/20 + Separated Search (Text vs. Consolidated Filters) */}
       <div className="pos-main-col">
-        {/* Dynamic Top 15 / 20 Quick-Access Panel */}
-        <section className="panel" aria-label="Acceso rápido más vendidos">
+        {/* Dynamic Top 9 Quick-Access Panel */}
+        <section className="panel" aria-label="Acceso rápido Top 9 más vendidos">
           <div className="panel-header" style={{ padding: '11px 14px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', minWidth: 0 }}>
               <h2 className="panel-title" style={{ fontSize: '0.94rem' }}>
                 <Flame size={17} color="var(--amber)" />
-                Top {topCount} Rápidos
+                Top 9 Más Vendidos
               </h2>
               <span className="mora-badge ok" style={{ fontSize: '0.68rem' }}>
                 {realSalesTopCount > 0 ? `${realSalesTopCount} de tus ventas` : 'Auto-actualizable'}
               </span>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <div className="subtabs" style={{ padding: 2 }}>
-                <button
-                  type="button"
-                  className={`subtab ${topCount === 15 ? 'active' : ''}`}
-                  style={{ padding: '4px 9px', fontSize: '0.74rem' }}
-                  onClick={() => setTopCount(15)}
-                >
-                  15
-                </button>
-                <button
-                  type="button"
-                  className={`subtab ${topCount === 20 ? 'active' : ''}`}
-                  style={{ padding: '4px 9px', fontSize: '0.74rem' }}
-                  onClick={() => setTopCount(20)}
-                >
-                  20
-                </button>
-              </div>
-              <button
-                type="button"
-                className="icon-btn"
-                style={{ width: 32, height: 32 }}
-                onClick={() => setTopExpanded((v) => !v)}
-                aria-label={topExpanded ? 'Contraer acceso rápido' : 'Expandir acceso rápido'}
-              >
-                {topExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-              </button>
-            </div>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 32, height: 32 }}
+              onClick={() => setTopExpanded((v) => !v)}
+              aria-label={topExpanded ? 'Contraer Top 9' : 'Expandir Top 9'}
+            >
+              {topExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            </button>
           </div>
 
           {topExpanded && (

@@ -74,6 +74,7 @@ import { FiadosView } from './components/FiadosView';
 import { InventarioView } from './components/InventarioView';
 import { IndicadoresView } from './components/IndicadoresView';
 import { AdminView } from './components/AdminView';
+import { AuthModal } from './components/AuthModal';
 import { TiendaModal } from './components/TiendaModal';
 import { TenderoAiModal } from './analyst/TenderoAiModal';
 
@@ -114,6 +115,8 @@ export function App() {
   const [adminNotesMap, setAdminNotesMap] = useState<Record<string, string>>({});
   const [adminPreviewPlan, setAdminPreviewPlan] = useState<PlanTier>('top');
 
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [onboardingTienda, setOnboardingTienda] = useState(false);
   const [showTiendaModal, setShowTiendaModal] = useState(false);
   const [showAiModal, setShowAiModal] = useState(false);
   const [savingSale, setSavingSale] = useState(false);
@@ -296,6 +299,7 @@ export function App() {
         doc(db, 'tiendas', u.uid),
         (snap) => {
           if (snap.exists()) {
+            setOnboardingTienda(false);
             setTienda({
               ...DEFAULT_TIENDA,
               ...(snap.data() as TiendaConfig),
@@ -309,6 +313,10 @@ export function App() {
                 : 'Mi Tienda',
               nombrePropietario: u.displayName || '',
             });
+            if (!isAdminEmail(u.email)) {
+              setOnboardingTienda(true);
+              setShowTiendaModal(true);
+            }
           }
         },
         (err) => handleFirestoreError(err, OperationType.GET, `tiendas/${u.uid}`)
@@ -408,6 +416,7 @@ export function App() {
     const res = await signInWithGoogle();
     if (res.user) {
       setAuthNotice(null);
+      setShowAuthModal(false);
       return res.user;
     }
     setAuthNotice({
@@ -417,6 +426,26 @@ export function App() {
       needsBrowser: res.needsExternalBrowser || isEmbeddedPreview(),
     });
     return null;
+  }
+
+  async function handleEntrySignIn(role: 'tienda' | 'admin') {
+    const u = await ensureSignedIn();
+    if (!u) return;
+    setShowAuthModal(false);
+    if (role === 'admin') {
+      if (isAdminEmail(u.email)) {
+        setActiveTab('admin');
+        showToast('¡Bienvenido, Administrador! Panel de perfiles y planes listo.');
+      } else {
+        setActiveTab('vender');
+        showToast(
+          'Ingresaste como Tienda. El acceso Administrador está reservado para el dueño de APPTIENDO.'
+        );
+      }
+    } else {
+      setActiveTab('vender');
+      showToast(`¡Bienvenido a APPTIENDO, ${u.displayName?.split(' ')[0] || 'Tendero'}!`);
+    }
   }
 
   const inventoryById = useMemo(
@@ -788,7 +817,7 @@ export function App() {
               <button
                 type="button"
                 className="auth-btn"
-                onClick={() => ensureSignedIn()}
+                onClick={() => setShowAuthModal(true)}
               >
                 <LogIn size={15} />
                 <span>Entrar</span>
@@ -1064,10 +1093,23 @@ export function App() {
         </button>
       )}
 
+      {showAuthModal && (
+        <AuthModal
+          onClose={() => setShowAuthModal(false)}
+          onSelectEntry={handleEntrySignIn}
+          errorMessage={authNotice?.message}
+          needsExternalBrowser={authNotice?.needsBrowser}
+        />
+      )}
+
       {showTiendaModal && (
         <TiendaModal
           tienda={resolvedTienda}
-          onClose={() => setShowTiendaModal(false)}
+          isOnboarding={onboardingTienda}
+          onClose={() => {
+            setShowTiendaModal(false);
+            setOnboardingTienda(false);
+          }}
           onSave={handleSaveTienda}
         />
       )}

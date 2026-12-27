@@ -4,12 +4,14 @@ import type { TiendaConfig } from '../types';
 
 interface TiendaModalProps {
   tienda: TiendaConfig;
+  isOnboarding?: boolean;
   onClose: () => void;
   onSave: (data: Omit<TiendaConfig, 'ownerId' | 'updatedAt'>) => Promise<boolean>;
 }
 
 export const TiendaModal: React.FC<TiendaModalProps> = ({
   tienda,
+  isOnboarding = false,
   onClose,
   onSave,
 }) => {
@@ -40,7 +42,16 @@ export const TiendaModal: React.FC<TiendaModalProps> = ({
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h3 className="modal-title">Configurar Mi Tienda</h3>
+          <div>
+            <h3 className="modal-title">
+              {isOnboarding ? '¡Bienvenido! Crea el perfil de tu tienda' : 'Configurar Mi Tienda'}
+            </h3>
+            {isOnboarding && (
+              <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+                Solo te toma 10 segundos y quedará listo para tus comprobantes por WhatsApp
+              </p>
+            )}
+          </div>
           <button
             type="button"
             className="icon-btn"
