@@ -488,7 +488,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       {/* Modal: Create/Edit Store Access */}
       {modalOpen && (
         <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card admin-modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3 className="modal-title">
                 {isEdit ? 'Editar Tienda' : 'Crear Acceso de Tienda'}
