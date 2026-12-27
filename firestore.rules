@@ -263,7 +263,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'nombre', 'whatsapp', 'apodoDireccion', 'limiteFiado',
           'saldoDeuda', 'ultimoFiadoAt', 'ultimoAbonoAt',
-          'ultimoCobroWhatsappAt', 'updatedAt'
+          'ultimoCobroWhatsappAt', 'aceptaPromos', 'updatedAt'
         ])
         && isBoundedString(data.ownerId, 1, 128)
         && isBoundedString(data.nombre, 1, 100)
@@ -277,6 +277,7 @@ service cloud.firestore {
         && isBoundedString(data.ultimoFiadoAt, 0, 40)
         && isBoundedString(data.ultimoAbonoAt, 0, 40)
         && isBoundedString(data.ultimoCobroWhatsappAt, 0, 40)
+        && (!('aceptaPromos' in data) || data.aceptaPromos is bool)
         && isBoundedString(data.updatedAt, 0, 40);
     }
 

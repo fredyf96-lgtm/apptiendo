@@ -4629,3 +4629,249 @@ body,
   border: 1px solid var(--border-subtle);
   border-radius: 11px;
 }
+
+/* =========================================================
+   Clientes & Promos CRM (Base de Clientes y Campañas WA)
+   ========================================================= */
+
+.clientes-subnav {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+  background: var(--bg-surface);
+  padding: 5px;
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+}
+
+.clientes-subnav-btn {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition: all 0.15s ease;
+}
+
+.clientes-subnav-btn.active {
+  background: var(--brand-emerald);
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(15, 110, 79, 0.22);
+}
+
+.promo-launcher-panel {
+  border-color: rgba(15, 110, 79, 0.28);
+  background: linear-gradient(180deg, #f4fbf8 0%, #ffffff 42%);
+}
+
+.promo-step-title {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+  margin-bottom: 8px;
+}
+
+.promo-target-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.promo-target-card {
+  border: 1.5px solid var(--border-subtle);
+  background: #fff;
+  border-radius: 13px;
+  padding: 11px 12px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: all 0.14s ease;
+}
+
+.promo-target-card:hover {
+  border-color: var(--brand-emerald);
+}
+
+.promo-target-card.active {
+  border-color: var(--brand-emerald);
+  background: var(--brand-emerald-soft);
+  box-shadow: 0 3px 10px rgba(15, 110, 79, 0.14);
+}
+
+.promo-target-card strong {
+  font-size: 0.85rem;
+  color: var(--ink-primary);
+}
+
+.promo-target-card span {
+  font-size: 0.72rem;
+  color: var(--ink-secondary);
+}
+
+.promo-preview-box {
+  background: #f0fdf4;
+  border: 1px dashed rgba(15, 110, 79, 0.35);
+  border-radius: 12px;
+  padding: 11px 13px;
+  color: var(--ink-primary);
+}
+
+.promo-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.promo-queue-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: #fff;
+  border: 1px solid var(--border-subtle);
+  border-radius: 11px;
+}
+
+.promo-queue-row.sent {
+  background: var(--bg-elevated);
+  opacity: 0.82;
+}
+
+.crm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.crm-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 13px;
+  flex-wrap: wrap;
+}
+
+.crm-card-main {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.crm-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.crm-name {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.crm-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.crm-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+
+.crm-badge.vip {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.crm-badge.dormido {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.crm-badge.fiado {
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+}
+
+.crm-badge.ok {
+  background: var(--brand-emerald-soft);
+  color: var(--brand-emerald-dark);
+}
+
+.crm-sub-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+}
+
+.crm-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.crm-consent-btn {
+  border: 1px solid var(--border-strong);
+  background: #fff;
+  border-radius: var(--radius-pill);
+  padding: 5px 10px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.14s ease;
+}
+
+.crm-consent-btn.yes {
+  background: var(--brand-emerald-soft);
+  border-color: rgba(15, 110, 79, 0.28);
+  color: var(--brand-emerald-dark);
+}
+
+.crm-consent-btn.no {
+  background: var(--bg-subtle);
+  color: var(--ink-muted);
+}
+
+@media (max-width: 680px) {
+  .promo-target-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .clientes-subnav-btn {
+    font-size: 0.78rem;
+    padding: 9px 8px;
+  }
+}

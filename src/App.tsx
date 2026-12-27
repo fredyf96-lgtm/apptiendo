@@ -24,6 +24,7 @@ import {
   Sparkles,
   Store,
   UserCheck,
+  Users,
 } from 'lucide-react';
 import {
   auth,
@@ -70,6 +71,7 @@ import {
   saveInventoryItem,
   savePerfilAcceso,
   saveTiendaConfig,
+  toggleClientePromos,
   togglePerfilActivo,
   updatePerfilPlan,
 } from './services/storeService';
@@ -77,6 +79,7 @@ import { formatCOP, isSameLocalDay } from './utils/format';
 import { openWhatsapp } from './utils/whatsapp';
 import { PosView } from './components/PosView';
 import { FiadosView } from './components/FiadosView';
+import { ClientesPromosView } from './components/ClientesPromosView';
 import { InventarioView } from './components/InventarioView';
 import { IndicadoresView } from './components/IndicadoresView';
 import { AdminView } from './components/AdminView';
@@ -102,6 +105,7 @@ const DEFAULT_TIENDA: TiendaConfig = {
 
 export function App() {
   const [activeTab, setActiveTab] = useState<Tab>('vender');
+  const [fiadosSubTab, setFiadosSubTab] = useState<'libreta' | 'clientes'>('libreta');
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authNotice, setAuthNotice] = useState<{
@@ -739,6 +743,21 @@ export function App() {
     }
   }
 
+  async function handleToggleClientePromos(clienteId: string, aceptaPromos: boolean) {
+    const u = await ensureSignedIn();
+    if (!u) return;
+    try {
+      await toggleClientePromos(clienteId, aceptaPromos);
+      showToast(
+        aceptaPromos
+          ? 'Cliente autorizado para recibir promociones'
+          : 'Cliente excluido de promociones (Ley 1581)'
+      );
+    } catch {
+      showToast('No se pudo actualizar la autorización del cliente.');
+    }
+  }
+
   async function handleSaveTienda(data: Omit<TiendaConfig, 'ownerId' | 'updatedAt'>) {
     const u = await ensureSignedIn();
     if (!u) return false;
@@ -1255,15 +1274,53 @@ export function App() {
             )}
 
             {activeTab === 'fiados' && (
-              <FiadosView
-                tienda={resolvedTienda}
-                clientes={clientes}
-                movimientos={movimientos}
-                onRegisterAbono={handleRegisterAbono}
-                onRegisterManualFiado={handleRegisterManualFiado}
-                onCreateCliente={handleCreateCliente}
-                onMarkReminderSent={handleMarkReminder}
-              />
+              <div>
+                {isOwnerMode && (
+                  <div className="clientes-subnav" role="tablist" aria-label="Fiados y Base de Clientes">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={fiadosSubTab === 'libreta'}
+                      className={`clientes-subnav-btn ${fiadosSubTab === 'libreta' ? 'active' : ''}`}
+                      onClick={() => setFiadosSubTab('libreta')}
+                    >
+                      <BookOpenCheck size={16} />
+                      Libreta de Fiados ({quickStats.deudoresCount})
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={fiadosSubTab === 'clientes'}
+                      className={`clientes-subnav-btn ${fiadosSubTab === 'clientes' ? 'active' : ''}`}
+                      onClick={() => setFiadosSubTab('clientes')}
+                    >
+                      <Users size={16} />
+                      Base de Clientes y Promos ({clientes.length})
+                    </button>
+                  </div>
+                )}
+
+                {!isOwnerMode || fiadosSubTab === 'libreta' ? (
+                  <FiadosView
+                    tienda={resolvedTienda}
+                    clientes={clientes}
+                    movimientos={movimientos}
+                    onRegisterAbono={handleRegisterAbono}
+                    onRegisterManualFiado={handleRegisterManualFiado}
+                    onCreateCliente={handleCreateCliente}
+                    onMarkReminderSent={handleMarkReminder}
+                  />
+                ) : (
+                  <ClientesPromosView
+                    plan={effectivePlan}
+                    tienda={resolvedTienda}
+                    clientes={clientes}
+                    ventas={ventas}
+                    inventario={inventario}
+                    onToggleAceptaPromos={handleToggleClientePromos}
+                  />
+                )}
+              </div>
             )}
 
             {activeTab === 'inventario' && (

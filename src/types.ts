@@ -91,6 +91,7 @@ export interface Cliente {
   ultimoFiadoAt: string;
   ultimoAbonoAt: string;
   ultimoCobroWhatsappAt: string;
+  aceptaPromos?: boolean;
   updatedAt: string;
 }
 

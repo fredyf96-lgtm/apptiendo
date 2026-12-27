@@ -186,6 +186,7 @@ export async function saveCliente(
       ultimoFiadoAt: '',
       ultimoAbonoAt: '',
       ultimoCobroWhatsappAt: '',
+      aceptaPromos: true,
       updatedAt: now,
     });
     return ref.id;
@@ -339,6 +340,7 @@ export async function registerSale(params: {
         ultimoFiadoAt: metodoPago === 'fiado' ? now : '',
         ultimoAbonoAt: '',
         ultimoCobroWhatsappAt: '',
+        aceptaPromos: true,
         updatedAt: now,
       });
     }
@@ -545,6 +547,21 @@ export async function markWhatsappReminderSent(clienteId: string): Promise<void>
   try {
     await updateDoc(doc(db, 'clientes', clienteId), {
       ultimoCobroWhatsappAt: now,
+      updatedAt: now,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `clientes/${clienteId}`);
+  }
+}
+
+export async function toggleClientePromos(
+  clienteId: string,
+  aceptaPromos: boolean
+): Promise<void> {
+  const now = new Date().toISOString();
+  try {
+    await updateDoc(doc(db, 'clientes', clienteId), {
+      aceptaPromos,
       updatedAt: now,
     });
   } catch (err) {
