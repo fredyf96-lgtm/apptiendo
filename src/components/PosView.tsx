@@ -26,6 +26,7 @@ import type {
 } from '../types';
 import { formatCOP, formatWhatsappDisplay, normalizeWhatsappCO } from '../utils/format';
 import { buildSaleReceiptMessage, openWhatsapp } from '../utils/whatsapp';
+import { CatalogDrilldown, type DrilldownSelection } from './CatalogDrilldown';
 
 interface PosViewProps {
   tienda: TiendaConfig;
@@ -50,45 +51,23 @@ interface PosViewProps {
   savingSale: boolean;
 }
 
-interface SellableItem {
-  key: string;
-  codigo: string;
-  nombre: string;
-  marca: string;
-  categoria: string;
-  tamano: string;
-  precio: number;
-  costo: number;
+interface SellableItem extends DrilldownSelection {
   vendidos: number;
-  stock?: number;
-  stockMinimo?: number;
-  inventarioId?: string;
   isFromSales?: boolean;
 }
-
-const SIMPLE_CATEGORIES = [
-  { id: 'TOP', label: 'Más vendidos' },
-  { id: 'ABARROTES', label: 'Abarrotes' },
-  { id: 'DESAYUNO', label: 'Desayuno' },
-  { id: 'ASEO PERSONAL', label: 'Aseo' },
-  { id: 'DROGUERIA', label: 'Droguería' },
-  { id: 'LINEA HOGAR', label: 'Hogar' },
-  { id: 'DESECHABLES', label: 'Desechables' },
-];
 
 export const PosView: React.FC<PosViewProps> = ({
   tienda,
   inventario,
   ventas,
   clientes,
+  catalogStats,
   staples,
   onCompleteSale,
   savingSale,
 }) => {
   const [searchText, setSearchText] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('TOP');
   const [resultLimit, setResultLimit] = useState(24);
-
   const [catalogResults, setCatalogResults] = useState<CatalogProduct[]>([]);
   const [catalogTotalMatches, setCatalogTotalMatches] = useState(0);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
@@ -108,15 +87,14 @@ export const PosView: React.FC<PosViewProps> = ({
   const [quickPrice, setQuickPrice] = useState('');
 
   const isSearching = searchText.trim().length > 0;
-  const isBrowsingCategory = !isSearching && selectedCategory !== 'TOP';
 
   useEffect(() => {
     setResultLimit(24);
-  }, [searchText, selectedCategory]);
+  }, [searchText]);
 
-  // Fetch catalog results whenever searching by text or picking a category
+  // Direct text search ("¿Qué lleva el cliente?")
   useEffect(() => {
-    if (!isSearching && !isBrowsingCategory) {
+    if (!isSearching) {
       setCatalogResults([]);
       setCatalogTotalMatches(0);
       return;
@@ -125,10 +103,10 @@ export const PosView: React.FC<PosViewProps> = ({
     const timer = setTimeout(async () => {
       setLoadingCatalog(true);
       try {
-        const params = new URLSearchParams();
-        if (isSearching) params.set('q', searchText.trim());
-        if (isBrowsingCategory) params.set('categoria', selectedCategory);
-        params.set('limit', String(resultLimit));
+        const params = new URLSearchParams({
+          q: searchText.trim(),
+          limit: String(resultLimit),
+        });
         const res = await fetch(`/api/catalogo/search?${params.toString()}`, {
           signal: controller.signal,
         });
@@ -149,9 +127,9 @@ export const PosView: React.FC<PosViewProps> = ({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [isSearching, isBrowsingCategory, searchText, selectedCategory, resultLimit]);
+  }, [isSearching, searchText, resultLimit]);
 
-  // Dynamic Top 9 (auto-updates with every sale, filled with staples if fewer than 9 sold)
+  // Dynamic Top 9 (completely separate from category drill-down!)
   const top9Items = useMemo<SellableItem[]>(() => {
     const unitsByCode = new Map<string, number>();
     for (const v of ventas) {
@@ -205,10 +183,9 @@ export const PosView: React.FC<PosViewProps> = ({
     return combined.slice(0, 9);
   }, [inventario, ventas, staples]);
 
-  // Unified filtered list when searching or browsing a category (store inventory first, then catalog)
-  const filteredItems = useMemo<SellableItem[]>(() => {
-    if (!isSearching && !isBrowsingCategory) return [];
-
+  // Text search combined results (store inventory first, then 20,250 catalog)
+  const textSearchItems = useMemo<SellableItem[]>(() => {
+    if (!isSearching) return [];
     const q = searchText
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
@@ -217,13 +194,6 @@ export const PosView: React.FC<PosViewProps> = ({
 
     const matchedInv: SellableItem[] = inventario
       .filter((item) => {
-        if (
-          isBrowsingCategory &&
-          item.categoria.toUpperCase() !== selectedCategory.toUpperCase()
-        ) {
-          return false;
-        }
-        if (!q) return true;
         const hay = `${item.nombre} ${item.marca} ${item.codigo} ${item.categoria}`
           .normalize('NFD')
           .replace(/[\u0300-\u036f]/g, '')
@@ -263,9 +233,8 @@ export const PosView: React.FC<PosViewProps> = ({
       }));
 
     return [...matchedInv, ...matchedCat];
-  }, [isSearching, isBrowsingCategory, searchText, selectedCategory, inventario, catalogResults]);
+  }, [isSearching, searchText, inventario, catalogResults]);
 
-  // Quick lookup of quantity already in cart per item key
   const cartQtyByKey = useMemo(() => {
     const map = new Map<string, number>();
     for (const c of cart) {
@@ -297,7 +266,7 @@ export const PosView: React.FC<PosViewProps> = ({
     [cart]
   );
 
-  function addItemToCart(item: SellableItem) {
+  function addItemToCart(item: DrilldownSelection) {
     setFormError('');
     setCart((prev) => {
       const idx = prev.findIndex((i) => i.key === item.key);
@@ -423,8 +392,6 @@ export const PosView: React.FC<PosViewProps> = ({
     }
   }
 
-  const displayedItems = isSearching || isBrowsingCategory ? filteredItems : top9Items;
-
   const renderProductTile = (item: SellableItem, rank?: number) => {
     const inCartQty = cartQtyByKey.get(item.key) || 0;
     const isLow =
@@ -471,7 +438,6 @@ export const PosView: React.FC<PosViewProps> = ({
     );
   };
 
-  // Reusable Checkout Content (Desktop right column + Mobile bottom sheet)
   const renderCheckoutBody = () => (
     <>
       {cart.length === 0 ? (
@@ -479,7 +445,7 @@ export const PosView: React.FC<PosViewProps> = ({
           <ShoppingBag size={32} />
           <h3>La cuenta está vacía</h3>
           <p>
-            Toca los productos de la izquierda para ir sumándolos aquí y cobrar en segundos.
+            Toca un producto del Top 9, busca arriba o elige en 3 clics por categoría.
           </p>
         </div>
       ) : (
@@ -535,7 +501,6 @@ export const PosView: React.FC<PosViewProps> = ({
         </div>
       )}
 
-      {/* Payment Method */}
       <div style={{ marginTop: 12 }}>
         <div
           style={{
@@ -547,7 +512,12 @@ export const PosView: React.FC<PosViewProps> = ({
         >
           ¿Cómo paga el cliente?
         </div>
-        <div className="method-grid" style={{ margin: '0 0 12px' }} role="radiogroup" aria-label="Forma de pago">
+        <div
+          className="method-grid"
+          style={{ margin: '0 0 12px' }}
+          role="radiogroup"
+          aria-label="Forma de pago"
+        >
           <button
             type="button"
             className={`method-btn efectivo ${metodoPago === 'efectivo' ? 'active' : ''}`}
@@ -575,7 +545,6 @@ export const PosView: React.FC<PosViewProps> = ({
         </div>
       </div>
 
-      {/* WhatsApp-first customer input */}
       <div className="field">
         <label htmlFor="pos-whatsapp-input">
           <span>
@@ -748,10 +717,10 @@ export const PosView: React.FC<PosViewProps> = ({
 
   return (
     <div className="pos-grid">
-      {/* Left: Single-Screen, Ultra-Clear Cash Register */}
+      {/* Left: 1. Big Text Search | 2. Separated Top 9 | 3. Separated 3-Click Category Drill-down */}
       <div className="pos-main-col">
-        {/* Big Search Bar + Quick Free Value Button — Always Visible */}
-        <section className="register-search-card" aria-label="Buscar producto para facturar">
+        {/* 1. Always-visible Direct Text Search ("¿Qué lleva el cliente?") */}
+        <section className="register-search-card" aria-label="Buscar producto por texto">
           <div className="register-search-row">
             <div className="search-wrap" style={{ flex: 1 }}>
               <Search size={20} className="search-icon" />
@@ -759,7 +728,7 @@ export const PosView: React.FC<PosViewProps> = ({
                 id="pos-search-input"
                 type="search"
                 className="search-input register-search-input"
-                placeholder="¿Qué lleva el cliente? (arroz, leche, huevos...)"
+                placeholder="¿Qué lleva el cliente? (arroz diana, leche, huevos...)"
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
                 autoComplete="off"
@@ -812,97 +781,79 @@ export const PosView: React.FC<PosViewProps> = ({
               </button>
             </form>
           )}
-
-          {/* Simple 1-row Category Pills — Everything visible on screen, no dropdowns */}
-          <div className="chip-row register-cat-row" role="tablist" aria-label="Categorías rápidas">
-            {SIMPLE_CATEGORIES.map((cat) => {
-              const isActive = !isSearching && selectedCategory === cat.id;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  className={`register-cat-pill ${isActive ? 'active' : ''}`}
-                  onClick={() => {
-                    setSearchText('');
-                    setSelectedCategory(cat.id);
-                  }}
-                >
-                  {cat.id === 'TOP' && <Flame size={14} />}
-                  {cat.label}
-                </button>
-              );
-            })}
-          </div>
         </section>
 
-        {/* Products Area — Big, Clear, Touch-Friendly Cards */}
-        <section aria-label="Productos para agregar a la cuenta">
-          <div className="register-section-head">
-            <h2 className="register-section-title">
-              {isSearching ? (
-                <>Resultados para "{searchText.trim()}"</>
-              ) : isBrowsingCategory ? (
-                <>
-                  {SIMPLE_CATEGORIES.find((c) => c.id === selectedCategory)?.label ||
-                    selectedCategory}
-                </>
-              ) : (
-                <>
-                  <Flame size={17} color="var(--amber)" />
-                  Los 9 que más vendes
-                </>
-              )}
-            </h2>
-            <span className="register-section-hint">
-              {loadingCatalog
-                ? 'Buscando...'
-                : isSearching || isBrowsingCategory
-                ? `${catalogTotalMatches.toLocaleString('es-CO')} productos`
-                : 'Toca para sumar'}
-            </span>
-          </div>
-
-          {displayedItems.length === 0 && !loadingCatalog ? (
-            <div className="panel">
-              <div className="empty-state">
-                <Search size={28} />
-                <h3>No encontramos "{searchText.trim()}"</h3>
-                <p>
-                  Intenta con otra palabra o toca <strong>+ Valor libre</strong> arriba para cobrarlo
-                  al instante.
-                </p>
-              </div>
+        {/* When typing text -> show immediate direct results */}
+        {isSearching ? (
+          <section aria-label="Resultados de búsqueda por texto">
+            <div className="register-section-head">
+              <h2 className="register-section-title">
+                Resultados para "{searchText.trim()}"
+              </h2>
+              <span className="register-section-hint">
+                {loadingCatalog
+                  ? 'Buscando...'
+                  : `${catalogTotalMatches.toLocaleString('es-CO')} encontrados`}
+              </span>
             </div>
-          ) : (
-            <>
-              <div className="register-grid">
-                {displayedItems.map((item, idx) =>
-                  renderProductTile(
-                    item,
-                    !isSearching && !isBrowsingCategory ? idx + 1 : undefined
-                  )
-                )}
-              </div>
 
-              {(isSearching || isBrowsingCategory) &&
-                catalogResults.length < catalogTotalMatches &&
-                resultLimit < 120 && (
+            {textSearchItems.length === 0 && !loadingCatalog ? (
+              <div className="panel">
+                <div className="empty-state">
+                  <Search size={28} />
+                  <h3>No encontramos "{searchText.trim()}"</h3>
+                  <p>
+                    Prueba otra palabra o toca <strong>+ Valor libre</strong> arriba para cobrarlo
+                    al instante.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="register-grid">
+                  {textSearchItems.map((item) => renderProductTile(item))}
+                </div>
+                {catalogResults.length < catalogTotalMatches && resultLimit < 120 && (
                   <div style={{ textAlign: 'center', marginTop: 14 }}>
                     <button
                       type="button"
                       className="btn btn-secondary"
                       onClick={() => setResultLimit((prev) => Math.min(120, prev + 24))}
                     >
-                      Mostrar más productos ({catalogResults.length} de{' '}
+                      Mostrar más ({catalogResults.length} de{' '}
                       {catalogTotalMatches.toLocaleString('es-CO')})
                     </button>
                   </div>
                 )}
-            </>
-          )}
-        </section>
+              </>
+            )}
+          </section>
+        ) : (
+          <>
+            {/* 2. SEPARATED BLOCK A: Los 9 que más vendes */}
+            <section className="drilldown-card" aria-label="Los 9 productos más vendidos">
+              <div className="register-section-head" style={{ marginTop: 0 }}>
+                <h2 className="register-section-title">
+                  <Flame size={18} color="var(--amber)" />
+                  Los 9 que más vendes
+                </h2>
+                <span className="register-section-hint">1 toque para sumar</span>
+              </div>
+              <div className="register-grid">
+                {top9Items.map((item, idx) => renderProductTile(item, idx + 1))}
+              </div>
+            </section>
+
+            {/* 3. SEPARATED BLOCK B: 3-Click Category -> Type -> Brand -> Presentation Cards */}
+            <CatalogDrilldown
+              mode="pos"
+              catalogStats={catalogStats}
+              inventario={inventario}
+              cartQtyByKey={cartQtyByKey}
+              onSelectProduct={addItemToCart}
+            />
+          </>
+        )}
       </div>
 
       {/* Desktop Right Sticky Checkout Column */}
@@ -927,7 +878,7 @@ export const PosView: React.FC<PosViewProps> = ({
         <div className="panel-body">{renderCheckoutBody()}</div>
       </aside>
 
-      {/* Mobile / Tablet Big Floating Pay Bar — Always Visible! */}
+      {/* Mobile / Tablet Big Floating Pay Bar */}
       <div className={`floating-pay-bar ${cart.length > 0 ? 'has-items' : ''}`}>
         <div className="floating-pay-inner">
           <div className="floating-pay-summary">

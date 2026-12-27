@@ -24,6 +24,14 @@ import type {
 import { ADMIN_WHATSAPP, hasPlanAccess, PLANS } from '../config/plans';
 import { daysSince, formatCOP, formatShortDateTime, isSameLocalDay } from '../utils/format';
 import { buildSaleReceiptMessage, openWhatsapp } from '../utils/whatsapp';
+import {
+  CategoryProfitChart,
+  PeakHoursChart,
+  PaymentDonutChart,
+  SalesComboChart,
+  TopProjectionCard,
+  type DailyPoint,
+} from './ProCharts';
 
 interface IndicadoresViewProps {
   plan: PlanTier;
@@ -170,13 +178,13 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
   const chartDaysCount = period === '15d' || period === '30d' || period === 'todo' ? 15 : 7;
 
   const proTrend = useMemo(() => {
-    const days: { label: string; total: number; isToday: boolean }[] = [];
+    const days: DailyPoint[] = [];
     const now = new Date();
     for (let offset = chartDaysCount - 1; offset >= 0; offset--) {
       const ref = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
-      const dayTotal = ventas
-        .filter((v) => isSameLocalDay(v.createdAt, ref))
-        .reduce((acc, v) => acc + v.total, 0);
+      const daySales = ventas.filter((v) => isSameLocalDay(v.createdAt, ref));
+      const dayTotal = daySales.reduce((acc, v) => acc + v.total, 0);
+      const dayUtilidad = daySales.reduce((acc, v) => acc + (v.utilidadEstimada || 0), 0);
       const label =
         chartDaysCount === 15
           ? offset === 0
@@ -187,9 +195,16 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
           : new Intl.DateTimeFormat('es-CO', { weekday: 'short' })
               .format(ref)
               .replace('.', '');
+      const fullDate = new Intl.DateTimeFormat('es-CO', {
+        day: 'numeric',
+        month: 'short',
+      }).format(ref);
       days.push({
         label: label.charAt(0).toUpperCase() + label.slice(1),
+        fullDate,
         total: dayTotal,
+        utilidad: dayUtilidad,
+        tickets: daySales.length,
         isToday: offset === 0,
       });
     }
@@ -456,130 +471,98 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
               <TrendingUp size={18} />
               ¿Cómo te están pagando?
             </h3>
+            {isPro && <span className="plan-pill tier-pro">Visual Pro</span>}
           </div>
           <div className="panel-body">
-            <div className="progress-track">
-              <div className="progress-fill emerald" style={{ width: `${pctEfectivo}%` }} />
-              <div className="progress-fill sky" style={{ width: `${pctTransf}%` }} />
-              <div className="progress-fill amber" style={{ width: `${pctFiado}%` }} />
-            </div>
-            <div className="legend-row">
-              <div className="legend-item">
-                <span className="legend-dot" style={{ background: 'var(--brand-emerald)' }} />
-                <span>
-                  Efectivo: <strong className="tabular">{formatCOP(kpis.efectivo)}</strong>
-                </span>
-              </div>
-              <div className="legend-item">
-                <span className="legend-dot" style={{ background: 'var(--sky)' }} />
-                <span>
-                  Nequi/Transf: <strong className="tabular">{formatCOP(kpis.transferencia)}</strong>
-                </span>
-              </div>
-              <div className="legend-item">
-                <span className="legend-dot" style={{ background: 'var(--amber)' }} />
-                <span>
-                  Fiado: <strong className="tabular">{formatCOP(kpis.fiado)}</strong>
-                </span>
-              </div>
-            </div>
+            {isPro ? (
+              <PaymentDonutChart
+                efectivo={kpis.efectivo}
+                transferencia={kpis.transferencia}
+                fiado={kpis.fiado}
+              />
+            ) : (
+              <>
+                <div className="progress-track">
+                  <div className="progress-fill emerald" style={{ width: `${pctEfectivo}%` }} />
+                  <div className="progress-fill sky" style={{ width: `${pctTransf}%` }} />
+                  <div className="progress-fill amber" style={{ width: `${pctFiado}%` }} />
+                </div>
+                <div className="legend-row">
+                  <div className="legend-item">
+                    <span className="legend-dot" style={{ background: 'var(--brand-emerald)' }} />
+                    <span>
+                      Efectivo: <strong className="tabular">{formatCOP(kpis.efectivo)}</strong>
+                    </span>
+                  </div>
+                  <div className="legend-item">
+                    <span className="legend-dot" style={{ background: 'var(--sky)' }} />
+                    <span>
+                      Nequi/Transf: <strong className="tabular">{formatCOP(kpis.transferencia)}</strong>
+                    </span>
+                  </div>
+                  <div className="legend-item">
+                    <span className="legend-dot" style={{ background: 'var(--amber)' }} />
+                    <span>
+                      Fiado: <strong className="tabular">{formatCOP(kpis.fiado)}</strong>
+                    </span>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </section>
       </div>
 
-      {/* PRO SECTION: Easy-to-understand Detailed Storekeeper Reports */}
+      {/* TOP PLAN EXCLUSIVE: 30-Day Executive Projection */}
+      {isTop && (
+        <TopProjectionCard
+          days={proTrend.days}
+          metaDiaria={tienda.metaDiaria}
+          totalVentasPeriodo={kpis.totalVentas}
+          totalFiadoPeriodo={kpis.fiado}
+          onOpenAiCoach={onOpenAiCoach}
+        />
+      )}
+
+      {/* PRO & TOP SECTION: High-Impact Visual Storekeeper Analytics */}
       {isPro ? (
         <>
-          <div className="kpi-two-col">
-            {/* 7 or 15-Day Daily Trend Chart */}
-            <section className="panel">
-              <div className="panel-header">
-                <h3 className="panel-title">
-                  <BarChart3 size={18} />
-                  Ventas de los Últimos {chartDaysCount} Días
-                </h3>
-                <span className="plan-pill tier-pro">Reporte Pro</span>
-              </div>
-              <div className="panel-body">
-                <div
-                  className={`bar-chart ${chartDaysCount === 15 ? 'cols-15' : ''}`}
-                >
-                  {proTrend.days.map((d, idx) => {
-                    const heightPct = Math.max(6, Math.round((d.total / proTrend.maxDay) * 100));
-                    return (
-                      <div key={idx} className="bar-col">
-                        <span className="bar-value tabular">
-                          {d.total > 0 ? `$${Math.round(d.total / 1000)}k` : '$0'}
-                        </span>
-                        <div className="bar-track">
-                          <div
-                            className={`bar-fill ${d.isToday ? 'today' : ''}`}
-                            style={{ height: `${heightPct}%` }}
-                          />
-                        </div>
-                        <span className={`bar-label ${d.isToday ? 'today' : ''}`}>
-                          {d.label}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-                <p style={{ margin: '12px 0 0', fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
-                  Ayer vendiste <strong className="tabular">{formatCOP(proTrend.ayerVal)}</strong> y hoy llevas{' '}
-                  <strong className="tabular">{formatCOP(proTrend.hoyVal)}</strong>.
-                </p>
-              </div>
-            </section>
+          {/* Full-width Combo SVG Chart: Daily Sales + Profit Curve + Daily Goal */}
+          <section className="panel" style={{ marginTop: 16 }}>
+            <div className="panel-header">
+              <h3 className="panel-title">
+                <BarChart3 size={18} />
+                Evolución de Ventas vs. Ganancia ({chartDaysCount} días)
+              </h3>
+              <span className={`plan-pill ${isTop ? 'tier-top' : 'tier-pro'}`}>
+                {isTop ? 'Reporte Top' : 'Reporte Pro'}
+              </span>
+            </div>
+            <div className="panel-body">
+              <SalesComboChart days={proTrend.days} metaDiaria={tienda.metaDiaria} />
+              <p style={{ margin: '10px 0 0', fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
+                Ayer vendiste <strong className="tabular">{formatCOP(proTrend.ayerVal)}</strong> y hoy llevas{' '}
+                <strong className="tabular">{formatCOP(proTrend.hoyVal)}</strong>.
+              </p>
+            </div>
+          </section>
 
-            {/* Profit by Category */}
+          <div className="kpi-two-col">
+            {/* Profit vs Revenue by Category */}
             <section className="panel">
               <div className="panel-header">
                 <h3 className="panel-title">
                   <Award size={18} />
                   ¿En qué categoría ganas más?
                 </h3>
-                <span className="plan-pill tier-pro">Reporte Pro</span>
+                <span className="plan-pill tier-pro">Vendido vs. Ganancia</span>
               </div>
               <div className="panel-body">
-                {kpis.byCategory.length === 0 ? (
-                  <div className="empty-state" style={{ padding: '20px 10px' }}>
-                    <p>Registra ventas para ver qué categorías te dejan más utilidad.</p>
-                  </div>
-                ) : (
-                  kpis.byCategory.map((cat) => {
-                    const maxCat = Math.max(1, kpis.byCategory[0].ingresos);
-                    const pct = Math.round((cat.ingresos / maxCat) * 100);
-                    return (
-                      <div key={cat.categoria} style={{ marginBottom: 11 }}>
-                        <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            fontSize: '0.82rem',
-                            marginBottom: 4,
-                          }}
-                        >
-                          <strong>{cat.categoria}</strong>
-                          <span className="tabular">
-                            Vendido {formatCOP(cat.ingresos)} ·{' '}
-                            <strong style={{ color: 'var(--brand-emerald)' }}>
-                              Ganas {formatCOP(cat.utilidad)}
-                            </strong>
-                          </span>
-                        </div>
-                        <div className="progress-track" style={{ height: 8 }}>
-                          <div className="progress-fill emerald" style={{ width: `${pct}%` }} />
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
+                <CategoryProfitChart categories={kpis.byCategory} />
               </div>
             </section>
-          </div>
 
-          <div className="kpi-two-col">
-            {/* Peak Hours */}
+            {/* Visual Peak Hours Column Cards */}
             <section className="panel">
               <div className="panel-header">
                 <h3 className="panel-title">
@@ -588,79 +571,56 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                 </h3>
               </div>
               <div className="panel-body">
-                {kpis.slotCounts.map((s) => {
-                  const maxSlot = Math.max(1, ...kpis.slotCounts.map((x) => x.ventas));
-                  const pct = Math.round((s.ventas / maxSlot) * 100);
-                  return (
-                    <div key={s.label} style={{ marginBottom: 10 }}>
-                      <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          fontSize: '0.82rem',
-                          marginBottom: 4,
-                        }}
-                      >
-                        <span>{s.label}</span>
-                        <span className="tabular">
-                          <strong>{formatCOP(s.ventas)}</strong> ({s.tickets} ventas)
-                        </span>
-                      </div>
-                      <div className="progress-track" style={{ height: 8 }}>
-                        <div className="progress-fill sky" style={{ width: `${pct}%` }} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* Cartera Aging + Slow Stock */}
-            <section className="panel">
-              <div className="panel-header">
-                <h3 className="panel-title">
-                  <TrendingUp size={18} />
-                  Salud de Cartera y Productos Quietos
-                </h3>
-              </div>
-              <div className="panel-body">
-                <div className="aging-grid">
-                  <div className="aging-box ok">
-                    <span>Al día (0–3 d)</span>
-                    <strong className="tabular">{formatCOP(proTrend.sana)}</strong>
-                  </div>
-                  <div className="aging-box warn">
-                    <span>Atención (4–6 d)</span>
-                    <strong className="tabular">{formatCOP(proTrend.atencion)}</strong>
-                  </div>
-                  <div className="aging-box late">
-                    <span>En mora (+7 d)</span>
-                    <strong className="tabular">{formatCOP(proTrend.mora)}</strong>
-                  </div>
-                </div>
-
-                <div className="section-sublabel" style={{ marginTop: 14 }}>
-                  <span>Productos con stock pero sin ventas aún</span>
-                </div>
-                {proTrend.quietos.length === 0 ? (
-                  <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
-                    ¡Súper! Todo tu inventario activo tiene movimiento.
-                  </p>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    {proTrend.quietos.map((i) => (
-                      <div key={i.id} className="history-item">
-                        <span>{i.nombre}</span>
-                        <span className="tabular" style={{ fontWeight: 700, color: 'var(--ink-secondary)' }}>
-                          {i.stock} uds ({formatCOP(i.stock * i.precioVenta)})
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <PeakHoursChart slots={kpis.slotCounts} />
               </div>
             </section>
           </div>
+
+          {/* Cartera Aging + Slow Stock */}
+          <section className="panel" style={{ marginTop: 16 }}>
+            <div className="panel-header">
+              <h3 className="panel-title">
+                <TrendingUp size={18} />
+                Salud de Cartera y Productos Quietos
+              </h3>
+            </div>
+            <div className="panel-body">
+              <div className="aging-grid">
+                <div className="aging-box ok">
+                  <span>Al día (0–3 d)</span>
+                  <strong className="tabular">{formatCOP(proTrend.sana)}</strong>
+                </div>
+                <div className="aging-box warn">
+                  <span>Atención (4–6 d)</span>
+                  <strong className="tabular">{formatCOP(proTrend.atencion)}</strong>
+                </div>
+                <div className="aging-box late">
+                  <span>En mora (+7 d)</span>
+                  <strong className="tabular">{formatCOP(proTrend.mora)}</strong>
+                </div>
+              </div>
+
+              <div className="section-sublabel" style={{ marginTop: 14 }}>
+                <span>Productos con stock pero sin ventas aún</span>
+              </div>
+              {proTrend.quietos.length === 0 ? (
+                <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
+                  ¡Súper! Todo tu inventario activo tiene movimiento.
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {proTrend.quietos.map((i) => (
+                    <div key={i.id} className="history-item">
+                      <span>{i.nombre}</span>
+                      <span className="tabular" style={{ fontWeight: 700, color: 'var(--ink-secondary)' }}>
+                        {i.stock} uds ({formatCOP(i.stock * i.precioVenta)})
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
         </>
       ) : (
         <section className="panel locked-pro-card" style={{ marginTop: 16 }}>
@@ -787,10 +747,15 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         </section>
       </div>
 
-      {/* Recent Sales Log */}
+      {/* Recent Sales Log (Strictly Last 10) */}
       <section className="panel" style={{ marginTop: 16 }}>
         <div className="panel-header">
-          <h3 className="panel-title">Últimas Ventas ({filteredSales.length})</h3>
+          <h3 className="panel-title">Últimas 10 Ventas</h3>
+          {filteredSales.length > 10 && (
+            <span style={{ fontSize: '0.78rem', color: 'var(--ink-muted)', fontWeight: 600 }}>
+              Mostrando 10 de {filteredSales.length} en el período
+            </span>
+          )}
         </div>
         <div className="panel-body">
           {filteredSales.length === 0 ? (
@@ -811,7 +776,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredSales.slice(0, 15).map((v) => (
+                  {filteredSales.slice(0, 10).map((v) => (
                     <tr key={v.id}>
                       <td style={{ whiteSpace: 'nowrap', fontSize: '0.8rem' }}>
                         {formatShortDateTime(v.createdAt)}

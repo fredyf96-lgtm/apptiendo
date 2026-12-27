@@ -67,7 +67,7 @@ export async function saveInventoryItem(
   }
 ): Promise<string> {
   const now = new Date().toISOString();
-  const payload = {
+  const basePayload = {
     ownerId: uid,
     codigo: (item.codigo || `M-${Date.now().toString().slice(-6)}`).trim().slice(0, 40),
     nombre: item.nombre.trim().slice(0, 160),
@@ -78,16 +78,22 @@ export async function saveInventoryItem(
     precioCosto: Math.max(0, Math.round(Number(item.precioCosto) || 0)),
     stock: Math.max(0, Math.round(Number(item.stock) || 0)),
     stockMinimo: Math.max(0, Math.round(Number(item.stockMinimo) || 3)),
-    ventasTotales: Math.max(0, Math.round(Number(item.ventasTotales) || 0)),
     updatedAt: now,
   };
 
   try {
     if (item.id) {
-      await updateDoc(doc(db, 'inventario', item.id), payload);
+      const updatePayload =
+        typeof item.ventasTotales === 'number'
+          ? { ...basePayload, ventasTotales: Math.max(0, Math.round(item.ventasTotales)) }
+          : basePayload;
+      await updateDoc(doc(db, 'inventario', item.id), updatePayload);
       return item.id;
     }
-    const ref = await addDoc(collection(db, 'inventario'), payload);
+    const ref = await addDoc(collection(db, 'inventario'), {
+      ...basePayload,
+      ventasTotales: Math.max(0, Math.round(Number(item.ventasTotales) || 0)),
+    });
     return ref.id;
   } catch (err) {
     handleFirestoreError(

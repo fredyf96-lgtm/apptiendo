@@ -143,6 +143,133 @@ app.get('/api/catalogo/staples', (_req, res) => {
   res.json({ items: stapleProducts });
 });
 
+const CATEGORY_TYPES = {
+  abarrotes: [
+    { label: 'Arroz', terms: ['arroz'] },
+    { label: 'Aceite', terms: ['aceite'] },
+    { label: 'Gaseosa', terms: ['gaseosa', 'coca cola', 'postobon', 'pepsi', 'colombiana'] },
+    { label: 'Agua', terms: ['agua'] },
+    { label: 'Pasta', terms: ['pasta', 'pastas', 'espagueti', 'fideo'] },
+    { label: 'Atún y Sardina', terms: ['atun', 'sardina'] },
+    { label: 'Salsas', terms: ['salsa', 'mayonesa', 'mostaza'] },
+    { label: 'Harina', terms: ['harina'] },
+    { label: 'Granos (Fríjol/Lenteja)', terms: ['frijol', 'lenteja', 'garbanzo', 'arveja'] },
+    { label: 'Jugos y Bebidas', terms: ['jugo', 'bebida', 'te ', 'malta'] },
+    { label: 'Galletas y Mecato', terms: ['galleta', 'papa', 'pasaboca', 'mani'] },
+    { label: 'Sal y Condimentos', terms: ['sal ', 'condimento', 'caldo', 'sazonador'] },
+    { label: 'Cerveza', terms: ['cerveza', 'poker', 'aguila', 'club colombia'] },
+  ],
+  desayuno: [
+    { label: 'Café', terms: ['cafe', 'colcafe', 'nescafe'] },
+    { label: 'Leche', terms: ['leche'] },
+    { label: 'Huevos', terms: ['huevo'] },
+    { label: 'Pan y Arepa', terms: ['pan ', 'pan tajado', 'arepa', 'tostada'] },
+    { label: 'Chocolate', terms: ['chocolate', 'cocoa', 'milo'] },
+    { label: 'Azúcar y Panela', terms: ['azucar', 'panela', 'endulzante'] },
+    { label: 'Cereal y Avena', terms: ['cereal', 'avena', 'granola'] },
+    { label: 'Queso y Mantequilla', terms: ['queso', 'mantequilla', 'margarina'] },
+    { label: 'Gelatina y Postres', terms: ['gelatina', 'flan', 'pud'] },
+    { label: 'Aromáticas y Té', terms: ['infusion', 'aromatica', 'te '] },
+  ],
+  'aseo personal': [
+    { label: 'Shampoo', terms: ['shampoo', 'champu'] },
+    { label: 'Acondicionador', terms: ['acondicionador'] },
+    { label: 'Crema Corporal', terms: ['crema'] },
+    { label: 'Desodorante', terms: ['desodorante'] },
+    { label: 'Jabón', terms: ['jabon'] },
+    { label: 'Talco', terms: ['talco'] },
+    { label: 'Gel y Fijador', terms: ['gel'] },
+    { label: 'Tratamiento Capilar', terms: ['tratamiento', 'mascarilla'] },
+    { label: 'Cuidado Oral', terms: ['dental', 'cepillo', 'enjuague'] },
+  ],
+  drogueria: [
+    { label: 'Cepillos', terms: ['cepillo'] },
+    { label: 'Brochas y Maquillaje', terms: ['brocha', 'maquillaje', 'cosmetiquera'] },
+    { label: 'Espejos', terms: ['espejo'] },
+    { label: 'Gafas', terms: ['gafas'] },
+    { label: 'Kits y Sets', terms: ['kit', 'set'] },
+    { label: 'Masajeadores', terms: ['masajeador'] },
+    { label: 'Organizadores', terms: ['organizador', 'estuche'] },
+  ],
+  desechables: [
+    { label: 'Bolsas', terms: ['bolsa'] },
+    { label: 'Vasos', terms: ['vaso'] },
+    { label: 'Platos', terms: ['plato'] },
+    { label: 'Papel Aluminio / Film', terms: ['papel', 'pelicula', 'aluminio'] },
+    { label: 'Cubiertos', terms: ['cuchara', 'tenedor', 'cuchillo'] },
+    { label: 'Moldes y Copas', terms: ['molde', 'copa'] },
+  ],
+  'linea hogar': [
+    { label: 'Velas y Velones', terms: ['vela', 'velon'] },
+    { label: 'Fósforos y Carbón', terms: ['fosforo', 'carbon'] },
+    { label: 'Organizadores y Ganchos', terms: ['organizador', 'gancho', 'porta'] },
+    { label: 'Aromatizantes', terms: ['difusor', 'humidificador'] },
+    { label: 'Kits de Hogar', terms: ['kit', 'combo', 'set'] },
+  ],
+  'linea higienica': [
+    { label: 'Paños Húmedos', terms: ['pano'] },
+    { label: 'Toallas de Cocina', terms: ['toalla'] },
+  ],
+};
+
+function matchesTypeEntry(item, typeEntry) {
+  return typeEntry.terms.some((t) => item._normName.includes(t) || item._search.includes(t));
+}
+
+app.get('/api/catalogo/types', (req, res) => {
+  const catRaw = typeof req.query.categoria === 'string' ? req.query.categoria : '';
+  const catNorm = normalizeText(catRaw);
+  const defs = CATEGORY_TYPES[catNorm] || [];
+
+  const inCat = indexedCatalog.filter((it) => !catNorm || it._normCat === catNorm);
+  const types = defs
+    .map((def) => {
+      let count = 0;
+      for (let i = 0; i < inCat.length; i++) {
+        if (matchesTypeEntry(inCat[i], def)) count++;
+      }
+      return { tipo: def.label, query: def.terms[0].trim(), total: count };
+    })
+    .filter((t) => t.total > 0)
+    .sort((a, b) => b.total - a.total);
+
+  res.json({ categoria: catRaw, totalInCategory: inCat.length, types });
+});
+
+app.get('/api/catalogo/brands', (req, res) => {
+  const catRaw = typeof req.query.categoria === 'string' ? req.query.categoria : '';
+  const tipoRaw = typeof req.query.tipo === 'string' ? req.query.tipo : '';
+  const catNorm = normalizeText(catRaw);
+  const tipoNorm = normalizeText(tipoRaw);
+
+  const defs = CATEGORY_TYPES[catNorm] || [];
+  const matchedDef = defs.find(
+    (d) => normalizeText(d.label) === tipoNorm || d.terms.some((t) => t.trim() === tipoNorm)
+  );
+
+  const counts = new Map();
+  let totalMatches = 0;
+
+  for (let i = 0; i < indexedCatalog.length; i++) {
+    const it = indexedCatalog[i];
+    if (catNorm && it._normCat !== catNorm) continue;
+    const hit = matchedDef
+      ? matchesTypeEntry(it, matchedDef)
+      : !tipoNorm || it._search.includes(tipoNorm);
+    if (!hit) continue;
+    totalMatches++;
+    const brand = it.marca || 'Genérica';
+    counts.set(brand, (counts.get(brand) || 0) + 1);
+  }
+
+  const brands = Array.from(counts.entries())
+    .map(([marca, total]) => ({ marca, total }))
+    .sort((a, b) => b.total - a.total || a.marca.localeCompare(b.marca))
+    .slice(0, 30);
+
+  res.json({ categoria: catRaw, tipo: tipoRaw, total: totalMatches, brands });
+});
+
 app.get('/api/catalogo/search', (req, res) => {
   const qRaw = typeof req.query.q === 'string' ? req.query.q : '';
   const catRaw = typeof req.query.categoria === 'string' ? req.query.categoria : '';
