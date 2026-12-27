@@ -1,0 +1,110 @@
+export interface CatalogProduct {
+  id: string;
+  nombre: string;
+  marca: string;
+  categoria: string;
+  tamano: string;
+  precio: number;
+}
+
+export interface CatalogStats {
+  total: number;
+  categorias: { categoria: string; total: number }[];
+}
+
+export interface TiendaConfig {
+  ownerId: string;
+  nombreNegocio: string;
+  nombrePropietario: string;
+  whatsappTienda: string;
+  ciudad: string;
+  metaDiaria: number;
+  mensajePieRecibo: string;
+  updatedAt?: string;
+}
+
+export interface ProductoInventario {
+  id: string;
+  ownerId: string;
+  codigo: string;
+  nombre: string;
+  marca: string;
+  categoria: string;
+  tamano: string;
+  precioVenta: number;
+  precioCosto: number;
+  stock: number;
+  stockMinimo: number;
+  ventasTotales: number;
+  updatedAt: string;
+}
+
+export interface Cliente {
+  id: string;
+  ownerId: string;
+  nombre: string;
+  whatsapp: string;
+  apodoDireccion: string;
+  limiteFiado: number;
+  saldoDeuda: number;
+  ultimoFiadoAt: string;
+  ultimoAbonoAt: string;
+  ultimoCobroWhatsappAt: string;
+  updatedAt: string;
+}
+
+export type MetodoPago = 'efectivo' | 'transferencia' | 'fiado';
+
+export interface VentaItem {
+  codigo: string;
+  nombre: string;
+  cantidad: number;
+  precioUnitario: number;
+  costoUnitario: number;
+  subtotal: number;
+  inventarioId?: string;
+}
+
+export interface Venta {
+  id: string;
+  ownerId: string;
+  items: VentaItem[];
+  total: number;
+  utilidadEstimada: number;
+  metodoPago: MetodoPago;
+  clienteId: string;
+  clienteNombre: string;
+  clienteWhatsapp: string;
+  whatsappEnviado: boolean;
+  nota: string;
+  createdAt: string;
+}
+
+export interface MovimientoCartera {
+  id: string;
+  ownerId: string;
+  clienteId: string;
+  clienteNombre: string;
+  clienteWhatsapp: string;
+  tipo: 'fiado' | 'abono';
+  monto: number;
+  saldoResultante: number;
+  metodo: 'fiado' | 'efectivo' | 'transferencia';
+  detalle: string;
+  ventaId: string;
+  createdAt: string;
+}
+
+export interface CartItem {
+  key: string;
+  codigo: string;
+  nombre: string;
+  marca: string;
+  categoria: string;
+  tamano: string;
+  precioUnitario: number;
+  costoUnitario: number;
+  cantidad: number;
+  inventarioId?: string;
+  stockActual?: number;
+}

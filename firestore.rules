@@ -1,0 +1,253 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection tiendas (ID: {tiendaId} == ownerId):
+//   ownerId: string (required, immutable, <= 128), nombreNegocio: string (required, 1..100),
+//   nombrePropietario: string (required, <= 100), whatsappTienda: string (required, <= 20, digits),
+//   ciudad: string (required, <= 80), metaDiaria: number (required, 0..1000000000),
+//   mensajePieRecibo: string (required, <= 200), updatedAt: string (required, <= 40)
+// - Collection inventario (ID: auto):
+//   ownerId: string (required, immutable, <= 128), codigo: string (required, 1..40),
+//   nombre: string (required, 1..160), marca: string (required, <= 80),
+//   categoria: string (required, <= 60), tamano: string (required, <= 60),
+//   precioVenta: number (required, 0..100000000), precioCosto: number (required, 0..100000000),
+//   stock: number (required, 0..1000000), stockMinimo: number (required, 0..1000000),
+//   ventasTotales: number (required, 0..100000000), updatedAt: string (required, <= 40)
+// - Collection clientes (ID: auto):
+//   ownerId: string (required, immutable, <= 128), nombre: string (required, 1..100),
+//   whatsapp: string (required, 7..20 digits), apodoDireccion: string (required, <= 140),
+//   limiteFiado: number (required, 0..100000000), saldoDeuda: number (required, 0..100000000),
+//   ultimoFiadoAt: string (required, <= 40), ultimoAbonoAt: string (required, <= 40),
+//   ultimoCobroWhatsappAt: string (required, <= 40), updatedAt: string (required, <= 40)
+// - Collection ventas (ID: auto, immutable):
+//   ownerId: string (required, immutable, <= 128), items: list (required, 1..100),
+//   total: number (required, 0..100000000), utilidadEstimada: number (required, 0..100000000),
+//   metodoPago: string (required, 'efectivo'|'transferencia'|'fiado'),
+//   clienteId: string (required, <= 128), clienteNombre: string (required, <= 100),
+//   clienteWhatsapp: string (required, <= 20 digits), whatsappEnviado: bool (required),
+//   nota: string (required, <= 200), createdAt: string (required, <= 40)
+// - Collection movimientos_cartera (ID: auto, immutable):
+//   ownerId: string (required, immutable, <= 128), clienteId: string (required, 1..128, owned FK),
+//   clienteNombre: string (required, 1..100), clienteWhatsapp: string (required, <= 20 digits),
+//   tipo: string (required, 'fiado'|'abono'), monto: number (required, 1..100000000),
+//   saldoResultante: number (required, 0..100000000),
+//   metodo: string (required, 'fiado'|'efectivo'|'transferencia'),
+//   detalle: string (required, 1..300), ventaId: string (required, <= 128),
+//   createdAt: string (required, <= 40)
+//
+// Access Matrix:
+// - tiendas/{tiendaId}: get/list/delete: owner (tiendaId == auth.uid); create/update: owner + isValidTienda + ownerId immutable
+// - inventario/{itemId}: get/list/delete: owner (resource.data.ownerId == auth.uid); create/update: owner + isValidInventario + ownerId immutable
+// - clientes/{clienteId}: get/list/delete: owner (resource.data.ownerId == auth.uid); create/update: owner + isValidCliente + ownerId immutable
+// - ventas/{ventaId}: get/list: owner (resource.data.ownerId == auth.uid); create: owner + isValidVenta; update/delete: denied (immutable ledger)
+// - movimientos_cartera/{movId}: get/list: owner (resource.data.ownerId == auth.uid); create: owner + owned clienteId FK + isValidMovimiento; update/delete: denied (immutable ledger)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBoundedNumber(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isOptionalDigits(val, maxLen) {
+      return val is string && val.size() <= maxLen && val.matches('^[0-9]*$');
+    }
+
+    function isValidTienda(data) {
+      return data.keys().hasAll([
+          'ownerId', 'nombreNegocio', 'nombrePropietario', 'whatsappTienda',
+          'ciudad', 'metaDiaria', 'mensajePieRecibo', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'nombreNegocio', 'nombrePropietario', 'whatsappTienda',
+          'ciudad', 'metaDiaria', 'mensajePieRecibo', 'updatedAt'
+        ])
+        && isBoundedString(data.ownerId, 1, 128)
+        && isBoundedString(data.nombreNegocio, 1, 100)
+        && isBoundedString(data.nombrePropietario, 0, 100)
+        && isOptionalDigits(data.whatsappTienda, 20)
+        && isBoundedString(data.ciudad, 0, 80)
+        && isBoundedNumber(data.metaDiaria, 0, 1000000000)
+        && isBoundedString(data.mensajePieRecibo, 0, 200)
+        && isBoundedString(data.updatedAt, 0, 40);
+    }
+
+    function isValidInventario(data) {
+      return data.keys().hasAll([
+          'ownerId', 'codigo', 'nombre', 'marca', 'categoria', 'tamano',
+          'precioVenta', 'precioCosto', 'stock', 'stockMinimo',
+          'ventasTotales', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'codigo', 'nombre', 'marca', 'categoria', 'tamano',
+          'precioVenta', 'precioCosto', 'stock', 'stockMinimo',
+          'ventasTotales', 'updatedAt'
+        ])
+        && isBoundedString(data.ownerId, 1, 128)
+        && isBoundedString(data.codigo, 1, 40)
+        && isBoundedString(data.nombre, 1, 160)
+        && isBoundedString(data.marca, 0, 80)
+        && isBoundedString(data.categoria, 0, 60)
+        && isBoundedString(data.tamano, 0, 60)
+        && isBoundedNumber(data.precioVenta, 0, 100000000)
+        && isBoundedNumber(data.precioCosto, 0, 100000000)
+        && isBoundedNumber(data.stock, 0, 1000000)
+        && isBoundedNumber(data.stockMinimo, 0, 1000000)
+        && isBoundedNumber(data.ventasTotales, 0, 100000000)
+        && isBoundedString(data.updatedAt, 0, 40);
+    }
+
+    function isValidCliente(data) {
+      return data.keys().hasAll([
+          'ownerId', 'nombre', 'whatsapp', 'apodoDireccion', 'limiteFiado',
+          'saldoDeuda', 'ultimoFiadoAt', 'ultimoAbonoAt',
+          'ultimoCobroWhatsappAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'nombre', 'whatsapp', 'apodoDireccion', 'limiteFiado',
+          'saldoDeuda', 'ultimoFiadoAt', 'ultimoAbonoAt',
+          'ultimoCobroWhatsappAt', 'updatedAt'
+        ])
+        && isBoundedString(data.ownerId, 1, 128)
+        && isBoundedString(data.nombre, 1, 100)
+        && data.whatsapp is string
+        && data.whatsapp.size() >= 7
+        && data.whatsapp.size() <= 20
+        && data.whatsapp.matches('^[0-9]{7,20}$')
+        && isBoundedString(data.apodoDireccion, 0, 140)
+        && isBoundedNumber(data.limiteFiado, 0, 100000000)
+        && isBoundedNumber(data.saldoDeuda, 0, 100000000)
+        && isBoundedString(data.ultimoFiadoAt, 0, 40)
+        && isBoundedString(data.ultimoAbonoAt, 0, 40)
+        && isBoundedString(data.ultimoCobroWhatsappAt, 0, 40)
+        && isBoundedString(data.updatedAt, 0, 40);
+    }
+
+    function isValidVenta(data) {
+      return data.keys().hasAll([
+          'ownerId', 'items', 'total', 'utilidadEstimada', 'metodoPago',
+          'clienteId', 'clienteNombre', 'clienteWhatsapp', 'whatsappEnviado',
+          'nota', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'items', 'total', 'utilidadEstimada', 'metodoPago',
+          'clienteId', 'clienteNombre', 'clienteWhatsapp', 'whatsappEnviado',
+          'nota', 'createdAt'
+        ])
+        && isBoundedString(data.ownerId, 1, 128)
+        && data.items is list
+        && data.items.size() >= 1
+        && data.items.size() <= 100
+        && isBoundedNumber(data.total, 0, 100000000)
+        && isBoundedNumber(data.utilidadEstimada, 0, 100000000)
+        && data.metodoPago in ['efectivo', 'transferencia', 'fiado']
+        && isBoundedString(data.clienteId, 0, 128)
+        && isBoundedString(data.clienteNombre, 0, 100)
+        && isOptionalDigits(data.clienteWhatsapp, 20)
+        && data.whatsappEnviado is bool
+        && isBoundedString(data.nota, 0, 200)
+        && isBoundedString(data.createdAt, 1, 40);
+    }
+
+    function isValidMovimiento(data) {
+      return data.keys().hasAll([
+          'ownerId', 'clienteId', 'clienteNombre', 'clienteWhatsapp',
+          'tipo', 'monto', 'saldoResultante', 'metodo', 'detalle',
+          'ventaId', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'clienteId', 'clienteNombre', 'clienteWhatsapp',
+          'tipo', 'monto', 'saldoResultante', 'metodo', 'detalle',
+          'ventaId', 'createdAt'
+        ])
+        && isBoundedString(data.ownerId, 1, 128)
+        && isBoundedString(data.clienteId, 1, 128)
+        && isBoundedString(data.clienteNombre, 1, 100)
+        && isOptionalDigits(data.clienteWhatsapp, 20)
+        && data.tipo in ['fiado', 'abono']
+        && isBoundedNumber(data.monto, 1, 100000000)
+        && isBoundedNumber(data.saldoResultante, 0, 100000000)
+        && data.metodo in ['fiado', 'efectivo', 'transferencia']
+        && isBoundedString(data.detalle, 1, 300)
+        && isBoundedString(data.ventaId, 0, 128)
+        && isBoundedString(data.createdAt, 1, 40);
+    }
+
+    match /tiendas/{tiendaId} {
+      allow get, list: if isOwner(tiendaId);
+      allow create: if isOwner(tiendaId)
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidTienda(request.resource.data);
+      allow update: if isOwner(tiendaId)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidTienda(request.resource.data);
+      allow delete: if isOwner(tiendaId);
+    }
+
+    match /inventario/{itemId} {
+      allow get, list: if isDocOwner();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidInventario(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidInventario(request.resource.data);
+      allow delete: if isDocOwner();
+    }
+
+    match /clientes/{clienteId} {
+      allow get, list: if isDocOwner();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidCliente(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidCliente(request.resource.data);
+      allow delete: if isDocOwner();
+    }
+
+    match /ventas/{ventaId} {
+      allow get, list: if isDocOwner();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidVenta(request.resource.data)
+        && (request.resource.data.clienteId == ''
+          || (existsAfter(/databases/$(database)/documents/clientes/$(request.resource.data.clienteId))
+            && getAfter(/databases/$(database)/documents/clientes/$(request.resource.data.clienteId)).data.ownerId == request.auth.uid));
+      allow update, delete: if false;
+    }
+
+    match /movimientos_cartera/{movId} {
+      allow get, list: if isDocOwner();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidMovimiento(request.resource.data)
+        && existsAfter(/databases/$(database)/documents/clientes/$(request.resource.data.clienteId))
+        && getAfter(/databases/$(database)/documents/clientes/$(request.resource.data.clienteId)).data.ownerId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

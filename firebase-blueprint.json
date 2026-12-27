@@ -1,0 +1,263 @@
+{
+  "entities": {
+    "Tienda": {
+      "title": "Tienda",
+      "description": "Configuración y perfil comercial de la tienda de barrio",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID del propietario autenticado",
+          "maxLength": 128
+        },
+        "nombreNegocio": {
+          "type": "string",
+          "description": "Nombre comercial de la tienda",
+          "maxLength": 100
+        },
+        "nombrePropietario": {
+          "type": "string",
+          "description": "Nombre del tendero o encargado",
+          "maxLength": 100
+        },
+        "whatsappTienda": {
+          "type": "string",
+          "description": "Número WhatsApp de la tienda (solo dígitos)",
+          "maxLength": 20,
+          "pattern": "^[0-9]{0,20}$"
+        },
+        "ciudad": {
+          "type": "string",
+          "description": "Ciudad o barrio",
+          "maxLength": 80
+        },
+        "metaDiaria": {
+          "type": "number",
+          "description": "Meta de ventas diarias en COP"
+        },
+        "mensajePieRecibo": {
+          "type": "string",
+          "description": "Mensaje de despedida en los comprobantes de WhatsApp",
+          "maxLength": 200
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Marca temporal de última actualización"
+        }
+      },
+      "required": ["ownerId", "nombreNegocio", "metaDiaria"]
+    },
+    "ProductoInventario": {
+      "title": "ProductoInventario",
+      "description": "Producto activo en el inventario de la tienda con precio y stock",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "codigo": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "nombre": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "marca": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "categoria": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "tamano": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "precioVenta": {
+          "type": "number"
+        },
+        "precioCosto": {
+          "type": "number"
+        },
+        "stock": {
+          "type": "number"
+        },
+        "stockMinimo": {
+          "type": "number"
+        },
+        "ventasTotales": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      },
+      "required": ["ownerId", "codigo", "nombre", "precioVenta", "precioCosto", "stock", "stockMinimo", "ventasTotales"]
+    },
+    "Cliente": {
+      "title": "Cliente",
+      "description": "Cliente de la tienda con número de WhatsApp y saldo de fiados",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "nombre": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "whatsapp": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^[0-9]{7,20}$"
+        },
+        "apodoDireccion": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "limiteFiado": {
+          "type": "number"
+        },
+        "saldoDeuda": {
+          "type": "number"
+        },
+        "ultimoFiadoAt": {
+          "type": "string"
+        },
+        "ultimoAbonoAt": {
+          "type": "string"
+        },
+        "ultimoCobroWhatsappAt": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      },
+      "required": ["ownerId", "nombre", "whatsapp", "saldoDeuda", "limiteFiado"]
+    },
+    "Venta": {
+      "title": "Venta",
+      "description": "Registro de venta en punto de venta con artículos y medio de pago",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "items": {
+          "type": "array",
+          "description": "Lista de artículos vendidos"
+        },
+        "total": {
+          "type": "number"
+        },
+        "utilidadEstimada": {
+          "type": "number"
+        },
+        "metodoPago": {
+          "type": "string",
+          "pattern": "^(efectivo|transferencia|fiado)$"
+        },
+        "clienteId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "clienteNombre": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "clienteWhatsapp": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "whatsappEnviado": {
+          "type": "boolean"
+        },
+        "nota": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string"
+        }
+      },
+      "required": ["ownerId", "items", "total", "utilidadEstimada", "metodoPago", "whatsappEnviado"]
+    },
+    "MovimientoCartera": {
+      "title": "MovimientoCartera",
+      "description": "Movimiento individual de fiado o abono en la cartera del cliente",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "clienteId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "clienteNombre": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "clienteWhatsapp": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "tipo": {
+          "type": "string",
+          "pattern": "^(fiado|abono)$"
+        },
+        "monto": {
+          "type": "number"
+        },
+        "saldoResultante": {
+          "type": "number"
+        },
+        "metodo": {
+          "type": "string",
+          "pattern": "^(fiado|efectivo|transferencia)$"
+        },
+        "detalle": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "ventaId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string"
+        }
+      },
+      "required": ["ownerId", "clienteId", "clienteNombre", "tipo", "monto", "saldoResultante", "metodo", "detalle"]
+    }
+  },
+  "firestore": {
+    "/tiendas/{tiendaId}": {
+      "schema": "Tienda",
+      "description": "Configuración comercial de cada tienda (tiendaId == ownerId)"
+    },
+    "/inventario/{itemId}": {
+      "schema": "ProductoInventario",
+      "description": "Inventario propio de cada tienda, vinculado al catálogo maestro"
+    },
+    "/clientes/{clienteId}": {
+      "schema": "Cliente",
+      "description": "Clientes de la tienda y su saldo actual de fiados"
+    },
+    "/ventas/{ventaId}": {
+      "schema": "Venta",
+      "description": "Ventas registradas en POS (efectivo, transferencia o fiado)"
+    },
+    "/movimientos_cartera/{movId}": {
+      "schema": "MovimientoCartera",
+      "description": "Historial detallado de fiados y abonos por cliente"
+    }
+  }
+}

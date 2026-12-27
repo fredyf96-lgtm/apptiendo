@@ -1,0 +1,827 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Banknote,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  MessageCircle,
+  Plus,
+  Search,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import type { Cliente, MovimientoCartera, TiendaConfig } from '../types';
+import {
+  daysSince,
+  formatCOP,
+  formatShortDateTime,
+  formatWhatsappDisplay,
+  isSameLocalDay,
+} from '../utils/format';
+import {
+  buildDebtReminderMessage,
+  buildPaymentReceiptMessage,
+  openWhatsapp,
+  type ReminderTone,
+} from '../utils/whatsapp';
+
+interface FiadosViewProps {
+  tienda: TiendaConfig;
+  clientes: Cliente[];
+  movimientos: MovimientoCartera[];
+  onRegisterAbono: (params: {
+    cliente: Cliente;
+    monto: number;
+    metodo: 'efectivo' | 'transferencia';
+    nota?: string;
+  }) => Promise<{ ok: boolean; saldoRestante?: number; createdAt?: string }>;
+  onRegisterManualFiado: (params: {
+    cliente: Cliente;
+    monto: number;
+    detalle: string;
+  }) => Promise<boolean>;
+  onCreateCliente: (data: {
+    nombre: string;
+    whatsapp: string;
+    apodoDireccion: string;
+    limiteFiado: number;
+  }) => Promise<boolean>;
+  onMarkReminderSent: (clienteId: string) => Promise<void>;
+}
+
+export const FiadosView: React.FC<FiadosViewProps> = ({
+  tienda,
+  clientes,
+  movimientos,
+  onRegisterAbono,
+  onRegisterManualFiado,
+  onCreateCliente,
+  onMarkReminderSent,
+}) => {
+  const [search, setSearch] = useState('');
+  const [filterMode, setFilterMode] = useState<'deudores' | 'mora' | 'todos'>('deudores');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  // Modals
+  const [abonoCliente, setAbonoCliente] = useState<Cliente | null>(null);
+  const [abonoMonto, setAbonoMonto] = useState('');
+  const [abonoMetodo, setAbonoMetodo] = useState<'efectivo' | 'transferencia'>('efectivo');
+  const [abonoSendWa, setAbonoSendWa] = useState(true);
+  const [savingAbono, setSavingAbono] = useState(false);
+
+  const [reminderCliente, setReminderCliente] = useState<Cliente | null>(null);
+  const [reminderTone, setReminderTone] = useState<ReminderTone>('amable');
+
+  const [showNewClient, setShowNewClient] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newWa, setNewWa] = useState('');
+  const [newAddress, setNewAddress] = useState('');
+  const [newLimit, setNewLimit] = useState('150000');
+
+  const [fiadoCliente, setFiadoCliente] = useState<Cliente | null>(null);
+  const [fiadoMonto, setFiadoMonto] = useState('');
+  const [fiadoDetalle, setFiadoDetalle] = useState('');
+
+  const stats = useMemo(() => {
+    const totalPorCobrar = clientes.reduce((acc, c) => acc + c.saldoDeuda, 0);
+    const conSaldo = clientes.filter((c) => c.saldoDeuda > 0);
+    const enMora = conSaldo.filter(
+      (c) => daysSince(c.ultimoFiadoAt || c.updatedAt) >= 7
+    );
+    const recaudadoHoy = movimientos
+      .filter((m) => m.tipo === 'abono' && isSameLocalDay(m.createdAt))
+      .reduce((acc, m) => acc + m.monto, 0);
+
+    return {
+      totalPorCobrar,
+      conSaldoCount: conSaldo.length,
+      enMoraCount: enMora.length,
+      recaudadoHoy,
+    };
+  }, [clientes, movimientos]);
+
+  const filteredClientes = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return clientes
+      .filter((c) => {
+        if (filterMode === 'deudores' && c.saldoDeuda <= 0) return false;
+        if (
+          filterMode === 'mora' &&
+          (c.saldoDeuda <= 0 || daysSince(c.ultimoFiadoAt || c.updatedAt) < 7)
+        ) {
+          return false;
+        }
+        if (!q) return true;
+        return (
+          c.nombre.toLowerCase().includes(q) ||
+          c.whatsapp.includes(q) ||
+          (c.apodoDireccion || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => b.saldoDeuda - a.saldoDeuda);
+  }, [clientes, filterMode, search]);
+
+  const movimientosByCliente = useMemo(() => {
+    const map = new Map<string, MovimientoCartera[]>();
+    for (const m of movimientos) {
+      const list = map.get(m.clienteId) || [];
+      list.push(m);
+      map.set(m.clienteId, list);
+    }
+    return map;
+  }, [movimientos]);
+
+  async function submitAbono(e: React.FormEvent) {
+    e.preventDefault();
+    if (!abonoCliente) return;
+    const monto = Math.round(Number(abonoMonto) || 0);
+    if (monto <= 0) return;
+    setSavingAbono(true);
+    const res = await onRegisterAbono({
+      cliente: abonoCliente,
+      monto,
+      metodo: abonoMetodo,
+    });
+    setSavingAbono(false);
+    if (res.ok) {
+      if (abonoSendWa && abonoCliente.whatsapp) {
+        const msg = buildPaymentReceiptMessage({
+          tienda,
+          clienteNombre: abonoCliente.nombre,
+          montoAbono: monto,
+          metodo: abonoMetodo,
+          saldoRestante: res.saldoRestante ?? 0,
+          fechaIso: res.createdAt || new Date().toISOString(),
+        });
+        openWhatsapp(abonoCliente.whatsapp, msg);
+      }
+      setAbonoCliente(null);
+      setAbonoMonto('');
+    }
+  }
+
+  async function submitNewClient(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newName.trim() || newWa.replace(/\D/g, '').length < 7) return;
+    const ok = await onCreateCliente({
+      nombre: newName.trim(),
+      whatsapp: newWa,
+      apodoDireccion: newAddress.trim(),
+      limiteFiado: Math.round(Number(newLimit) || 150000),
+    });
+    if (ok) {
+      setShowNewClient(false);
+      setNewName('');
+      setNewWa('');
+      setNewAddress('');
+    }
+  }
+
+  async function submitManualFiado(e: React.FormEvent) {
+    e.preventDefault();
+    if (!fiadoCliente) return;
+    const monto = Math.round(Number(fiadoMonto) || 0);
+    if (monto <= 0) return;
+    const ok = await onRegisterManualFiado({
+      cliente: fiadoCliente,
+      monto,
+      detalle: fiadoDetalle.trim() || 'Fiado anotado en libreta',
+    });
+    if (ok) {
+      setFiadoCliente(null);
+      setFiadoMonto('');
+      setFiadoDetalle('');
+    }
+  }
+
+  async function handleSendReminder() {
+    if (!reminderCliente) return;
+    const movs = movimientosByCliente.get(reminderCliente.id) || [];
+    const msg = buildDebtReminderMessage({
+      tienda,
+      cliente: reminderCliente,
+      movimientos: movs,
+      tone: reminderTone,
+    });
+    openWhatsapp(reminderCliente.whatsapp, msg);
+    await onMarkReminderSent(reminderCliente.id);
+    setReminderCliente(null);
+  }
+
+  const reminderPreview = useMemo(() => {
+    if (!reminderCliente) return '';
+    return buildDebtReminderMessage({
+      tienda,
+      cliente: reminderCliente,
+      movimientos: movimientosByCliente.get(reminderCliente.id) || [],
+      tone: reminderTone,
+    });
+  }, [reminderCliente, reminderTone, tienda, movimientosByCliente]);
+
+  return (
+    <div>
+      {/* Cartera Summary Strip */}
+      <div className="daily-strip">
+        <div className="strip-card">
+          <div className="strip-label">Total por cobrar</div>
+          <div className="strip-value amber tabular">{formatCOP(stats.totalPorCobrar)}</div>
+          <div className="strip-sub">{stats.conSaldoCount} clientes con saldo</div>
+        </div>
+        <div className="strip-card">
+          <div className="strip-label">Recaudado hoy (abonos)</div>
+          <div className="strip-value emerald tabular">{formatCOP(stats.recaudadoHoy)}</div>
+          <div className="strip-sub">Ingresos de cartera del día</div>
+        </div>
+        <div className="strip-card">
+          <div className="strip-label">En seguimiento (+7 días)</div>
+          <div className={`strip-value tabular ${stats.enMoraCount > 0 ? 'crimson' : ''}`}>
+            {stats.enMoraCount}
+          </div>
+          <div className="strip-sub">Listos para recordatorio por WhatsApp</div>
+        </div>
+        <div className="strip-card">
+          <div className="strip-label">Clientes registrados</div>
+          <div className="strip-value tabular">{clientes.length}</div>
+          <div className="strip-sub">Con WhatsApp listo para envío</div>
+        </div>
+      </div>
+
+      {/* Controls */}
+      <div className="panel" style={{ marginBottom: 16 }}>
+        <div className="panel-header">
+          <div className="subtabs" role="tablist">
+            <button
+              type="button"
+              className={`subtab ${filterMode === 'deudores' ? 'active' : ''}`}
+              onClick={() => setFilterMode('deudores')}
+            >
+              Con saldo ({stats.conSaldoCount})
+            </button>
+            <button
+              type="button"
+              className={`subtab ${filterMode === 'mora' ? 'active' : ''}`}
+              onClick={() => setFilterMode('mora')}
+            >
+              +7 días ({stats.enMoraCount})
+            </button>
+            <button
+              type="button"
+              className={`subtab ${filterMode === 'todos' ? 'active' : ''}`}
+              onClick={() => setFilterMode('todos')}
+            >
+              Todos ({clientes.length})
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setShowNewClient(true)}
+          >
+            <UserPlus size={15} />
+            Nuevo Cliente
+          </button>
+        </div>
+
+        <div className="panel-body">
+          <div className="search-wrap">
+            <Search size={18} className="search-icon" />
+            <input
+              type="search"
+              className="search-input"
+              placeholder="Buscar cliente por nombre, WhatsApp o referencia..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Debtor Cards */}
+      {filteredClientes.length === 0 ? (
+        <div className="panel">
+          <div className="empty-state">
+            <CheckCircle2 size={34} />
+            <h3>
+              {filterMode === 'deudores'
+                ? 'Sin fiados pendientes'
+                : 'No hay clientes en esta vista'}
+            </h3>
+            <p>
+              Cuando registres una venta a crédito o crees un cliente con su
+              WhatsApp, podrás gestionar sus abonos y recordatorios aquí.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="debtor-grid">
+          {filteredClientes.map((c) => {
+            const dias = c.saldoDeuda > 0 ? daysSince(c.ultimoFiadoAt || c.updatedAt) : 0;
+            const movs = movimientosByCliente.get(c.id) || [];
+            const isExpanded = expandedId === c.id;
+            const overLimit = c.limiteFiado > 0 && c.saldoDeuda >= c.limiteFiado;
+
+            return (
+              <article key={c.id} className="debtor-card">
+                <div className="debtor-top">
+                  <div>
+                    <h3 className="debtor-name">{c.nombre}</h3>
+                    <div className="debtor-phone">
+                      <MessageCircle size={13} color="var(--wa-green)" />
+                      {formatWhatsappDisplay(c.whatsapp)}
+                    </div>
+                    {c.apodoDireccion && (
+                      <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)', marginTop: 2 }}>
+                        {c.apodoDireccion}
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <div className={`debt-amount tabular ${c.saldoDeuda === 0 ? 'clear' : ''}`}>
+                      {formatCOP(c.saldoDeuda)}
+                    </div>
+                    <div style={{ textAlign: 'right', marginTop: 4 }}>
+                      {c.saldoDeuda === 0 ? (
+                        <span className="mora-badge ok">
+                          <CheckCircle2 size={12} /> Al día
+                        </span>
+                      ) : dias >= 7 ? (
+                        <span className="mora-badge late">
+                          <AlertTriangle size={12} /> {dias} días pendiente
+                        </span>
+                      ) : (
+                        <span className="mora-badge warn">
+                          <Clock size={12} /> {dias === 0 ? 'Hoy' : `Hace ${dias} d`}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {overLimit && (
+                  <div
+                    style={{
+                      fontSize: '0.76rem',
+                      background: 'var(--crimson-soft)',
+                      color: 'var(--crimson-ink)',
+                      padding: '6px 10px',
+                      borderRadius: 8,
+                      fontWeight: 700,
+                    }}
+                  >
+                    Alcanzó su cupo de fiado ({formatCOP(c.limiteFiado)})
+                  </div>
+                )}
+
+                {c.ultimoCobroWhatsappAt && c.saldoDeuda > 0 && (
+                  <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                    Último recordatorio enviado: {formatShortDateTime(c.ultimoCobroWhatsappAt)}
+                  </div>
+                )}
+
+                <div className="debtor-actions">
+                  {c.saldoDeuda > 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          setAbonoCliente(c);
+                          setAbonoMonto(String(c.saldoDeuda));
+                        }}
+                      >
+                        <Banknote size={15} />
+                        Registrar Abono
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-wa btn-sm"
+                        onClick={() => {
+                          setReminderCliente(c);
+                          setReminderTone(dias >= 7 ? 'detalle' : 'amable');
+                        }}
+                      >
+                        <MessageCircle size={15} />
+                        Cobrar WhatsApp
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ gridColumn: 'span 2' }}
+                      onClick={() => setFiadoCliente(c)}
+                    >
+                      <Plus size={15} />
+                      Anotar fiado rápido
+                    </button>
+                  )}
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setExpandedId(isExpanded ? null : c.id)}
+                  >
+                    {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                    Historial ({movs.length})
+                  </button>
+                  {c.saldoDeuda > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setFiadoCliente(c)}
+                    >
+                      <Plus size={14} /> Sumar fiado
+                    </button>
+                  )}
+                </div>
+
+                {isExpanded && (
+                  <div className="history-list">
+                    {movs.length === 0 ? (
+                      <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+                        Sin movimientos registrados aún.
+                      </div>
+                    ) : (
+                      movs.slice(0, 8).map((m) => (
+                        <div key={m.id} className="history-item">
+                          <div>
+                            <div style={{ fontWeight: 700 }}>{m.detalle}</div>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                              {formatShortDateTime(m.createdAt)} · Saldo: {formatCOP(m.saldoResultante)}
+                            </div>
+                          </div>
+                          <span
+                            className={
+                              m.tipo === 'fiado' ? 'amount-fiado tabular' : 'amount-abono tabular'
+                            }
+                          >
+                            {m.tipo === 'fiado' ? '+' : '-'}
+                            {formatCOP(m.monto)}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Modal: Registrar Abono */}
+      {abonoCliente && (
+        <div className="modal-backdrop" onClick={() => setAbonoCliente(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">Registrar Abono · {abonoCliente.nombre}</h3>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setAbonoCliente(null)}
+                aria-label="Cerrar"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={submitAbono}>
+              <div className="modal-body">
+                <div
+                  style={{
+                    background: 'var(--amber-soft)',
+                    color: 'var(--amber-ink)',
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    marginBottom: 14,
+                    fontSize: '0.86rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  Saldo actual: {formatCOP(abonoCliente.saldoDeuda)}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="abono-monto">Valor del abono (COP)</label>
+                  <input
+                    id="abono-monto"
+                    type="number"
+                    className="input tabular"
+                    value={abonoMonto}
+                    onChange={(e) => setAbonoMonto(e.target.value)}
+                    min={100}
+                    step={100}
+                    required
+                  />
+                  <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+                    {[5000, 10000, 20000, abonoCliente.saldoDeuda].map((preset, idx) => (
+                      <button
+                        key={`${preset}-${idx}`}
+                        type="button"
+                        className="chip"
+                        onClick={() => setAbonoMonto(String(preset))}
+                      >
+                        {idx === 3 ? `Total (${formatCOP(preset)})` : formatCOP(preset)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label>Forma de pago del abono</label>
+                  <div className="form-grid-2">
+                    <button
+                      type="button"
+                      className={`method-btn efectivo ${abonoMetodo === 'efectivo' ? 'active' : ''}`}
+                      onClick={() => setAbonoMetodo('efectivo')}
+                    >
+                      Efectivo
+                    </button>
+                    <button
+                      type="button"
+                      className={`method-btn transferencia ${abonoMetodo === 'transferencia' ? 'active' : ''}`}
+                      onClick={() => setAbonoMetodo('transferencia')}
+                    >
+                      Nequi / Transf.
+                    </button>
+                  </div>
+                </div>
+
+                <label className="wa-toggle">
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <MessageCircle size={16} />
+                    Enviar recibo de abono por WhatsApp
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={abonoSendWa}
+                    onChange={(e) => setAbonoSendWa(e.target.checked)}
+                  />
+                </label>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setAbonoCliente(null)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-wa"
+                  disabled={savingAbono}
+                >
+                  {savingAbono ? 'Guardando...' : 'Guardar Abono'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Recordatorio WhatsApp */}
+      {reminderCliente && (
+        <div className="modal-backdrop" onClick={() => setReminderCliente(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">Recordatorio por WhatsApp</h3>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setReminderCliente(null)}
+                aria-label="Cerrar"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="field">
+                <label>Elige el tono del mensaje</label>
+                <div className="subtabs" style={{ width: '100%' }}>
+                  <button
+                    type="button"
+                    className={`subtab ${reminderTone === 'amable' ? 'active' : ''}`}
+                    style={{ flex: 1 }}
+                    onClick={() => setReminderTone('amable')}
+                  >
+                    Amable
+                  </button>
+                  <button
+                    type="button"
+                    className={`subtab ${reminderTone === 'detalle' ? 'active' : ''}`}
+                    style={{ flex: 1 }}
+                    onClick={() => setReminderTone('detalle')}
+                  >
+                    Con detalle
+                  </button>
+                  <button
+                    type="button"
+                    className={`subtab ${reminderTone === 'firme' ? 'active' : ''}`}
+                    style={{ flex: 1 }}
+                    onClick={() => setReminderTone('firme')}
+                  >
+                    Formal
+                  </button>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  background: '#eef8ef',
+                  border: '1px solid rgba(22,163,74,0.25)',
+                  borderRadius: 12,
+                  padding: 13,
+                  whiteSpace: 'pre-wrap',
+                  fontSize: '0.84rem',
+                  lineHeight: 1.5,
+                  color: 'var(--ink-primary)',
+                }}
+              >
+                {reminderPreview}
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setReminderCliente(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn btn-wa"
+                onClick={handleSendReminder}
+              >
+                <MessageCircle size={16} />
+                Enviar por WhatsApp
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Nuevo Cliente */}
+      {showNewClient && (
+        <div className="modal-backdrop" onClick={() => setShowNewClient(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">Nuevo Cliente de Barrio</h3>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setShowNewClient(false)}
+                aria-label="Cerrar"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={submitNewClient}>
+              <div className="modal-body">
+                <div className="field">
+                  <label htmlFor="cli-name">Nombre</label>
+                  <input
+                    id="cli-name"
+                    type="text"
+                    className="input"
+                    placeholder="Ej: Doña Rosa Pérez"
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    maxLength={100}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="cli-wa">WhatsApp (+57)</label>
+                  <div className="phone-input-group">
+                    <span className="phone-prefix">+57</span>
+                    <input
+                      id="cli-wa"
+                      type="tel"
+                      inputMode="numeric"
+                      placeholder="300 123 4567"
+                      value={newWa}
+                      onChange={(e) => setNewWa(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+                <div className="form-grid-2">
+                  <div className="field">
+                    <label htmlFor="cli-addr">Referencia / Dirección</label>
+                    <input
+                      id="cli-addr"
+                      type="text"
+                      className="input"
+                      placeholder="Ej: Casa esquina verde"
+                      value={newAddress}
+                      onChange={(e) => setNewAddress(e.target.value)}
+                      maxLength={140}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="cli-limit">Cupo máximo fiado (COP)</label>
+                    <input
+                      id="cli-limit"
+                      type="number"
+                      className="input"
+                      value={newLimit}
+                      onChange={(e) => setNewLimit(e.target.value)}
+                      min={0}
+                      step={5000}
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setShowNewClient(false)}
+                >
+                  Cancelar
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  Guardar Cliente
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Sumar Fiado Rápido */}
+      {fiadoCliente && (
+        <div className="modal-backdrop" onClick={() => setFiadoCliente(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">Sumar Fiado · {fiadoCliente.nombre}</h3>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setFiadoCliente(null)}
+                aria-label="Cerrar"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={submitManualFiado}>
+              <div className="modal-body">
+                <div className="field">
+                  <label htmlFor="fiado-monto">Monto (COP)</label>
+                  <input
+                    id="fiado-monto"
+                    type="number"
+                    className="input"
+                    value={fiadoMonto}
+                    onChange={(e) => setFiadoMonto(e.target.value)}
+                    min={100}
+                    step={100}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="fiado-det">Detalle</label>
+                  <input
+                    id="fiado-det"
+                    type="text"
+                    className="input"
+                    placeholder="Ej: 1 pan tajado y 1 leche"
+                    value={fiadoDetalle}
+                    onChange={(e) => setFiadoDetalle(e.target.value)}
+                    maxLength={250}
+                    required
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setFiadoCliente(null)}
+                >
+                  Cancelar
+                </button>
+                <button type="submit" className="btn btn-amber">
+                  Anotar Fiado
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
