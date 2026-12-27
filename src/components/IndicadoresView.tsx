@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   Award,
   BarChart3,
+  Calendar,
   Clock,
   Crown,
   Download,
@@ -40,9 +41,11 @@ import {
   InventoryVelocityChart,
   PeakHoursChart,
   PaymentDonutChart,
+  PeriodComparisonStrip,
   SalesComboChart,
   TopOpportunityAndAdvisor,
   TopProjectionCard,
+  type ComparisonMetric,
   type DailyPoint,
   type VelocityItem,
 } from './ProCharts';
@@ -59,13 +62,58 @@ interface IndicadoresViewProps {
   onOpenAiCoach: () => void;
 }
 
-const PERIOD_META: Record<ReportPeriodKey, { short: string; full: string; days: number }> = {
+const FIXED_PERIOD_META: Record<
+  Exclude<ReportPeriodKey, 'custom'>,
+  { short: string; full: string; days: number }
+> = {
   hoy: { short: 'Día', full: 'Hoy (Día)', days: 1 },
   '7d': { short: 'Semana', full: 'Última Semana (7 días)', days: 7 },
   '15d': { short: '15 días', full: 'Últimos 15 días', days: 15 },
   '30d': { short: 'Mes', full: 'Último Mes (30 días)', days: 30 },
   todo: { short: 'Todo', full: 'Histórico Completo', days: 30 },
 };
+
+function toLocalDateInputValue(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function parseLocalStartOfDay(isoDate: string): Date {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1, 0, 0, 0, 0);
+}
+
+function parseLocalEndOfDay(isoDate: string): Date {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1, 23, 59, 59, 999);
+}
+
+function formatShortDayMonth(d: Date): string {
+  return new Intl.DateTimeFormat('es-CO', {
+    day: 'numeric',
+    month: 'short',
+  }).format(d);
+}
+
+function sumSalesInWindow(
+  ventas: Venta[],
+  startMs: number,
+  endMs: number
+): { total: number; tickets: number } {
+  let total = 0;
+  let tickets = 0;
+  for (const v of ventas) {
+    const ts = Date.parse(v.createdAt);
+    if (Number.isNaN(ts)) continue;
+    if (ts >= startMs && ts <= endMs) {
+      total += v.total;
+      tickets += 1;
+    }
+  }
+  return { total, tickets };
+}
 
 export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
   plan,
@@ -78,24 +126,89 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
   onGoToInventario,
   onOpenAiCoach,
 }) => {
-  const [period, setPeriod] = useState<ReportPeriodKey>('15d');
+  const [period, setPeriod] = useState<ReportPeriodKey>('7d');
+
+  // Custom date range defaults: last 7 days through today
+  const [dateFrom, setDateFrom] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 6);
+    return toLocalDateInputValue(d);
+  });
+  const [dateTo, setDateTo] = useState<string>(() => toLocalDateInputValue(new Date()));
+
   const [exportingPdf, setExportingPdf] = useState<'download' | 'share' | null>(null);
   const [pdfNotice, setPdfNotice] = useState<string>('');
 
   const isPro = hasPlanAccess(plan, 'pro');
   const isTop = hasPlanAccess(plan, 'top');
 
+  // Resolved custom range boundaries (auto-swaps if user picks From > To)
+  const customRange = useMemo(() => {
+    const rawFrom = dateFrom || toLocalDateInputValue(new Date());
+    const rawTo = dateTo || rawFrom;
+    const fromStr = rawFrom <= rawTo ? rawFrom : rawTo;
+    const toStr = rawFrom <= rawTo ? rawTo : rawFrom;
+    const start = parseLocalStartOfDay(fromStr);
+    const end = parseLocalEndOfDay(toStr);
+    const days = Math.max(
+      1,
+      Math.round((end.getTime() - start.getTime() + 1000) / (24 * 60 * 60 * 1000))
+    );
+    const label =
+      fromStr === toStr
+        ? formatShortDayMonth(start)
+        : `${formatShortDayMonth(start)} – ${formatShortDayMonth(end)}`;
+    return { fromStr, toStr, start, end, days, label };
+  }, [dateFrom, dateTo]);
+
+  const activePeriodLabel =
+    period === 'custom'
+      ? customRange.label
+      : FIXED_PERIOD_META[period].full;
+
+  const activePeriodShort =
+    period === 'custom'
+      ? customRange.label
+      : FIXED_PERIOD_META[period].short;
+
+  const activePeriodDays =
+    period === 'custom'
+      ? customRange.days
+      : FIXED_PERIOD_META[period].days;
+
   const filteredSales = useMemo(() => {
-    const now = Date.now();
+    const now = new Date();
+    const todayEnd = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+      23,
+      59,
+      59,
+      999
+    ).getTime();
+
     return ventas.filter((v) => {
       if (period === 'todo') return true;
       if (period === 'hoy') return isSameLocalDay(v.createdAt);
       const ts = Date.parse(v.createdAt);
       if (Number.isNaN(ts)) return false;
+      if (period === 'custom') {
+        return ts >= customRange.start.getTime() && ts <= customRange.end.getTime();
+      }
       const days = period === '7d' ? 7 : period === '15d' ? 15 : 30;
-      return now - ts <= days * 24 * 60 * 60 * 1000;
+      const start = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() - (days - 1),
+        0,
+        0,
+        0,
+        0
+      ).getTime();
+      return ts >= start && ts <= todayEnd;
     });
-  }, [ventas, period]);
+  }, [ventas, period, customRange]);
 
   const invByCode = useMemo(
     () => new Map(inventario.map((i) => [i.codigo, i])),
@@ -202,7 +315,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
     const clientesConFiado = clientes.filter((c) => c.saldoDeuda > 0).length;
 
     // Velocity analysis: Mayor Venta / Menor Inventario vs. Mayor Inventario / Menor Venta
-    const periodDays = Math.max(1, PERIOD_META[period].days);
+    const periodDays = Math.max(1, activePeriodDays);
     const velocityAll: VelocityItem[] = inventario.map((inv) => {
       const pStat = productMap.get(inv.codigo);
       const vendidosPeriodo = pStat?.unidades ?? 0;
@@ -223,7 +336,6 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       };
     });
 
-    // High Sales + Low Stock (Urgent to restock!)
     const highSalesLowStock = velocityAll
       .filter(
         (v) =>
@@ -239,7 +351,6 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
 
     const urgentIds = new Set(highSalesLowStock.map((i) => i.id));
 
-    // High Stock + Low Sales (Slow-moving money sitting on shelf!)
     const highStockLowSales = velocityAll
       .filter(
         (v) =>
@@ -283,48 +394,181 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       salesAtRisk,
       slowStockValue,
     };
-  }, [filteredSales, clientes, inventario, invByCode, period]);
+  }, [filteredSales, clientes, inventario, invByCode, activePeriodDays]);
 
-  const chartDaysCount = period === '15d' || period === '30d' || period === 'todo' ? 15 : 7;
+  // Real Comparative Analytics: Hoy vs Ayer, Esta Semana vs Semana Pasada, Últimos 30d vs Mes Pasado (+ Custom Range)
+  const comparisons = useMemo(() => {
+    const now = new Date();
+    const startOfDay = (daysAgo: number) =>
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo, 0, 0, 0, 0).getTime();
+    const endOfDay = (daysAgo: number) =>
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo, 23, 59, 59, 999).getTime();
 
+    const hoyStats = sumSalesInWindow(ventas, startOfDay(0), endOfDay(0));
+    const ayerStats = sumSalesInWindow(ventas, startOfDay(1), endOfDay(1));
+
+    const thisWeek = sumSalesInWindow(ventas, startOfDay(6), endOfDay(0));
+    const prevWeek = sumSalesInWindow(ventas, startOfDay(13), endOfDay(7));
+
+    const thisMonth = sumSalesInWindow(ventas, startOfDay(29), endOfDay(0));
+    const prevMonth = sumSalesInWindow(ventas, startOfDay(59), endOfDay(30));
+
+    const list: ComparisonMetric[] = [
+      {
+        id: 'day',
+        title: 'Hoy vs. Ayer',
+        currentLabel: 'Hoy',
+        previousLabel: 'Ayer',
+        currentValue: hoyStats.total,
+        previousValue: ayerStats.total,
+        currentTickets: hoyStats.tickets,
+        previousTickets: ayerStats.tickets,
+        isHighlighted: period === 'hoy',
+      },
+      {
+        id: 'week',
+        title: 'Esta Semana vs. Pasada',
+        currentLabel: 'Últimos 7 días',
+        previousLabel: '7 días anteriores',
+        currentValue: thisWeek.total,
+        previousValue: prevWeek.total,
+        currentTickets: thisWeek.tickets,
+        previousTickets: prevWeek.tickets,
+        isHighlighted: period === '7d' || period === '15d',
+      },
+      {
+        id: 'month',
+        title: 'Este Mes vs. Mes Pasado',
+        currentLabel: 'Últimos 30 días',
+        previousLabel: '30 días anteriores',
+        currentValue: thisMonth.total,
+        previousValue: prevMonth.total,
+        currentTickets: thisMonth.tickets,
+        previousTickets: prevMonth.tickets,
+        isHighlighted: period === '30d',
+      },
+    ];
+
+    // If user chose a custom date range, compare that exact window against the immediately preceding window of the same length!
+    let customTrend: { pct: number; label: string; hasPrev: boolean } | null = null;
+    if (period === 'custom') {
+      const spanMs = customRange.end.getTime() - customRange.start.getTime() + 1;
+      const prevEnd = customRange.start.getTime() - 1;
+      const prevStart = prevEnd - spanMs + 1;
+      const currStats = sumSalesInWindow(
+        ventas,
+        customRange.start.getTime(),
+        customRange.end.getTime()
+      );
+      const prevStats = sumSalesInWindow(ventas, prevStart, prevEnd);
+      const pct =
+        prevStats.total > 0
+          ? Math.round(((currStats.total - prevStats.total) / prevStats.total) * 100)
+          : currStats.total > 0
+          ? 100
+          : 0;
+      customTrend = {
+        pct,
+        label: `vs ${customRange.days}d ant.`,
+        hasPrev: prevStats.total > 0,
+      };
+      list.unshift({
+        id: 'custom',
+        title: 'Tu Rango vs. Anterior',
+        currentLabel: customRange.label,
+        previousLabel: `${customRange.days}d anteriores`,
+        currentValue: currStats.total,
+        previousValue: prevStats.total,
+        currentTickets: currStats.tickets,
+        previousTickets: prevStats.tickets,
+        isHighlighted: true,
+      });
+    }
+
+    // Active KPI pill matching current selected filter
+    const calcPct = (curr: number, prev: number) =>
+      prev > 0 ? Math.round(((curr - prev) / prev) * 100) : curr > 0 ? 100 : 0;
+
+    const activeTrend =
+      period === 'custom' && customTrend
+        ? customTrend
+        : period === 'hoy'
+        ? { pct: calcPct(hoyStats.total, ayerStats.total), label: 'vs ayer', hasPrev: ayerStats.total > 0 }
+        : period === '7d' || period === '15d'
+        ? { pct: calcPct(thisWeek.total, prevWeek.total), label: 'vs sem. pasada', hasPrev: prevWeek.total > 0 }
+        : period === '30d'
+        ? { pct: calcPct(thisMonth.total, prevMonth.total), label: 'vs mes pasado', hasPrev: prevMonth.total > 0 }
+        : null;
+
+    return { list: list.slice(0, 3), activeTrend, hoyTotal: hoyStats.total, ayerTotal: ayerStats.total };
+  }, [ventas, period, customRange]);
+
+  // Daily bars adapt to active period OR custom date range (capped to max 15 visual bars)
   const proTrend = useMemo(() => {
     const days: DailyPoint[] = [];
     const now = new Date();
-    for (let offset = chartDaysCount - 1; offset >= 0; offset--) {
-      const ref = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
-      const daySales = ventas.filter((v) => isSameLocalDay(v.createdAt, ref));
-      const dayTotal = daySales.reduce((acc, v) => acc + v.total, 0);
-      const dayRecaudo = daySales
-        .filter((v) => v.metodoPago !== 'fiado')
-        .reduce((acc, v) => acc + v.total, 0);
-      const label =
-        chartDaysCount === 15
-          ? offset === 0
+
+    if (period === 'custom') {
+      const span = Math.min(15, customRange.days);
+      const endRef = new Date(
+        customRange.end.getFullYear(),
+        customRange.end.getMonth(),
+        customRange.end.getDate()
+      );
+      for (let offset = span - 1; offset >= 0; offset--) {
+        const ref = new Date(endRef.getFullYear(), endRef.getMonth(), endRef.getDate() - offset);
+        const daySales = ventas.filter((v) => isSameLocalDay(v.createdAt, ref));
+        const dayTotal = daySales.reduce((acc, v) => acc + v.total, 0);
+        const dayRecaudo = daySales
+          .filter((v) => v.metodoPago !== 'fiado')
+          .reduce((acc, v) => acc + v.total, 0);
+        const isToday = isSameLocalDay(ref.toISOString(), now);
+        const label =
+          span <= 7
+            ? isToday
+              ? 'Hoy'
+              : new Intl.DateTimeFormat('es-CO', { weekday: 'short', day: 'numeric' })
+                  .format(ref)
+                  .replace('.', '')
+            : `${ref.getDate()}`;
+        days.push({
+          label: label.charAt(0).toUpperCase() + label.slice(1),
+          fullDate: formatShortDayMonth(ref),
+          total: dayTotal,
+          recaudo: dayRecaudo,
+          tickets: daySales.length,
+          isToday,
+        });
+      }
+    } else {
+      const count = period === '15d' || period === '30d' || period === 'todo' ? 15 : 7;
+      for (let offset = count - 1; offset >= 0; offset--) {
+        const ref = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+        const daySales = ventas.filter((v) => isSameLocalDay(v.createdAt, ref));
+        const dayTotal = daySales.reduce((acc, v) => acc + v.total, 0);
+        const dayRecaudo = daySales
+          .filter((v) => v.metodoPago !== 'fiado')
+          .reduce((acc, v) => acc + v.total, 0);
+        const label =
+          count === 15
+            ? offset === 0
+              ? 'Hoy'
+              : `${ref.getDate()}`
+            : offset === 0
             ? 'Hoy'
-            : `${ref.getDate()}`
-          : offset === 0
-          ? 'Hoy'
-          : new Intl.DateTimeFormat('es-CO', { weekday: 'short' })
-              .format(ref)
-              .replace('.', '');
-      const fullDate = new Intl.DateTimeFormat('es-CO', {
-        day: 'numeric',
-        month: 'short',
-      }).format(ref);
-      days.push({
-        label: label.charAt(0).toUpperCase() + label.slice(1),
-        fullDate,
-        total: dayTotal,
-        recaudo: dayRecaudo,
-        tickets: daySales.length,
-        isToday: offset === 0,
-      });
+            : new Intl.DateTimeFormat('es-CO', { weekday: 'short' })
+                .format(ref)
+                .replace('.', '');
+        days.push({
+          label: label.charAt(0).toUpperCase() + label.slice(1),
+          fullDate: formatShortDayMonth(ref),
+          total: dayTotal,
+          recaudo: dayRecaudo,
+          tickets: daySales.length,
+          isToday: offset === 0,
+        });
+      }
     }
-    const maxDay = Math.max(1, ...days.map((d) => d.total));
-    const hoyVal = days[days.length - 1]?.total || 0;
-    const ayerVal = days[days.length - 2]?.total || 0;
-    const diffPct =
-      ayerVal > 0 ? Math.round(((hoyVal - ayerVal) / ayerVal) * 100) : hoyVal > 0 ? 100 : 0;
 
     let sana = 0;
     let atencion = 0;
@@ -337,10 +581,10 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       else mora += c.saldoDeuda;
     }
 
-    return { days, maxDay, hoyVal, ayerVal, diffPct, sana, atencion, mora };
-  }, [ventas, clientes, chartDaysCount]);
+    return { days, sana, atencion, mora };
+  }, [ventas, clientes, period, customRange]);
 
-  const ventasHoy = proTrend.hoyVal;
+  const ventasHoy = comparisons.hoyTotal;
   const metaPct =
     tienda.metaDiaria > 0
       ? Math.min(100, Math.round((ventasHoy / tienda.metaDiaria) * 100))
@@ -366,10 +610,34 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
   const pctRecaudo =
     kpis.totalVentas > 0 ? Math.round((kpis.recaudoInmediato / kpis.totalVentas) * 100) : 0;
 
+  function applyQuickCustomDate(preset: 'ayer' | '3d' | 'quincena' | 'mes_actual') {
+    const now = new Date();
+    if (preset === 'ayer') {
+      const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+      const val = toLocalDateInputValue(y);
+      setDateFrom(val);
+      setDateTo(val);
+    } else if (preset === '3d') {
+      const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 2);
+      setDateFrom(toLocalDateInputValue(from));
+      setDateTo(toLocalDateInputValue(now));
+    } else if (preset === 'quincena') {
+      const day = now.getDate();
+      const from = new Date(now.getFullYear(), now.getMonth(), day <= 15 ? 1 : 16);
+      setDateFrom(toLocalDateInputValue(from));
+      setDateTo(toLocalDateInputValue(now));
+    } else {
+      const from = new Date(now.getFullYear(), now.getMonth(), 1);
+      setDateFrom(toLocalDateInputValue(from));
+      setDateTo(toLocalDateInputValue(now));
+    }
+    setPdfNotice('');
+  }
+
   function buildPdfPayload(): SalesDashboardPdfPayload {
     return {
       period,
-      periodLabel: PERIOD_META[period].full,
+      periodLabel: activePeriodLabel,
       tienda,
       totalVentas: kpis.totalVentas,
       numVentas: kpis.numVentas,
@@ -416,8 +684,8 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       const mode = await shareSalesDashboardPdf(buildPdfPayload());
       setPdfNotice(
         mode === 'shared_native'
-          ? `✅ Reporte PDF (${PERIOD_META[period].short}) listo para compartir.`
-          : `✅ PDF (${PERIOD_META[period].short}) descargado y resumen abierto en WhatsApp para que lo adjuntes.`
+          ? `✅ Reporte PDF (${activePeriodShort}) listo para compartir.`
+          : `✅ PDF (${activePeriodShort}) descargado y resumen abierto en WhatsApp para que lo adjuntes.`
       );
     } catch {
       setPdfNotice('No se pudo preparar el envío del PDF. Intenta descargar primero.');
@@ -431,7 +699,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       .filter((m) => m.tipo === 'abono' && isSameLocalDay(m.createdAt))
       .reduce((acc, m) => acc + m.monto, 0);
     const msg = [
-      `🧾 *RESUMEN (${PERIOD_META[period].full.toUpperCase()}) · ${(
+      `🧾 *RESUMEN (${activePeriodLabel.toUpperCase()}) · ${(
         tienda.nombreNegocio || 'MI TIENDA'
       ).toUpperCase()}*`,
       '',
@@ -445,7 +713,6 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
     openWhatsapp(tienda.whatsappTienda, msg);
   }
 
-  // Exclusive Plan Top: Send rich real store briefing to Admin Advisor WhatsApp (573132739519)
   function sendTopAdvisorWhatsapp() {
     const topCats = kpis.byCategory
       .slice(0, 3)
@@ -464,14 +731,18 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       .map((s) => `• ${s.nombre} (tengo ${s.stock} uds · ${formatCOP(s.valorEnEstante)})`)
       .join('\n');
 
+    const trendNote = comparisons.activeTrend?.hasPrev
+      ? ` (${comparisons.activeTrend.pct >= 0 ? '+' : ''}${comparisons.activeTrend.pct}% ${comparisons.activeTrend.label})`
+      : '';
+
     const msg = [
       `👑 *SOLICITUD DE ASESORÍA PLAN TOP · ${(
         tienda.nombreNegocio || 'MI TIENDA'
       ).toUpperCase()}*`,
-      `Período analizado: *${PERIOD_META[period].full}*`,
+      `Período analizado: *${activePeriodLabel}*`,
       '',
       `📊 *Mis Números Reales:*`,
-      `• Ventas: *${formatCOP(kpis.totalVentas)}* (${kpis.numVentas} tickets · Promedio ${formatCOP(kpis.ticketPromedio)})`,
+      `• Ventas: *${formatCOP(kpis.totalVentas)}*${trendNote} (${kpis.numVentas} tickets · Promedio ${formatCOP(kpis.ticketPromedio)})`,
       `• Recaudo inmediato: ${formatCOP(kpis.recaudoInmediato)} (${pctRecaudo}%)`,
       `• Cartera total: ${formatCOP(kpis.carteraTotal)} (En mora +7d: ${formatCOP(proTrend.mora)})`,
       '',
@@ -498,7 +769,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
 
   return (
     <div>
-      {/* Header + Period Filter (Día / Semana / 15 días / Mes / Todo) */}
+      {/* Header + Period Filter (Día / Semana / 15 días / Mes / Todo / Por fecha) */}
       <div
         style={{
           display: 'flex',
@@ -522,7 +793,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         </div>
 
         <div className="subtabs" role="tablist" aria-label="Filtrar ventas por período">
-          {(['hoy', '7d', '15d', '30d', 'todo'] as ReportPeriodKey[]).map((p) => (
+          {(['hoy', '7d', '15d', '30d', 'todo'] as Exclude<ReportPeriodKey, 'custom'>[]).map((p) => (
             <button
               key={p}
               type="button"
@@ -534,11 +805,89 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                 setPdfNotice('');
               }}
             >
-              {PERIOD_META[p].short}
+              {FIXED_PERIOD_META[p].short}
             </button>
           ))}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={period === 'custom'}
+            className={`subtab ${period === 'custom' ? 'active' : ''}`}
+            onClick={() => {
+              setPeriod('custom');
+              setPdfNotice('');
+            }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+          >
+            <Calendar size={13} />
+            Por fecha
+          </button>
         </div>
       </div>
+
+      {/* Custom Date Range Filter Bar (only visible when "Por fecha" is selected) */}
+      {period === 'custom' && (
+        <div className="date-filter-bar">
+          <div className="date-inputs-row">
+            <label className="date-input-group">
+              <span>Desde</span>
+              <input
+                type="date"
+                className="input date-input"
+                value={dateFrom}
+                max={toLocalDateInputValue(new Date())}
+                onChange={(e) => {
+                  setDateFrom(e.target.value);
+                  setPdfNotice('');
+                }}
+              />
+            </label>
+            <label className="date-input-group">
+              <span>Hasta</span>
+              <input
+                type="date"
+                className="input date-input"
+                value={dateTo}
+                max={toLocalDateInputValue(new Date())}
+                onChange={(e) => {
+                  setDateTo(e.target.value);
+                  setPdfNotice('');
+                }}
+              />
+            </label>
+          </div>
+          <div className="date-shortcuts-row">
+            <button
+              type="button"
+              className="chip"
+              onClick={() => applyQuickCustomDate('ayer')}
+            >
+              Ayer
+            </button>
+            <button
+              type="button"
+              className="chip"
+              onClick={() => applyQuickCustomDate('3d')}
+            >
+              Últimos 3 días
+            </button>
+            <button
+              type="button"
+              className="chip"
+              onClick={() => applyQuickCustomDate('quincena')}
+            >
+              Esta quincena
+            </button>
+            <button
+              type="button"
+              className="chip"
+              onClick={() => applyQuickCustomDate('mes_actual')}
+            >
+              Este mes
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* PDF Dashboard Report Export & Send Bar */}
       <div className="pdf-report-bar">
@@ -547,7 +896,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
             <FileText size={19} />
           </div>
           <div>
-            <strong>Reporte Dashboard en PDF · {PERIOD_META[period].full}</strong>
+            <strong>Reporte Dashboard en PDF · {activePeriodLabel}</strong>
             <span>
               Incluye resumen de ventas, gráfica diaria, medios de pago, categorías, marcas y últimas 10 ventas.
             </span>
@@ -563,7 +912,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
             <Send size={14} />
             {exportingPdf === 'share'
               ? 'Generando PDF...'
-              : `Enviar PDF (${PERIOD_META[period].short})`}
+              : `Enviar PDF (${activePeriodShort})`}
           </button>
           <button
             type="button"
@@ -597,12 +946,18 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       <div className="daily-strip">
         <div className="strip-card">
           <div className="strip-label">
-            <span>Ventas · {PERIOD_META[period].short}</span>
-            {isPro && period === 'hoy' && (
-              <span className={`trend-pill ${proTrend.diffPct >= 0 ? 'up' : 'down'}`}>
-                {proTrend.diffPct >= 0 ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
-                {proTrend.diffPct >= 0 ? '+' : ''}
-                {proTrend.diffPct}% vs ayer
+            <span>Ventas · {activePeriodShort}</span>
+            {comparisons.activeTrend && comparisons.activeTrend.hasPrev && (
+              <span
+                className={`trend-pill ${comparisons.activeTrend.pct >= 0 ? 'up' : 'down'}`}
+              >
+                {comparisons.activeTrend.pct >= 0 ? (
+                  <ArrowUpRight size={12} />
+                ) : (
+                  <ArrowDownRight size={12} />
+                )}
+                {comparisons.activeTrend.pct >= 0 ? '+' : ''}
+                {comparisons.activeTrend.pct}% {comparisons.activeTrend.label}
               </span>
             )}
           </div>
@@ -737,16 +1092,19 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       )}
 
       {/* =========================================================
-          PLAN PRO & TOP VISUAL ANALYTICS (6 Storekeeper Charts)
+          PLAN PRO & TOP VISUAL ANALYTICS
          ========================================================= */}
       {isPro ? (
         <>
+          {/* Enhanced Comparative Strip: vs Ayer | vs Semana Pasada | vs Mes Pasado (or Custom Range) */}
+          <PeriodComparisonStrip items={comparisons.list} />
+
           {/* Chart 1: Daily Sales + Immediate Cash + Goal */}
           <section className="panel" style={{ marginTop: 16 }}>
             <div className="panel-header">
               <h3 className="panel-title">
                 <BarChart3 size={18} />
-                Evolución de Ventas y Recaudo ({chartDaysCount} días)
+                Evolución de Ventas y Recaudo ({proTrend.days.length} días)
               </h3>
               <span className={`plan-pill ${isTop ? 'tier-top' : 'tier-pro'}`}>
                 {isTop ? 'Reporte Top' : 'Reporte Pro'}
@@ -755,8 +1113,8 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
             <div className="panel-body">
               <SalesComboChart days={proTrend.days} metaDiaria={tienda.metaDiaria} />
               <p style={{ margin: '10px 0 0', fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
-                Ayer vendiste <strong className="tabular">{formatCOP(proTrend.ayerVal)}</strong> y hoy llevas{' '}
-                <strong className="tabular">{formatCOP(proTrend.hoyVal)}</strong>.
+                Ayer vendiste <strong className="tabular">{formatCOP(comparisons.ayerTotal)}</strong> y hoy llevas{' '}
+                <strong className="tabular">{formatCOP(comparisons.hoyTotal)}</strong>.
               </p>
             </div>
           </section>
@@ -790,7 +1148,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
             </section>
           </div>
 
-          {/* Chart 4: Semáforo Ventas vs. Inventario (Mayor Venta/Menor Stock & Mayor Stock/Menor Venta) */}
+          {/* Chart 4: Semáforo Ventas vs. Inventario */}
           <section className="panel" style={{ marginTop: 16 }}>
             <div className="panel-header">
               <h3 className="panel-title">
@@ -916,8 +1274,8 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
           </div>
           <div className="upgrade-benefits-grid">
             <div className="upgrade-benefit-item">
-              <strong>📊 Gráfica diaria vs. Meta</strong>
-              <span>Mira qué días vendes más y cuánto recaudaste realmente en efectivo y Nequi.</span>
+              <strong>📈 Comparativo vs. Ayer, Semana y Mes</strong>
+              <span>Mira al instante si estás vendiendo más o menos que antes en pesos y porcentaje.</span>
             </div>
             <div className="upgrade-benefit-item">
               <strong>🏆 Top Categorías y Top Marcas</strong>

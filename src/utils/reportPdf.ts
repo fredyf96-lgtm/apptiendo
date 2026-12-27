@@ -9,7 +9,7 @@ import type {
 import { formatCOP, formatShortDateTime } from './format';
 import { openWhatsapp } from './whatsapp';
 
-export type ReportPeriodKey = 'hoy' | '7d' | '15d' | '30d' | 'todo';
+export type ReportPeriodKey = 'hoy' | '7d' | '15d' | '30d' | 'todo' | 'custom';
 
 export interface SalesDashboardPdfPayload {
   period: ReportPeriodKey;
@@ -681,6 +681,8 @@ export async function generateSalesDashboardPdfBlob(
       ? '15Dias'
       : data.period === '30d'
       ? 'Mes'
+      : data.period === 'custom'
+      ? 'PorFecha'
       : 'Todo';
 
   const filename = `Reporte_${slugifyFile(data.tienda.nombreNegocio)}_${periodSlug}_${dateTag}.pdf`;

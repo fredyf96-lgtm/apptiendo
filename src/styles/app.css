@@ -4088,3 +4088,213 @@ body,
     justify-content: center;
   }
 }
+
+/* =========================================================
+   Custom Date Filter Bar & Period Comparison Cards
+   ========================================================= */
+
+.date-filter-bar {
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  box-shadow: var(--shadow-sm);
+}
+
+.date-inputs-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.date-input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--ink-secondary);
+}
+
+.date-input {
+  padding: 8px 10px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  min-width: 146px;
+}
+
+.date-shortcuts-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.compare-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.compare-card {
+  background: var(--bg-elevated);
+  border: 1.5px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.compare-card.highlighted {
+  background: #fff;
+  border-color: var(--brand-emerald);
+  box-shadow: 0 4px 14px rgba(15, 110, 79, 0.1);
+}
+
+.compare-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.compare-title {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.compare-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+.compare-delta.up {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.compare-delta.down {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.compare-delta.flat {
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+}
+
+.compare-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.compare-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.compare-bar-labels {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 0.78rem;
+  color: var(--ink-primary);
+}
+
+.compare-bar-labels.muted {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+}
+
+.compare-track {
+  height: 8px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+
+.compare-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  transition: width 0.3s ease;
+}
+
+.compare-fill.current.up,
+.compare-fill.current.flat {
+  background: linear-gradient(90deg, #0f6e4f, #10b981);
+}
+
+.compare-fill.current.down {
+  background: linear-gradient(90deg, #d97706, #f59e0b);
+}
+
+.compare-fill.prev {
+  background: #cbd5e1;
+}
+
+.compare-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-subtle);
+  font-size: 0.74rem;
+}
+
+.compare-diff-money {
+  font-weight: 800;
+}
+
+.compare-diff-money.up {
+  color: #15803d;
+}
+
+.compare-diff-money.down {
+  color: #b91c1c;
+}
+
+.compare-diff-money.flat {
+  color: var(--ink-muted);
+}
+
+.compare-tickets {
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+@media (max-width: 840px) {
+  .compare-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .date-inputs-row {
+    width: 100%;
+  }
+
+  .date-input-group {
+    flex: 1 1 130px;
+  }
+
+  .date-input {
+    width: 100%;
+    min-width: 0;
+  }
+}

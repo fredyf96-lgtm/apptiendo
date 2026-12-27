@@ -59,9 +59,8 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
   const [confirmMinStock, setConfirmMinStock] = useState<string>('3');
   const [savingRestock, setSavingRestock] = useState(false);
 
-  // Full Manual Add / Full Edit Modal
+  // Manual Create Product Modal
   const [manualModalOpen, setManualModalOpen] = useState(false);
-  const [editId, setEditId] = useState<string | undefined>(undefined);
   const [codigo, setCodigo] = useState('');
   const [nombre, setNombre] = useState('');
   const [marca, setMarca] = useState('');
@@ -257,7 +256,6 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
   }
 
   function openNewManual() {
-    setEditId(undefined);
     setCodigo('');
     setNombre('');
     setMarca('');
@@ -269,24 +267,10 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
     setManualModalOpen(true);
   }
 
-  function openEdit(item: ProductoInventario) {
-    setEditId(item.id);
-    setCodigo(item.codigo);
-    setNombre(item.nombre);
-    setMarca(item.marca);
-    setCategoria(item.categoria);
-    setTamano(item.tamano);
-    setPrecioVenta(String(item.precioVenta));
-    setStock(String(item.stock));
-    setStockMinimo(String(item.stockMinimo));
-    setManualModalOpen(true);
-  }
-
   async function handleSaveManual(e: React.FormEvent) {
     e.preventDefault();
     if (!nombre.trim()) return;
     const ok = await onSaveItem({
-      id: editId,
       codigo: codigo.trim(),
       nombre: nombre.trim(),
       marca: marca.trim() || 'Genérica',
@@ -369,7 +353,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
             title="Crear un producto nuevo que no esté en el catálogo"
           >
             <PackagePlus size={16} />
-            Nuevo
+            Crear producto
           </button>
         </div>
         <p style={{ margin: '8px 2px 0', fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
@@ -481,14 +465,24 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
             <Boxes size={18} />
             Mi Stock Actual ({inventario.length})
           </h3>
-          <button
-            type="button"
-            className={`chip ${onlyLowStock ? 'active' : ''}`}
-            onClick={() => setOnlyLowStock((v) => !v)}
-          >
-            <AlertCircle size={13} style={{ marginRight: 5, verticalAlign: '-2px' }} />
-            Solo stock bajo ({lowStockCount})
-          </button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={`chip ${onlyLowStock ? 'active' : ''}`}
+              onClick={() => setOnlyLowStock((v) => !v)}
+            >
+              <AlertCircle size={13} style={{ marginRight: 5, verticalAlign: '-2px' }} />
+              Solo stock bajo ({lowStockCount})
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={openNewManual}
+            >
+              <PackagePlus size={14} />
+              Crear producto
+            </button>
+          </div>
         </div>
 
         <div className="panel-body">
@@ -513,7 +507,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                     <th>Producto</th>
                     <th>Precio Venta</th>
                     <th>Stock</th>
-                    <th>Surtir rápido</th>
+                    <th>Surtir / Precio</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -577,23 +571,14 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                           </div>
                         </td>
                         <td>
-                          <div style={{ display: 'inline-flex', gap: 4 }}>
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              onClick={() => openEdit(item)}
-                            >
-                              Editar
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              onClick={() => onDeleteItem(item.id)}
-                              aria-label={`Eliminar ${item.nombre}`}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => onDeleteItem(item.id)}
+                            aria-label={`Eliminar ${item.nombre}`}
+                          >
+                            <Trash2 size={14} />
+                          </button>
                         </td>
                       </tr>
                     );
@@ -766,14 +751,12 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
         </div>
       )}
 
-      {/* Manual Create / Full Edit Modal */}
+      {/* Manual Create Product Modal */}
       {manualModalOpen && (
         <div className="modal-backdrop" onClick={() => setManualModalOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3 className="modal-title">
-                {editId ? 'Editar Producto' : 'Crear Producto Nuevo'}
-              </h3>
+              <h3 className="modal-title">Crear Producto Nuevo</h3>
               <button
                 type="button"
                 className="icon-btn"

@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDownRight,
+  ArrowUpRight,
   Crown,
   Flame,
   MessageCircle,
+  Minus,
   Package,
   Sparkles,
   Star,
@@ -911,5 +914,117 @@ export const TopOpportunityAndAdvisor: React.FC<{
         </button>
       </section>
     </div>
+  );
+};
+
+/* =========================================================
+   9. High-Impact Comparative Performance Strip
+      (vs. Ayer | vs. Semana Pasada | vs. Mes Pasado | vs. Rango Anterior)
+   ========================================================= */
+export interface ComparisonMetric {
+  id: string;
+  title: string;
+  currentLabel: string;
+  previousLabel: string;
+  currentValue: number;
+  previousValue: number;
+  currentTickets: number;
+  previousTickets: number;
+  isHighlighted?: boolean;
+}
+
+export const PeriodComparisonStrip: React.FC<{
+  items: ComparisonMetric[];
+}> = ({ items }) => {
+  return (
+    <section className="panel" style={{ marginTop: 16 }}>
+      <div className="panel-header">
+        <h3 className="panel-title">
+          <TrendingUp size={18} />
+          ¿Cómo vas comparado con antes?
+        </h3>
+        <span className="plan-pill tier-pro">Comparativo Real</span>
+      </div>
+      <div className="panel-body">
+        <div className="compare-grid">
+          {items.map((item) => {
+            const diffVal = item.currentValue - item.previousValue;
+            const hasPrev = item.previousValue > 0;
+            const diffPct = hasPrev
+              ? Math.round((diffVal / item.previousValue) * 100)
+              : item.currentValue > 0
+              ? 100
+              : 0;
+            const state =
+              !hasPrev && item.currentValue === 0
+                ? 'flat'
+                : diffVal > 0
+                ? 'up'
+                : diffVal < 0
+                ? 'down'
+                : 'flat';
+
+            const maxRef = Math.max(1, item.currentValue, item.previousValue);
+            const currW = Math.max(item.currentValue > 0 ? 8 : 2, Math.round((item.currentValue / maxRef) * 100));
+            const prevW = Math.max(item.previousValue > 0 ? 8 : 2, Math.round((item.previousValue / maxRef) * 100));
+
+            return (
+              <div
+                key={item.id}
+                className={`compare-card ${item.isHighlighted ? 'highlighted' : ''}`}
+              >
+                <div className="compare-card-top">
+                  <span className="compare-title">{item.title}</span>
+                  <span className={`compare-delta ${state}`}>
+                    {state === 'up' && <ArrowUpRight size={13} />}
+                    {state === 'down' && <ArrowDownRight size={13} />}
+                    {state === 'flat' && <Minus size={12} />}
+                    {hasPrev
+                      ? `${diffPct > 0 ? '+' : ''}${diffPct}%`
+                      : item.currentValue > 0
+                      ? 'Nuevo'
+                      : '0%'}
+                  </span>
+                </div>
+
+                <div className="compare-bars">
+                  <div className="compare-bar-row">
+                    <div className="compare-bar-labels">
+                      <span>{item.currentLabel}</span>
+                      <strong className="tabular">{formatCOP(item.currentValue)}</strong>
+                    </div>
+                    <div className="compare-track">
+                      <div className={`compare-fill current ${state}`} style={{ width: `${currW}%` }} />
+                    </div>
+                  </div>
+                  <div className="compare-bar-row">
+                    <div className="compare-bar-labels muted">
+                      <span>{item.previousLabel}</span>
+                      <span className="tabular">{formatCOP(item.previousValue)}</span>
+                    </div>
+                    <div className="compare-track">
+                      <div className="compare-fill prev" style={{ width: `${prevW}%` }} />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="compare-foot">
+                  <span className={`compare-diff-money tabular ${state}`}>
+                    {diffVal > 0
+                      ? `+${formatCOP(diffVal)} más`
+                      : diffVal < 0
+                      ? `-${formatCOP(Math.abs(diffVal))} menos`
+                      : 'Igual que antes'}
+                  </span>
+                  <span className="compare-tickets">
+                    {item.currentTickets} vs {item.previousTickets} vtas
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </section>
   );
 };
