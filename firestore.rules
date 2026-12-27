@@ -1,15 +1,17 @@
 rules_version = '2';
 
 // Assumed Data Model:
-// - Collection perfiles_acceso (ID: {emailKey} == lowercase Google email):
-//   email: string (required, immutable, valid email, <= 320, == emailKey),
+// - Collection perfiles_acceso (ID: {storeUid} == Firebase Auth UID of the storekeeper):
+//   uid: string (required, immutable, == storeUid, 1..128),
+//   usuario: string (required, immutable, 3..100),
+//   authEmail: string (required, immutable, valid email, 5..320),
 //   nombreTienda: string (required, 1..100), nombrePropietario: string (required, <= 100),
 //   whatsapp: string (required, <= 20, digits), ciudad: string (required, <= 80),
 //   plan: string (required, 'basico'|'pro'|'top'), activo: bool (required),
 //   creadoPor: string (required, immutable, 1..128),
 //   createdAt: string (required, immutable, 1..40), updatedAt: string (required, 1..40)
-// - Collection admin_notas_perfiles (ID: {emailKey} == lowercase Google email, admin-only private notes):
-//   email: string (required, valid email, <= 320, == emailKey),
+// - Collection admin_notas_perfiles (ID: {storeUid} == Firebase Auth UID, admin-only private notes):
+//   uid: string (required, == storeUid, 1..128),
 //   notasAdmin: string (required, <= 250), updatedAt: string (required, 1..40)
 // - Collection tiendas (ID: {tiendaId} == ownerId):
 //   ownerId: string (required, immutable, <= 128), nombreNegocio: string (required, 1..100),
@@ -30,7 +32,7 @@ rules_version = '2';
 //   ultimoFiadoAt: string (required, <= 40), ultimoAbonoAt: string (required, <= 40),
 //   ultimoCobroWhatsappAt: string (required, <= 40), updatedAt: string (required, <= 40)
 // - Collection ventas (ID: auto, immutable):
-//   ownerId: string (required, immutable, <= 128), items: list (required, 1..50, first item validated),
+//   ownerId: string (required, immutable, <= 128), items: list (required, 1..50, validated),
 //   total: number (required, 0..100000000), utilidadEstimada: number (required, 0..100000000),
 //   metodoPago: string (required, 'efectivo'|'transferencia'|'fiado'),
 //   clienteId: string (required, <= 128, non-empty when fiado), clienteNombre: string (required, <= 100),
@@ -46,13 +48,13 @@ rules_version = '2';
 //   createdAt: string (required, <= 40)
 //
 // Access Matrix:
-// - perfiles_acceso/{emailKey}: get: admin OR verified email owner (email.lower() == emailKey); list/create/update/delete: admin ONLY (fredyf96@gmail.com with email_verified == true)
-// - admin_notas_perfiles/{emailKey}: get/list/create/update/delete: admin ONLY (private commercial notes, never exposed to storekeepers)
-// - tiendas/{tiendaId}: get/list/delete: active-licensed owner; create/update: active-licensed owner + isValidTienda + ownerId immutable
-// - inventario/{itemId}: get/list/delete: active-licensed owner; create/update: active-licensed owner + isValidInventario + ownerId immutable
-// - clientes/{clienteId}: get/list/delete: active-licensed owner; create/update: active-licensed owner + isValidCliente + ownerId immutable
-// - ventas/{ventaId}: get/list: active-licensed owner; create: active-licensed owner + isValidVenta + owned clienteId FK; update/delete: denied
-// - movimientos_cartera/{movId}: get/list: active-licensed owner; create: active-licensed owner + isValidMovimiento + owned clienteId/ventaId FKs; update/delete: denied
+// - perfiles_acceso/{storeUid}: get: admin OR matching UID owner (request.auth.uid == storeUid); list/create/update/delete: admin ONLY (fredyf96@gmail.com with email_verified == true)
+// - admin_notas_perfiles/{storeUid}: get/list/create/update/delete: admin ONLY (private commercial notes)
+// - tiendas/{tiendaId}: get/list/delete: admin-provisioned active owner; create/update: active owner + isValidTienda + ownerId immutable
+// - inventario/{itemId}: get/list/delete: admin-provisioned active owner; create/update: active owner + isValidInventario + ownerId immutable
+// - clientes/{clienteId}: get/list/delete: admin-provisioned active owner; create/update: active owner + isValidCliente + ownerId immutable
+// - ventas/{ventaId}: get/list: admin-provisioned active owner; create: active owner + isValidVenta + owned clienteId FK; update/delete: denied
+// - movimientos_cartera/{movId}: get/list: admin-provisioned active owner; create: active owner + isValidMovimiento + owned clienteId/ventaId FKs; update/delete: denied
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -73,11 +75,12 @@ service cloud.firestore {
         && request.auth.token.email.lower() == 'fredyf96@gmail.com';
     }
 
+    // Only the Admin OR storekeepers explicitly provisioned by the Admin with activo == true
     function isLicenseActive() {
       return isAdmin()
-        || (hasVerifiedEmail()
-          && (!exists(/databases/$(database)/documents/perfiles_acceso/$(request.auth.token.email.lower()))
-            || get(/databases/$(database)/documents/perfiles_acceso/$(request.auth.token.email.lower())).data.activo == true));
+        || (isAuthenticated()
+          && exists(/databases/$(database)/documents/perfiles_acceso/$(request.auth.uid))
+          && get(/databases/$(database)/documents/perfiles_acceso/$(request.auth.uid)).data.activo == true);
     }
 
     function isOwner(userId) {
@@ -111,17 +114,21 @@ service cloud.firestore {
         && email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$');
     }
 
-    function isValidPerfilAcceso(data, emailKey) {
+    function isValidPerfilAcceso(data, storeUid) {
       return data.keys().hasAll([
-          'email', 'nombreTienda', 'nombrePropietario', 'whatsapp',
-          'ciudad', 'plan', 'activo', 'creadoPor', 'createdAt', 'updatedAt'
+          'uid', 'usuario', 'authEmail', 'nombreTienda', 'nombrePropietario',
+          'whatsapp', 'ciudad', 'plan', 'activo', 'creadoPor',
+          'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'email', 'nombreTienda', 'nombrePropietario', 'whatsapp',
-          'ciudad', 'plan', 'activo', 'creadoPor', 'createdAt', 'updatedAt'
+          'uid', 'usuario', 'authEmail', 'nombreTienda', 'nombrePropietario',
+          'whatsapp', 'ciudad', 'plan', 'activo', 'creadoPor',
+          'createdAt', 'updatedAt'
         ])
-        && isValidEmail(data.email)
-        && data.email.lower() == emailKey
+        && isBoundedString(data.uid, 1, 128)
+        && data.uid == storeUid
+        && isBoundedString(data.usuario, 3, 100)
+        && isValidEmail(data.authEmail)
         && isBoundedString(data.nombreTienda, 1, 100)
         && isBoundedString(data.nombrePropietario, 0, 100)
         && isOptionalDigits(data.whatsapp, 20)
@@ -133,11 +140,11 @@ service cloud.firestore {
         && isBoundedString(data.updatedAt, 1, 40);
     }
 
-    function isValidAdminNota(data, emailKey) {
-      return data.keys().hasAll(['email', 'notasAdmin', 'updatedAt'])
-        && data.keys().hasOnly(['email', 'notasAdmin', 'updatedAt'])
-        && isValidEmail(data.email)
-        && data.email.lower() == emailKey
+    function isValidAdminNota(data, storeUid) {
+      return data.keys().hasAll(['uid', 'notasAdmin', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'notasAdmin', 'updatedAt'])
+        && isBoundedString(data.uid, 1, 128)
+        && data.uid == storeUid
         && isBoundedString(data.notasAdmin, 0, 250)
         && isBoundedString(data.updatedAt, 1, 40);
     }
@@ -225,7 +232,8 @@ service cloud.firestore {
         && isBoundedNumber(item.cantidad, 1, 10000)
         && isBoundedNumber(item.precioUnitario, 0, 100000000)
         && isBoundedNumber(item.costoUnitario, 0, 100000000)
-        && isBoundedNumber(item.subtotal, 0, 100000000);
+        && isBoundedNumber(item.subtotal, 0, 100000000)
+        && (!('inventarioId' in item) || isBoundedString(item.inventarioId, 1, 128));
     }
 
     function isValidVenta(data) {
@@ -282,23 +290,22 @@ service cloud.firestore {
         && isBoundedString(data.createdAt, 1, 40);
     }
 
-    match /perfiles_acceso/{emailKey} {
-      allow get: if isAdmin()
-        || (hasVerifiedEmail() && request.auth.token.email.lower() == emailKey);
+    match /perfiles_acceso/{storeUid} {
+      allow get: if isAdmin() || isOwner(storeUid);
       allow list: if isAdmin();
       allow create: if isAdmin()
         && request.resource.data.creadoPor == request.auth.uid
-        && isValidPerfilAcceso(request.resource.data, emailKey);
+        && isValidPerfilAcceso(request.resource.data, storeUid);
       allow update: if isAdmin()
-        && areImmutableFieldsUnchanged(['email', 'creadoPor', 'createdAt'])
-        && isValidPerfilAcceso(request.resource.data, emailKey);
+        && areImmutableFieldsUnchanged(['uid', 'usuario', 'authEmail', 'creadoPor', 'createdAt'])
+        && isValidPerfilAcceso(request.resource.data, storeUid);
       allow delete: if isAdmin();
     }
 
-    match /admin_notas_perfiles/{emailKey} {
+    match /admin_notas_perfiles/{storeUid} {
       allow get, list, delete: if isAdmin();
       allow create, update: if isAdmin()
-        && isValidAdminNota(request.resource.data, emailKey);
+        && isValidAdminNota(request.resource.data, storeUid);
     }
 
     match /tiendas/{tiendaId} {

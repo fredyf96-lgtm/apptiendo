@@ -2,10 +2,18 @@
   "entities": {
     "PerfilAcceso": {
       "title": "PerfilAcceso",
-      "description": "Licencia y plan comercial asignado por el administrador a cada tienda por correo de Google",
+      "description": "Licencia y plan comercial asignado por el administrador a cada tienda (ID == Firebase Auth UID)",
       "type": "object",
       "properties": {
-        "email": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "usuario": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "authEmail": {
           "type": "string",
           "maxLength": 320
         },
@@ -46,16 +54,16 @@
           "maxLength": 40
         }
       },
-      "required": ["email", "nombreTienda", "plan", "activo", "creadoPor", "createdAt", "updatedAt"]
+      "required": ["uid", "usuario", "authEmail", "nombreTienda", "plan", "activo", "creadoPor", "createdAt", "updatedAt"]
     },
     "AdminNotaPerfil": {
       "title": "AdminNotaPerfil",
       "description": "Notas comerciales privadas del administrador por tienda (solo lectura/escritura admin)",
       "type": "object",
       "properties": {
-        "email": {
+        "uid": {
           "type": "string",
-          "maxLength": 320
+          "maxLength": 128
         },
         "notasAdmin": {
           "type": "string",
@@ -66,7 +74,7 @@
           "maxLength": 40
         }
       },
-      "required": ["email", "notasAdmin", "updatedAt"]
+      "required": ["uid", "notasAdmin", "updatedAt"]
     },
     "Tienda": {
       "title": "Tienda",
@@ -298,11 +306,11 @@
     }
   },
   "firestore": {
-    "/perfiles_acceso/{emailKey}": {
+    "/perfiles_acceso/{storeUid}": {
       "schema": "PerfilAcceso",
-      "description": "Perfiles de acceso y planes comerciales gestionados exclusivamente por el administrador"
+      "description": "Perfiles de acceso y planes comerciales gestionados exclusivamente por el administrador (keyed by Firebase Auth UID)"
     },
-    "/admin_notas_perfiles/{emailKey}": {
+    "/admin_notas_perfiles/{storeUid}": {
       "schema": "AdminNotaPerfil",
       "description": "Notas comerciales privadas del administrador, inaccesibles para los tenderos"
     },

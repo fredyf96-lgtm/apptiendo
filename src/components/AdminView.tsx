@@ -1,11 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
+  Copy,
   Crown,
+  KeyRound,
   MessageCircle,
   PauseCircle,
   PlayCircle,
   Plus,
+  RefreshCw,
   Search,
   ShieldCheck,
   Sparkles,
@@ -23,7 +27,9 @@ interface AdminViewProps {
   previewPlan: PlanTier;
   onChangePreviewPlan: (plan: PlanTier) => void;
   onSavePerfil: (data: {
-    email: string;
+    storeUid?: string;
+    usuario: string;
+    password?: string;
     nombreTienda: string;
     nombrePropietario: string;
     whatsapp: string;
@@ -32,11 +38,14 @@ interface AdminViewProps {
     activo: boolean;
     notasAdmin: string;
     isEdit?: boolean;
-    createdAt?: string;
-  }) => Promise<boolean>;
+  }) => Promise<{ ok: boolean; usuario?: string; error?: string }>;
   onUpdatePlan: (perfil: PerfilAcceso, plan: PlanTier) => Promise<void>;
   onToggleActivo: (perfil: PerfilAcceso) => Promise<void>;
-  onDeletePerfil: (emailKey: string) => Promise<void>;
+  onDeletePerfil: (storeUid: string) => Promise<void>;
+}
+
+function generateQuickPin(): string {
+  return String(Math.floor(100000 + Math.random() * 900000));
 }
 
 export const AdminView: React.FC<AdminViewProps> = ({
@@ -54,8 +63,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
   // Create / Edit modal
   const [modalOpen, setModalOpen] = useState(false);
   const [isEdit, setIsEdit] = useState(false);
-  const [createdAtOrig, setCreatedAtOrig] = useState('');
-  const [email, setEmail] = useState('');
+  const [editUid, setEditUid] = useState('');
+  const [usuario, setUsuario] = useState('');
+  const [password, setPassword] = useState('');
   const [nombreTienda, setNombreTienda] = useState('');
   const [nombrePropietario, setNombrePropietario] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
@@ -63,7 +73,19 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [plan, setPlan] = useState<PlanTier>('basico');
   const [activo, setActivo] = useState(true);
   const [notasAdmin, setNotasAdmin] = useState('');
+  const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  // Newly created credentials confirmation dialog (kept only in memory, never in DB)
+  const [createdCreds, setCreatedCreds] = useState<{
+    nombreTienda: string;
+    nombrePropietario: string;
+    usuario: string;
+    password: string;
+    whatsapp: string;
+    plan: PlanTier;
+  } | null>(null);
+  const [copiedCreds, setCopiedCreds] = useState(false);
 
   const summary = useMemo(() => {
     const activos = perfiles.filter((p) => p.activo).length;
@@ -81,7 +103,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         if (!q) return true;
         return (
           p.nombreTienda.toLowerCase().includes(q) ||
-          p.email.toLowerCase().includes(q) ||
+          (p.usuario || '').toLowerCase().includes(q) ||
           p.nombrePropietario.toLowerCase().includes(q) ||
           p.ciudad.toLowerCase().includes(q) ||
           p.whatsapp.includes(q)
@@ -92,8 +114,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   function openCreate(defaultPlan: PlanTier = 'basico') {
     setIsEdit(false);
-    setCreatedAtOrig('');
-    setEmail('');
+    setEditUid('');
+    setUsuario('');
+    setPassword(generateQuickPin());
     setNombreTienda('');
     setNombrePropietario('');
     setWhatsapp('');
@@ -101,13 +124,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setPlan(defaultPlan);
     setActivo(true);
     setNotasAdmin('');
+    setFormError('');
     setModalOpen(true);
   }
 
   function openEdit(p: PerfilAcceso) {
     setIsEdit(true);
-    setCreatedAtOrig(p.createdAt);
-    setEmail(p.email);
+    setEditUid(p.id);
+    setUsuario(p.usuario || '');
+    setPassword('');
     setNombreTienda(p.nombreTienda);
     setNombrePropietario(p.nombrePropietario);
     setWhatsapp(p.whatsapp);
@@ -115,16 +140,31 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setPlan(p.plan);
     setActivo(p.activo);
     setNotasAdmin(p.notasAdmin);
+    setFormError('');
     setModalOpen(true);
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail.includes('@') || !nombreTienda.trim()) return;
+    setFormError('');
+    if (!nombreTienda.trim()) {
+      setFormError('Escribe el nombre de la tienda.');
+      return;
+    }
+    if (!isEdit && usuario.trim().length < 3) {
+      setFormError('El usuario o celular de ingreso debe tener al menos 3 caracteres.');
+      return;
+    }
+    if (!isEdit && password.trim().length < 6) {
+      setFormError('La clave de acceso debe tener mínimo 6 caracteres.');
+      return;
+    }
+
     setSaving(true);
-    const ok = await onSavePerfil({
-      email: cleanEmail,
+    const res = await onSavePerfil({
+      storeUid: isEdit ? editUid : undefined,
+      usuario: usuario.trim(),
+      password: password.trim(),
       nombreTienda: nombreTienda.trim(),
       nombrePropietario: nombrePropietario.trim(),
       whatsapp: normalizeWhatsappCO(whatsapp),
@@ -133,27 +173,52 @@ export const AdminView: React.FC<AdminViewProps> = ({
       activo,
       notasAdmin: notasAdmin.trim(),
       isEdit,
-      createdAt: createdAtOrig,
     });
     setSaving(false);
-    if (ok) setModalOpen(false);
+
+    if (!res.ok) {
+      setFormError(res.error || 'No se pudo guardar el perfil de la tienda.');
+      return;
+    }
+
+    setModalOpen(false);
+    if (!isEdit) {
+      setCreatedCreds({
+        nombreTienda: nombreTienda.trim(),
+        nombrePropietario: nombrePropietario.trim(),
+        usuario: res.usuario || usuario.trim(),
+        password: password.trim(),
+        whatsapp: normalizeWhatsappCO(whatsapp),
+        plan,
+      });
+      setCopiedCreds(false);
+    }
   }
 
-  function sendWelcomeWhatsapp(p: PerfilAcceso) {
+  function buildAccessWhatsappMsg(params: {
+    nombreTienda: string;
+    nombrePropietario: string;
+    usuario: string;
+    password?: string;
+    plan: PlanTier;
+  }): string {
     const appUrl = window.location.origin;
-    const planInfo = PLANS[p.plan];
-    const msg = [
-      `¡Hola *${p.nombrePropietario || p.nombreTienda}*! 👋`,
-      `Ya quedó activo tu acceso a *APPTIENDO* para *${p.nombreTienda}* con el *${planInfo.nombre}*.`,
+    const planInfo = PLANS[params.plan];
+    const lines = [
+      `¡Hola *${params.nombrePropietario || params.nombreTienda}*! 👋`,
+      `Ya quedó creado tu acceso a *APPTIENDO* para *${params.nombreTienda}* con el *${planInfo.nombre}* (no necesitas cuenta de Google).`,
       '',
       `🔗 Ingresa aquí desde tu celular o computador:`,
       appUrl,
       '',
-      `📧 Inicia sesión con tu correo de Google: *${p.email}*`,
-      '',
-      '¡Listo para vender más rápido, controlar inventario y llevar tus fiados por WhatsApp!',
-    ].join('\n');
-    openWhatsapp(p.whatsapp, msg);
+      `👤 *Usuario:* ${params.usuario}`,
+    ];
+    if (params.password) {
+      lines.push(`🔑 *Clave:* ${params.password}`);
+    }
+    lines.push('');
+    lines.push('Toca *Entrar → Ingreso Tienda*, escribe tu usuario y clave, ¡y listo para vender y llevar tus fiados por WhatsApp!');
+    return lines.join('\n');
   }
 
   return (
@@ -164,15 +229,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
           <div>
             <h2 className="panel-title">
               <ShieldCheck size={20} color="var(--brand-emerald)" />
-              Panel de Administrador · Gestión de Perfiles y Planes
+              Panel de Administrador · Crear Tiendas y Planes
             </h2>
             <p style={{ margin: '3px 0 0', fontSize: '0.82rem', color: 'var(--ink-muted)' }}>
-              Solo tú como administrador puedes crear tiendas, asignar planes y activar o pausar accesos.
+              Solo tú creas los usuarios y claves de las tiendas (los tenderos NO necesitan cuenta de Google).
             </p>
           </div>
           <button type="button" className="btn btn-primary" onClick={() => openCreate('basico')}>
             <Plus size={16} />
-            Crear Perfil de Tienda
+            Crear Acceso de Tienda
           </button>
         </div>
 
@@ -241,22 +306,22 @@ export const AdminView: React.FC<AdminViewProps> = ({
         <div className="strip-card">
           <div className="strip-label">Tiendas creadas</div>
           <div className="strip-value tabular">{perfiles.length}</div>
-          <div className="strip-sub">{summary.activos} activas actualmente</div>
+          <div className="strip-sub">{summary.activos} activas</div>
         </div>
         <div className="strip-card">
           <div className="strip-label">Plan Básico</div>
           <div className="strip-value tabular">{summary.basico}</div>
-          <div className="strip-sub">POS + Inventario + Fiados</div>
+          <div className="strip-sub">POS + Stock + Fiados</div>
         </div>
         <div className="strip-card">
           <div className="strip-label">Plan Pro</div>
           <div className="strip-value emerald tabular">{summary.pro}</div>
-          <div className="strip-sub">Reportes detallados para tenderos</div>
+          <div className="strip-sub">Reportes detallados</div>
         </div>
         <div className="strip-card">
           <div className="strip-label">Plan Top + IA</div>
           <div className="strip-value amber tabular">{summary.top}</div>
-          <div className="strip-sub">Incluye Coach IA comercial</div>
+          <div className="strip-sub">Incluye Coach IA</div>
         </div>
       </div>
 
@@ -281,7 +346,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               type="search"
               className="search-input"
               style={{ padding: '9px 12px 9px 38px', fontSize: '0.85rem' }}
-              placeholder="Buscar tienda, correo o ciudad..."
+              placeholder="Buscar tienda, usuario o ciudad..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -292,19 +357,19 @@ export const AdminView: React.FC<AdminViewProps> = ({
           {filtered.length === 0 ? (
             <div className="empty-state">
               <Store size={34} />
-              <h3>Aún no has creado perfiles de tiendas</h3>
+              <h3>Aún no has creado accesos de tiendas</h3>
               <p>
-                Crea el primer perfil asignando el correo de Google del tendero y el plan
-                (Básico, Pro o Top). Cuando inicie sesión, verá automáticamente su versión.
+                Crea el primer usuario y clave para una tienda cliente. El tendero entra
+                directamente con ese usuario y clave sin necesitar cuenta de Google.
               </p>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
                 style={{ marginTop: 8 }}
-                onClick={() => openCreate('pro')}
+                onClick={() => openCreate('basico')}
               >
                 <Plus size={15} />
-                Crear primer perfil
+                Crear primer acceso
               </button>
             </div>
           ) : (
@@ -313,7 +378,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <thead>
                   <tr>
                     <th>Tienda / Tendero</th>
-                    <th>Correo Google</th>
+                    <th>Usuario de ingreso</th>
                     <th>Plan Asignado</th>
                     <th>Estado</th>
                     <th>Acciones</th>
@@ -336,9 +401,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         )}
                       </td>
                       <td>
-                        <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>{p.email}</div>
+                        <div className="mono-num" style={{ fontWeight: 700, fontSize: '0.86rem' }}>
+                          {p.usuario}
+                        </div>
                         <div style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
-                          Actualizado: {formatShortDateTime(p.updatedAt)}
+                          Act.: {formatShortDateTime(p.updatedAt)}
                         </div>
                       </td>
                       <td>
@@ -367,11 +434,21 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             <button
                               type="button"
                               className="btn btn-wa btn-sm"
-                              title="Enviar acceso por WhatsApp"
-                              onClick={() => sendWelcomeWhatsapp(p)}
+                              title="Enviar enlace por WhatsApp"
+                              onClick={() =>
+                                openWhatsapp(
+                                  p.whatsapp,
+                                  buildAccessWhatsappMsg({
+                                    nombreTienda: p.nombreTienda,
+                                    nombrePropietario: p.nombrePropietario,
+                                    usuario: p.usuario,
+                                    plan: p.plan,
+                                  })
+                                )
+                              }
                             >
                               <MessageCircle size={14} />
-                              Enviar acceso
+                              WhatsApp
                             </button>
                           )}
                           <button
@@ -408,13 +485,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
         </div>
       </section>
 
-      {/* Modal: Create/Edit Store Profile */}
+      {/* Modal: Create/Edit Store Access */}
       {modalOpen && (
         <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3 className="modal-title">
-                {isEdit ? 'Editar Perfil de Tienda' : 'Crear Nuevo Perfil de Tienda'}
+                {isEdit ? 'Editar Tienda' : 'Crear Acceso de Tienda'}
               </h3>
               <button
                 type="button"
@@ -427,20 +504,6 @@ export const AdminView: React.FC<AdminViewProps> = ({
             </div>
             <form onSubmit={handleSubmit}>
               <div className="modal-body">
-                <div className="field">
-                  <label htmlFor="adm-email">Correo de Google del tendero</label>
-                  <input
-                    id="adm-email"
-                    type="email"
-                    className="input"
-                    placeholder="ej: tiendadonpepe@gmail.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    disabled={isEdit}
-                    required
-                  />
-                </div>
-
                 <div className="form-grid-2">
                   <div className="field">
                     <label htmlFor="adm-store">Nombre de la tienda</label>
@@ -471,14 +534,21 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
                 <div className="form-grid-2">
                   <div className="field">
-                    <label htmlFor="adm-wa">WhatsApp (+57)</label>
+                    <label htmlFor="adm-wa">WhatsApp del tendero (+57)</label>
                     <input
                       id="adm-wa"
                       type="tel"
+                      inputMode="numeric"
                       className="input"
                       placeholder="300 123 4567"
                       value={whatsapp}
-                      onChange={(e) => setWhatsapp(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setWhatsapp(val);
+                        if (!isEdit && (!usuario || usuario === whatsapp.replace(/\D/g, ''))) {
+                          setUsuario(val.replace(/\D/g, ''));
+                        }
+                      }}
                     />
                   </div>
                   <div className="field">
@@ -492,6 +562,72 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       onChange={(e) => setCiudad(e.target.value)}
                       maxLength={80}
                     />
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    background: 'var(--brand-emerald-soft)',
+                    border: '1px solid var(--brand-emerald-mid)',
+                    borderRadius: 12,
+                    padding: 12,
+                    marginBottom: 12,
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: '0.76rem',
+                      fontWeight: 800,
+                      color: 'var(--brand-emerald-dark)',
+                      marginBottom: 8,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <KeyRound size={14} />
+                    Credenciales de ingreso (sin cuenta de Google)
+                  </div>
+
+                  <div className="form-grid-2">
+                    <div className="field" style={{ marginBottom: 0 }}>
+                      <label htmlFor="adm-user">Usuario o celular</label>
+                      <input
+                        id="adm-user"
+                        type="text"
+                        className="input mono-num"
+                        placeholder="Ej: 3001234567 o donjose"
+                        value={usuario}
+                        onChange={(e) => setUsuario(e.target.value)}
+                        disabled={isEdit}
+                        required
+                      />
+                    </div>
+                    {!isEdit && (
+                      <div className="field" style={{ marginBottom: 0 }}>
+                        <label htmlFor="adm-pass">
+                          <span>Clave (mín. 6)</span>
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            style={{ padding: '0 4px', fontSize: '0.72rem' }}
+                            onClick={() => setPassword(generateQuickPin())}
+                          >
+                            <RefreshCw size={11} /> Generar
+                          </button>
+                        </label>
+                        <input
+                          id="adm-pass"
+                          type="text"
+                          className="input mono-num"
+                          placeholder="Mínimo 6 dígitos"
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          minLength={6}
+                          required
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -525,12 +661,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </div>
 
                 <div className="field" style={{ marginTop: 10 }}>
-                  <label htmlFor="adm-notes">Notas comerciales (solo visibles para ti)</label>
+                  <label htmlFor="adm-notes">Notas comerciales privadas (solo visibles para ti)</label>
                   <input
                     id="adm-notes"
                     type="text"
                     className="input"
-                    placeholder="Ej: Pago mensual el día 5, demo 15 días..."
+                    placeholder="Ej: Pago mensual el día 5, prueba 15 días..."
                     value={notasAdmin}
                     onChange={(e) => setNotasAdmin(e.target.value)}
                     maxLength={250}
@@ -545,16 +681,114 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     onChange={(e) => setActivo(e.target.checked)}
                   />
                 </label>
+
+                {formError && (
+                  <div
+                    role="alert"
+                    style={{
+                      background: 'var(--crimson-soft)',
+                      color: 'var(--crimson-ink)',
+                      padding: '9px 12px',
+                      borderRadius: 10,
+                      fontSize: '0.82rem',
+                      fontWeight: 600,
+                    }}
+                  >
+                    {formError}
+                  </div>
+                )}
               </div>
               <div className="modal-footer">
                 <button type="button" className="btn btn-secondary" onClick={() => setModalOpen(false)}>
                   Cancelar
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={saving}>
-                  {saving ? 'Guardando...' : isEdit ? 'Guardar Cambios' : 'Crear Perfil'}
+                  {saving ? 'Creando...' : isEdit ? 'Guardar Cambios' : 'Crear Usuario y Tienda'}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Credentials Ready Modal (shown once right after creation so Admin can send via WhatsApp) */}
+      {createdCreds && (
+        <div className="modal-backdrop" onClick={() => setCreatedCreds(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <CheckCircle2 size={19} color="var(--brand-emerald)" />
+                Acceso Creado · {createdCreds.nombreTienda}
+              </h3>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setCreatedCreds(null)}
+                aria-label="Cerrar"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <p style={{ margin: '0 0 12px', fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
+                Comparte estos datos con el tendero por WhatsApp. Por seguridad, la clave no queda guardada en texto visible después de cerrar esta ventana.
+              </p>
+              <div
+                style={{
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-strong)',
+                  borderRadius: 12,
+                  padding: 14,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <div>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>Usuario: </span>
+                  <strong className="mono-num" style={{ fontSize: '1rem' }}>
+                    {createdCreds.usuario}
+                  </strong>
+                </div>
+                <div>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>Clave: </span>
+                  <strong className="mono-num" style={{ fontSize: '1rem' }}>
+                    {createdCreds.password}
+                  </strong>
+                </div>
+                <div>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>Plan: </span>
+                  <strong>{PLANS[createdCreds.plan].nombre}</strong>
+                </div>
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  const text = buildAccessWhatsappMsg(createdCreds);
+                  navigator.clipboard?.writeText(text).catch(() => {});
+                  setCopiedCreds(true);
+                }}
+              >
+                {copiedCreds ? <Check size={15} /> : <Copy size={15} />}
+                {copiedCreds ? 'Copiado' : 'Copiar'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-wa"
+                onClick={() => {
+                  openWhatsapp(
+                    createdCreds.whatsapp,
+                    buildAccessWhatsappMsg(createdCreds)
+                  );
+                }}
+              >
+                <MessageCircle size={16} />
+                Enviar por WhatsApp
+              </button>
+            </div>
           </div>
         </div>
       )}

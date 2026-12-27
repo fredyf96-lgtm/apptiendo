@@ -1,36 +1,65 @@
 import React, { useState } from 'react';
 import {
-  CheckCircle2,
   ExternalLink,
+  KeyRound,
+  MessageCircle,
   ShieldCheck,
   Store,
+  User,
   X,
 } from 'lucide-react';
 import { getStandaloneBrowserUrl, isEmbeddedPreview } from '../firebase';
+import { ADMIN_WHATSAPP } from '../config/plans';
+import { openWhatsapp } from '../utils/whatsapp';
 
 interface AuthModalProps {
   onClose: () => void;
-  onSelectEntry: (role: 'tienda' | 'admin') => Promise<void>;
+  onStoreLogin: (username: string, password: string) => Promise<string | null>;
+  onAdminLogin: () => Promise<void>;
   errorMessage?: string;
   needsExternalBrowser?: boolean;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
-  onSelectEntry,
+  onStoreLogin,
+  onAdminLogin,
   errorMessage,
   needsExternalBrowser,
 }) => {
-  const [loadingRole, setLoadingRole] = useState<'tienda' | 'admin' | null>(null);
+  const [tab, setTab] = useState<'tienda' | 'admin'>('tienda');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [localError, setLocalError] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  async function handlePick(role: 'tienda' | 'admin') {
-    setLoadingRole(role);
+  async function handleStoreSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setLocalError('');
+    if (!username.trim() || !password.trim()) {
+      setLocalError('Escribe tu usuario (o celular) y tu clave.');
+      return;
+    }
+    setLoading(true);
     try {
-      await onSelectEntry(role);
+      const err = await onStoreLogin(username, password);
+      if (err) setLocalError(err);
     } finally {
-      setLoadingRole(null);
+      setLoading(false);
     }
   }
+
+  async function handleAdminClick() {
+    setLocalError('');
+    setLoading(true);
+    try {
+      await onAdminLogin();
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const displayedError = localError || errorMessage;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -39,7 +68,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <div>
             <h3 className="modal-title">Ingresar a APPTIENDO</h3>
             <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
-              Elige tu tipo de acceso con cuenta de Google
+              Acceso rápido para tiendas o administrador
             </p>
           </div>
           <button
@@ -52,11 +81,39 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </div>
 
-        <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {errorMessage && (
+        <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {/* Mode Switcher: Tienda vs Administrador */}
+          <div className="subtabs" style={{ width: '100%' }}>
+            <button
+              type="button"
+              className={`subtab ${tab === 'tienda' ? 'active' : ''}`}
+              style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+              onClick={() => {
+                setTab('tienda');
+                setLocalError('');
+              }}
+            >
+              <Store size={15} />
+              Ingreso Tienda
+            </button>
+            <button
+              type="button"
+              className={`subtab ${tab === 'admin' ? 'active' : ''}`}
+              style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+              onClick={() => {
+                setTab('admin');
+                setLocalError('');
+              }}
+            >
+              <ShieldCheck size={15} />
+              Administrador
+            </button>
+          </div>
+
+          {displayedError && (
             <div className="status-banner warn" style={{ width: '100%', margin: 0 }} role="alert">
-              <span>{errorMessage}</span>
-              {(needsExternalBrowser || isEmbeddedPreview()) && (
+              <span>{displayedError}</span>
+              {tab === 'admin' && (needsExternalBrowser || isEmbeddedPreview()) && (
                 <a
                   href={getStandaloneBrowserUrl()}
                   target="_blank"
@@ -70,71 +127,105 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
           )}
 
-          {/* Option 1: New Storekeeper / Store User */}
-          <div className="entry-role-card store">
-            <div className="entry-role-head">
-              <div className="entry-role-icon store">
-                <Store size={20} />
+          {tab === 'tienda' ? (
+            <form onSubmit={handleStoreSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="field" style={{ marginBottom: 2 }}>
+                <label htmlFor="login-store-user">
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <User size={13} /> Usuario o celular WhatsApp
+                  </span>
+                </label>
+                <input
+                  id="login-store-user"
+                  type="text"
+                  className="input"
+                  placeholder="Ej: 3132739519 o donpepe"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  autoComplete="username"
+                  required
+                />
               </div>
-              <div>
-                <h4 className="entry-role-title">Nuevo Ingreso / Mi Tienda</h4>
-                <p className="entry-role-sub">Para tenderos nuevos o tiendas ya activas</p>
-              </div>
-            </div>
-            <ul className="plan-feature-list">
-              <li>
-                <CheckCircle2 size={14} />
-                <span>Crea tu tienda en 10 segundos y guarda tus ventas, stock y fiados</span>
-              </li>
-              <li>
-                <CheckCircle2 size={14} />
-                <span>Inicia en Plan Básico o activa automáticamente el plan asignado por tu asesor</span>
-              </li>
-            </ul>
-            <button
-              type="button"
-              className="btn btn-primary btn-block"
-              disabled={loadingRole !== null}
-              onClick={() => handlePick('tienda')}
-            >
-              {loadingRole === 'tienda'
-                ? 'Conectando con Google...'
-                : 'Ingresar como Tienda (Google)'}
-            </button>
-          </div>
 
-          {/* Option 2: Administrator */}
-          <div className="entry-role-card admin">
-            <div className="entry-role-head">
-              <div className="entry-role-icon admin">
-                <ShieldCheck size={20} />
+              <div className="field" style={{ marginBottom: 4 }}>
+                <label htmlFor="login-store-pass">
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <KeyRound size={13} /> Clave de acceso
+                  </span>
+                </label>
+                <input
+                  id="login-store-pass"
+                  type="password"
+                  className="input"
+                  placeholder="Tu clave entregada por tu asesor"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                  required
+                />
               </div>
-              <div>
-                <h4 className="entry-role-title">Acceso Administrador</h4>
-                <p className="entry-role-sub">Exclusivo para el dueño de APPTIENDO</p>
+
+              <button
+                type="submit"
+                className="btn btn-primary btn-block"
+                disabled={loading}
+                style={{ padding: '12px 16px' }}
+              >
+                {loading ? 'Ingresando...' : 'Entrar a mi Tienda'}
+              </button>
+
+              <div
+                style={{
+                  textAlign: 'center',
+                  paddingTop: 10,
+                  borderTop: '1px solid var(--border-subtle)',
+                  fontSize: '0.78rem',
+                  color: 'var(--ink-secondary)',
+                }}
+              >
+                <p style={{ margin: '0 0 8px' }}>
+                  ¿Todavía no tienes usuario para tu tienda? Solicita tu acceso directamente:
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-wa btn-sm"
+                  onClick={() =>
+                    openWhatsapp(
+                      ADMIN_WHATSAPP,
+                      'Hola 👋 Quiero solicitar un usuario y clave para mi tienda en *APPTIENDO*.'
+                    )
+                  }
+                >
+                  <MessageCircle size={14} />
+                  Solicitar acceso por WhatsApp
+                </button>
               </div>
+            </form>
+          ) : (
+            <div className="entry-role-card admin">
+              <div className="entry-role-head">
+                <div className="entry-role-icon admin">
+                  <ShieldCheck size={20} />
+                </div>
+                <div>
+                  <h4 className="entry-role-title">Acceso Administrador</h4>
+                  <p className="entry-role-sub">
+                    Exclusivo para crear tiendas, asignar planes y administrar licencias
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-admin btn-block"
+                disabled={loading}
+                onClick={handleAdminClick}
+              >
+                {loading
+                  ? 'Conectando con Google...'
+                  : 'Ingresar como Administrador (Google)'}
+              </button>
             </div>
-            <ul className="plan-feature-list">
-              <li>
-                <CheckCircle2 size={14} />
-                <span>Crea perfiles de clientes y asigna planes Básico, Pro o Top + IA</span>
-              </li>
-              <li>
-                <CheckCircle2 size={14} />
-                <span>Activa, pausa licencias y usa el simulador comercial en vivo</span>
-              </li>
-            </ul>
-            <button
-              type="button"
-              className="btn btn-admin btn-block"
-              disabled={loadingRole !== null}
-              onClick={() => handlePick('admin')}
-            >
-              {loadingRole === 'admin'
-                ? 'Verificando administrador...'
-                : 'Ingresar como Administrador (Google)'}
-            </button>
-          </div>
+          )}
         </div>
       </div>
     </div>

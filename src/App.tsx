@@ -31,6 +31,7 @@ import {
   isEmbeddedPreview,
   logoutUser,
   OperationType,
+  signInStoreAccount,
   signInWithGoogle,
 } from './firebase';
 import type {
@@ -139,7 +140,12 @@ export function App() {
     return 'basico';
   }, [isAdmin, adminPreviewPlan, myAccessProfile]);
 
-  const isLicensePaused = Boolean(!isAdmin && myAccessProfile && !myAccessProfile.activo);
+  const isLicensePaused = Boolean(
+    user &&
+      profileResolved &&
+      !isAdmin &&
+      (!myAccessProfile || !myAccessProfile.activo)
+  );
 
   function showToast(text: string, waUrl?: string) {
     setToast({ text, waUrl });
@@ -244,12 +250,11 @@ export function App() {
             (err) => handleFirestoreError(err, OperationType.LIST, 'admin_notas_perfiles')
           )
         );
-      } else if (u.email) {
+      } else {
         setProfileResolved(false);
-        const emailKey = u.email.trim().toLowerCase();
         unsubs.push(
           onSnapshot(
-            doc(db, 'perfiles_acceso', emailKey),
+            doc(db, 'perfiles_acceso', u.uid),
             (snap) => {
               if (snap.exists()) {
                 setMyAccessProfile({
@@ -268,9 +273,6 @@ export function App() {
             }
           )
         );
-      } else {
-        setMyAccessProfile(null);
-        setProfileResolved(true);
       }
     });
 
@@ -413,39 +415,45 @@ export function App() {
 
   async function ensureSignedIn(): Promise<User | null> {
     if (auth.currentUser) return auth.currentUser;
+    setShowAuthModal(true);
+    return null;
+  }
+
+  async function handleStoreLogin(
+    username: string,
+    password: string
+  ): Promise<string | null> {
+    const res = await signInStoreAccount(username, password);
+    if (res.user) {
+      setAuthNotice(null);
+      setShowAuthModal(false);
+      setActiveTab('vender');
+      showToast('¡Bienvenido a tu tienda en APPTIENDO!');
+      return null;
+    }
+    return res.errorMessage || 'Usuario o clave incorrectos.';
+  }
+
+  async function handleAdminLogin(): Promise<void> {
     const res = await signInWithGoogle();
     if (res.user) {
       setAuthNotice(null);
       setShowAuthModal(false);
-      return res.user;
+      if (isAdminEmail(res.user.email)) {
+        setActiveTab('admin');
+        showToast('¡Bienvenido, Administrador! Panel de tiendas listo.');
+      } else {
+        setActiveTab('vender');
+        showToast('Esta cuenta de Google no es la del Administrador.');
+      }
+      return;
     }
     setAuthNotice({
       message:
         res.errorMessage ||
-        'Inicia sesión con Google para guardar las ventas y cartera de tu tienda.',
+        'No se pudo iniciar sesión como Administrador con Google.',
       needsBrowser: res.needsExternalBrowser || isEmbeddedPreview(),
     });
-    return null;
-  }
-
-  async function handleEntrySignIn(role: 'tienda' | 'admin') {
-    const u = await ensureSignedIn();
-    if (!u) return;
-    setShowAuthModal(false);
-    if (role === 'admin') {
-      if (isAdminEmail(u.email)) {
-        setActiveTab('admin');
-        showToast('¡Bienvenido, Administrador! Panel de perfiles y planes listo.');
-      } else {
-        setActiveTab('vender');
-        showToast(
-          'Ingresaste como Tienda. El acceso Administrador está reservado para el dueño de APPTIENDO.'
-        );
-      }
-    } else {
-      setActiveTab('vender');
-      showToast(`¡Bienvenido a APPTIENDO, ${u.displayName?.split(' ')[0] || 'Tendero'}!`);
-    }
   }
 
   const inventoryById = useMemo(
@@ -638,7 +646,9 @@ export function App() {
 
   // Admin handlers
   async function handleSavePerfil(data: {
-    email: string;
+    storeUid?: string;
+    usuario: string;
+    password?: string;
     nombreTienda: string;
     nombrePropietario: string;
     whatsapp: string;
@@ -647,20 +657,21 @@ export function App() {
     activo: boolean;
     notasAdmin: string;
     isEdit?: boolean;
-    createdAt?: string;
-  }) {
-    if (!user || !isAdmin) return false;
+  }): Promise<{ ok: boolean; usuario?: string; error?: string }> {
+    if (!user || !isAdmin) return { ok: false, error: 'Solo el administrador puede crear tiendas.' };
     try {
-      await savePerfilAcceso(user.uid, data);
+      const created = await savePerfilAcceso(user.uid, data);
       showToast(
         data.isEdit
-          ? `Perfil de ${data.nombreTienda} actualizado`
-          : `Perfil ${PLANS[data.plan].badge} creado para ${data.nombreTienda}`
+          ? `Tienda ${data.nombreTienda} actualizada`
+          : `Acceso creado para ${data.nombreTienda} (${PLANS[data.plan].badge})`
       );
-      return true;
-    } catch {
-      showToast('No se pudo guardar el perfil de tienda.');
-      return false;
+      return { ok: true, usuario: created.usuario };
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'No se pudo guardar el perfil de tienda.';
+      showToast(msg);
+      return { ok: false, error: msg };
     }
   }
 
@@ -810,7 +821,12 @@ export function App() {
                     referrerPolicy="no-referrer"
                   />
                 )}
-                <span className="hide-xs">{user.displayName?.split(' ')[0] || 'Mi cuenta'}</span>
+                <span className="hide-xs">
+                  {user.displayName?.split(' ')[0] ||
+                    myAccessProfile?.nombrePropietario?.split(' ')[0] ||
+                    myAccessProfile?.usuario ||
+                    'Mi tienda'}
+                </span>
                 <LogOut size={14} />
               </button>
             ) : (
@@ -929,20 +945,10 @@ export function App() {
       {authReady && !user && !authNotice && (
         <div className="status-banner info">
           <span>
-            Explora tus {(catalogStats?.total || 20250).toLocaleString('es-CO')} productos. Al
-            cobrar o guardar, inicia sesión con Google para respaldar tu tienda.
+            Explora el mostrador con {(catalogStats?.total || 20250).toLocaleString('es-CO')}{' '}
+            productos. Toca <strong>Entrar</strong> con el usuario y clave de tu tienda para
+            guardar ventas y fiados.
           </span>
-          {isEmbeddedPreview() && (
-            <a
-              href={getStandaloneBrowserUrl()}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="banner-link"
-            >
-              Abrir en el navegador
-              <ExternalLink size={14} />
-            </a>
-          )}
         </div>
       )}
 
@@ -951,10 +957,23 @@ export function App() {
           <section className="panel" style={{ maxWidth: 520, margin: '40px auto' }}>
             <div className="empty-state" style={{ padding: '42px 24px' }}>
               <ShieldCheck size={40} color="var(--amber)" />
-              <h3>Tu licencia de APPTIENDO está pausada</h3>
+              <h3>
+                {myAccessProfile
+                  ? 'Tu licencia de APPTIENDO está pausada'
+                  : 'Acceso reservado para tiendas registradas'}
+              </h3>
               <p>
-                Comunícate por WhatsApp con el administrador de APPTIENDO para reactivar el acceso
-                de <strong>{myAccessProfile?.nombreTienda}</strong>.
+                {myAccessProfile ? (
+                  <>
+                    Comunícate por WhatsApp con el administrador para reactivar el acceso de{' '}
+                    <strong>{myAccessProfile.nombreTienda}</strong>.
+                  </>
+                ) : (
+                  <>
+                    El acceso para tiendas debe ser creado y activado por el administrador de
+                    APPTIENDO. Solicita tu usuario y clave por WhatsApp.
+                  </>
+                )}
               </p>
               <button
                 type="button"
@@ -963,7 +982,9 @@ export function App() {
                 onClick={() =>
                   openWhatsapp(
                     ADMIN_WHATSAPP,
-                    `Hola 👋 Solicito reactivar la licencia de mi tienda *${myAccessProfile?.nombreTienda}* (${user?.email}).`
+                    myAccessProfile
+                      ? `Hola 👋 Solicito reactivar la licencia de mi tienda *${myAccessProfile.nombreTienda}* (usuario: ${myAccessProfile.usuario}).`
+                      : `Hola 👋 Quiero activar mi acceso de tienda en *APPTIENDO*.`
                   )
                 }
               >
@@ -1096,7 +1117,8 @@ export function App() {
       {showAuthModal && (
         <AuthModal
           onClose={() => setShowAuthModal(false)}
-          onSelectEntry={handleEntrySignIn}
+          onStoreLogin={handleStoreLogin}
+          onAdminLogin={handleAdminLogin}
           errorMessage={authNotice?.message}
           needsExternalBrowser={authNotice?.needsBrowser}
         />

@@ -1,8 +1,10 @@
 export type PlanTier = 'basico' | 'pro' | 'top';
 
 export interface PerfilAcceso {
-  id: string; // normalized lowercase email
-  email: string;
+  id: string; // Firebase Auth UID of the storekeeper
+  uid: string;
+  usuario: string; // Friendly login handle or WhatsApp number
+  authEmail: string; // Normalized Firebase Auth email
   nombreTienda: string;
   nombrePropietario: string;
   whatsapp: string;

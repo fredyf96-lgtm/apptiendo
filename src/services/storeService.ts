@@ -7,7 +7,12 @@ import {
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  db,
+  handleFirestoreError,
+  OperationType,
+  provisionStoreAuthAccount,
+} from '../firebase';
 import type {
   CartItem,
   Cliente,
@@ -458,7 +463,9 @@ export async function markWhatsappReminderSent(clienteId: string): Promise<void>
 export async function savePerfilAcceso(
   adminUid: string,
   data: {
-    email: string;
+    storeUid?: string;
+    usuario: string;
+    password?: string;
     nombreTienda: string;
     nombrePropietario: string;
     whatsapp: string;
@@ -467,16 +474,28 @@ export async function savePerfilAcceso(
     activo: boolean;
     notasAdmin: string;
     isEdit?: boolean;
-    createdAt?: string;
   }
-): Promise<void> {
-  const emailKey = data.email.trim().toLowerCase();
-  const path = `perfiles_acceso/${emailKey}`;
+): Promise<{ storeUid: string; usuario: string }> {
   const now = new Date().toISOString();
-  const batch = writeBatch(db);
 
-  const profileRef = doc(db, 'perfiles_acceso', emailKey);
-  const noteRef = doc(db, 'admin_notas_perfiles', emailKey);
+  let targetUid = data.storeUid || '';
+  let resolvedUsuario = data.usuario.trim().toLowerCase();
+  let resolvedAuthEmail = '';
+
+  if (!data.isEdit) {
+    const provisioned = await provisionStoreAuthAccount(
+      data.usuario,
+      data.password || ''
+    );
+    targetUid = provisioned.uid;
+    resolvedUsuario = provisioned.usuario;
+    resolvedAuthEmail = provisioned.authEmail;
+  }
+
+  const path = `perfiles_acceso/${targetUid}`;
+  const batch = writeBatch(db);
+  const profileRef = doc(db, 'perfiles_acceso', targetUid);
+  const noteRef = doc(db, 'admin_notas_perfiles', targetUid);
 
   if (data.isEdit) {
     batch.update(profileRef, {
@@ -490,7 +509,9 @@ export async function savePerfilAcceso(
     });
   } else {
     batch.set(profileRef, {
-      email: emailKey.slice(0, 320),
+      uid: targetUid.slice(0, 128),
+      usuario: resolvedUsuario.slice(0, 100),
+      authEmail: resolvedAuthEmail.slice(0, 320),
       nombreTienda: data.nombreTienda.trim().slice(0, 100),
       nombrePropietario: data.nombrePropietario.trim().slice(0, 100),
       whatsapp: normalizeWhatsappCO(data.whatsapp).slice(0, 20),
@@ -504,13 +525,14 @@ export async function savePerfilAcceso(
   }
 
   batch.set(noteRef, {
-    email: emailKey.slice(0, 320),
+    uid: targetUid.slice(0, 128),
     notasAdmin: data.notasAdmin.trim().slice(0, 250),
     updatedAt: now,
   });
 
   try {
     await batch.commit();
+    return { storeUid: targetUid, usuario: resolvedUsuario };
   } catch (err) {
     handleFirestoreError(
       err,
@@ -547,11 +569,11 @@ export async function togglePerfilActivo(perfil: PerfilAcceso): Promise<void> {
   }
 }
 
-export async function deletePerfilAcceso(emailKey: string): Promise<void> {
-  const path = `perfiles_acceso/${emailKey}`;
+export async function deletePerfilAcceso(storeUid: string): Promise<void> {
+  const path = `perfiles_acceso/${storeUid}`;
   const batch = writeBatch(db);
-  batch.delete(doc(db, 'perfiles_acceso', emailKey));
-  batch.delete(doc(db, 'admin_notas_perfiles', emailKey));
+  batch.delete(doc(db, 'perfiles_acceso', storeUid));
+  batch.delete(doc(db, 'admin_notas_perfiles', storeUid));
   try {
     await batch.commit();
   } catch (err) {

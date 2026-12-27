@@ -1,7 +1,9 @@
-import { initializeApp } from 'firebase/app';
+import { deleteApp, initializeApp } from 'firebase/app';
 import {
+  createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   type User,
@@ -79,6 +81,29 @@ export function isEmbeddedPreview(): boolean {
   }
 }
 
+/**
+ * Converts a friendly storekeeper username or Colombian WhatsApp number
+ * (e.g. "3132739519" or "donpepe") into a normalized Firebase Auth email.
+ */
+export function normalizeStoreUsername(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed.includes('@')) {
+    return trimmed;
+  }
+  const clean = trimmed
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9._-]/g, '');
+  return clean;
+}
+
+export function storeUsernameToAuthEmail(raw: string): string {
+  const clean = normalizeStoreUsername(raw);
+  if (!clean) return '';
+  if (clean.includes('@')) return clean;
+  return `${clean}@tienda.apptiendo.app`;
+}
+
 export interface SignInResult {
   user: User | null;
   needsExternalBrowser?: boolean;
@@ -123,6 +148,106 @@ export async function signInWithGoogle(): Promise<SignInResult> {
       errorMessage:
         err instanceof Error ? err.message : 'No se pudo iniciar sesión con Google.',
     };
+  }
+}
+
+export async function signInStoreAccount(
+  usernameOrPhone: string,
+  password: string
+): Promise<SignInResult> {
+  const authEmail = storeUsernameToAuthEmail(usernameOrPhone);
+  if (!authEmail || !password) {
+    return {
+      user: null,
+      errorMessage: 'Ingresa tu usuario (o celular) y tu clave de acceso.',
+    };
+  }
+
+  try {
+    const cred = await signInWithEmailAndPassword(auth, authEmail, password);
+    return { user: cred.user };
+  } catch (err: unknown) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+    if (
+      code === 'auth/invalid-credential' ||
+      code === 'auth/wrong-password' ||
+      code === 'auth/user-not-found' ||
+      code === 'auth/invalid-email'
+    ) {
+      return {
+        user: null,
+        errorMessage:
+          'Usuario o clave incorrectos. Verifica los datos que te entregó el administrador.',
+      };
+    }
+    if (code === 'auth/too-many-requests') {
+      return {
+        user: null,
+        errorMessage:
+          'Demasiados intentos seguidos. Espera un minuto e intenta de nuevo.',
+      };
+    }
+    return {
+      user: null,
+      errorMessage: 'No se pudo iniciar sesión. Intenta de nuevo en unos segundos.',
+    };
+  }
+}
+
+/**
+ * Provisions a new storekeeper Firebase Auth account using an isolated secondary
+ * Firebase App instance so the Admin's own Google session is never disrupted.
+ */
+export async function provisionStoreAuthAccount(
+  usernameOrPhone: string,
+  password: string
+): Promise<{ uid: string; usuario: string; authEmail: string }> {
+  const usuario = normalizeStoreUsername(usernameOrPhone);
+  const authEmail = storeUsernameToAuthEmail(usuario);
+  if (!usuario || usuario.length < 3) {
+    throw new Error('El usuario o celular debe tener al menos 3 caracteres.');
+  }
+  if (!password || password.length < 6) {
+    throw new Error('La clave debe tener al menos 6 caracteres.');
+  }
+
+  const secondaryName = `admin-prov-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const secondaryApp = initializeApp(firebaseConfig, secondaryName);
+  const secondaryAuth = getAuth(secondaryApp);
+
+  try {
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, authEmail, password);
+    const uid = cred.user.uid;
+    await signOut(secondaryAuth);
+    return { uid, usuario, authEmail };
+  } catch (err: unknown) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+    if (code === 'auth/email-already-in-use') {
+      throw new Error(
+        `El usuario "${usuario}" ya está registrado. Elige otro usuario o celular.`
+      );
+    }
+    if (code === 'auth/weak-password') {
+      throw new Error('La clave es muy débil. Usa al menos 6 caracteres.');
+    }
+    if (code === 'auth/invalid-email') {
+      throw new Error('Usuario inválido. Usa solo letras, números o un correo válido.');
+    }
+    throw new Error(
+      err instanceof Error ? err.message : 'No se pudo crear el usuario de la tienda.'
+    );
+  } finally {
+    try {
+      await deleteApp(secondaryApp);
+    } catch {
+      // ignore cleanup error
+    }
   }
 }
 
