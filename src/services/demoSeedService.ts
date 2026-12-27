@@ -18,6 +18,7 @@ function isoDaysAgo(daysAgo: number, hour: number, minute = 15): string {
 
 export async function clearAdminDemoStore(uid: string): Promise<void> {
   const collectionsToClear = [
+    'cierres_caja',
     'movimientos_cartera',
     'ventas',
     'clientes',
@@ -402,6 +403,8 @@ export async function seedAdminDemoStore(uid: string): Promise<void> {
       clienteWhatsapp: client ? client.whatsapp : '',
       whatsappEnviado: Boolean(client),
       nota: '',
+      operadorNombre: s.hour < 14 ? 'Marta' : 'Dueño',
+      operadorRol: s.hour < 14 ? 'cajero' : 'dueno',
       createdAt: isoDaysAgo(s.daysAgo, s.hour, s.minute),
     });
   }

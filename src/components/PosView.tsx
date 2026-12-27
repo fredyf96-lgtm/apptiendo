@@ -49,6 +49,7 @@ interface PosViewProps {
     whatsappUrl?: string;
   }>;
   savingSale: boolean;
+  operadorNombre?: string;
 }
 
 interface SellableItem extends DrilldownSelection {
@@ -65,6 +66,7 @@ export const PosView: React.FC<PosViewProps> = ({
   staples,
   onCompleteSale,
   savingSale,
+  operadorNombre,
 }) => {
   const [searchText, setSearchText] = useState('');
   const [resultLimit, setResultLimit] = useState(24);
@@ -380,6 +382,7 @@ export const PosView: React.FC<PosViewProps> = ({
           metodoPago,
           saldoFiadoActual: res.saldoFiadoActual,
           fechaIso: res.createdAt || new Date().toISOString(),
+          operadorNombre,
         });
         openWhatsapp(normalizedPhone, msg);
       }
@@ -644,17 +647,22 @@ export const PosView: React.FC<PosViewProps> = ({
       )}
 
       {normalizedPhone.length >= 7 && (
-        <label className="wa-toggle">
-          <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-            <MessageCircle size={17} />
-            Enviar recibo por WhatsApp
-          </span>
-          <input
-            type="checkbox"
-            checked={sendWhatsapp}
-            onChange={(e) => setSendWhatsapp(e.target.checked)}
-          />
-        </label>
+        <div style={{ marginBottom: 10 }}>
+          <label className="wa-toggle" style={{ marginBottom: 4 }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+              <MessageCircle size={17} />
+              Enviar recibo por WhatsApp
+            </span>
+            <input
+              type="checkbox"
+              checked={sendWhatsapp}
+              onChange={(e) => setSendWhatsapp(e.target.checked)}
+            />
+          </label>
+          <div style={{ fontSize: '0.7rem', color: 'var(--ink-muted)', padding: '0 4px' }}>
+            Incluye aviso legal de tratamiento de datos (Ley 1581 de 2012).
+          </div>
+        </div>
       )}
 
       {formError && (

@@ -31,6 +31,7 @@ interface InventarioViewProps {
   }) => Promise<boolean>;
   onAdjustStock: (item: ProductoInventario, delta: number) => Promise<void>;
   onDeleteItem: (itemId: string) => Promise<void>;
+  canDelete?: boolean;
 }
 
 const QUICK_ADD_PACKS = [0, 1, 6, 12, 24, 30];
@@ -41,6 +42,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
   onSaveItem,
   onAdjustStock,
   onDeleteItem,
+  canDelete = true,
 }) => {
   // Unified agile text search (same fast experience as Facturar)
   const [searchText, setSearchText] = useState('');
@@ -571,14 +573,16 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                           </div>
                         </td>
                         <td>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => onDeleteItem(item.id)}
-                            aria-label={`Eliminar ${item.nombre}`}
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={() => onDeleteItem(item.id)}
+                              aria-label={`Eliminar ${item.nombre}`}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );

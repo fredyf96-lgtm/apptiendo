@@ -4298,3 +4298,334 @@ body,
     min-width: 0;
   }
 }
+
+/* =========================================================
+   Dueño / Cajero Operator Switcher, Cierre de Caja & Auditoría
+   ========================================================= */
+
+.mobile-top-nav.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.operador-switch-btn {
+  border: 1px solid var(--border-strong);
+  background: #fff;
+  color: var(--ink-primary);
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: all 0.14s ease;
+}
+
+.operador-switch-btn.dueno {
+  background: var(--brand-emerald-soft);
+  border-color: rgba(15, 110, 79, 0.3);
+  color: var(--brand-emerald-dark);
+}
+
+.operador-switch-btn.cajero {
+  background: var(--sky-soft);
+  border-color: rgba(2, 132, 199, 0.35);
+  color: var(--sky-ink);
+}
+
+.topbar-cierre-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cajero-mode-bar {
+  background: #0c4a6e;
+  color: #f0f9ff;
+  font-size: 0.78rem;
+}
+
+@media (max-width: 680px) {
+  .topbar-cierre-btn {
+    padding: 6px 8px;
+    font-size: 0.74rem;
+    gap: 3px;
+  }
+
+  .cierre-label-full {
+    display: none;
+  }
+}
+
+/* Operador Modal */
+.operador-option {
+  width: 100%;
+  border: 1.5px solid var(--border-subtle);
+  background: #fff;
+  border-radius: 14px;
+  padding: 12px 13px;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  transition: all 0.14s ease;
+}
+
+.operador-option:hover {
+  border-color: var(--brand-emerald);
+  background: #f7fcf9;
+}
+
+.operador-option.active {
+  border-color: var(--brand-emerald);
+  background: var(--brand-emerald-soft);
+}
+
+.operador-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.operador-avatar.dueno {
+  background: var(--brand-emerald);
+  color: #fff;
+}
+
+.operador-avatar.cajero {
+  background: var(--sky-soft);
+  color: var(--sky-ink);
+}
+
+.operador-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.operador-info strong {
+  font-size: 0.9rem;
+  color: var(--ink-primary);
+}
+
+.operador-info span {
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+  line-height: 1.3;
+}
+
+.operador-security-note {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 11px;
+  padding: 10px 12px;
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.38;
+}
+
+.pin-verify-box {
+  background: var(--bg-elevated);
+  border: 1.5px solid rgba(15, 110, 79, 0.25);
+  border-radius: 14px;
+  padding: 16px;
+}
+
+.pin-input {
+  font-size: 1.4rem;
+  font-weight: 800;
+  letter-spacing: 0.35em;
+  text-align: center;
+  padding: 12px;
+}
+
+/* TiendaModal Team Config */
+.team-config-box {
+  background: var(--bg-elevated);
+  border: 1.5px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 12px 13px;
+  margin-top: 6px;
+}
+
+.team-config-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  margin-bottom: 10px;
+}
+
+.cajero-chip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cajero-chip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: #fff;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  font-size: 0.83rem;
+  font-weight: 700;
+}
+
+/* Cierre de Caja Modal */
+.cierre-modal-card {
+  max-width: 520px;
+}
+
+.cierre-scope-box {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.cierre-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.cierre-stat {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cierre-stat.highlight {
+  background: var(--brand-emerald-soft);
+  border-color: rgba(15, 110, 79, 0.3);
+}
+
+.cierre-stat span {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.cierre-stat strong {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.cierre-stat small {
+  font-size: 0.69rem;
+  color: var(--brand-emerald-dark);
+  font-weight: 600;
+}
+
+.cierre-diff-banner {
+  margin-top: 8px;
+  border-radius: 11px;
+  padding: 10px 12px;
+  font-size: 0.8rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cierre-diff-banner.ok {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.cierre-diff-banner.warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.cierre-diff-banner.late {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+/* Auditoría Panel (Owner only) */
+.audit-op-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.audit-op-card {
+  background: var(--bg-elevated);
+  border: 1.5px solid var(--border-subtle);
+  border-radius: 13px;
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.audit-op-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.operador-pill-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+
+.operador-pill-mini.dueno {
+  background: var(--brand-emerald-soft);
+  color: var(--brand-emerald-dark);
+}
+
+.operador-pill-mini.cajero {
+  background: var(--sky-soft);
+  color: var(--sky-ink);
+}
+
+.audit-op-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 0.74rem;
+  color: var(--ink-secondary);
+}
+
+.audit-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.audit-event-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 11px;
+}

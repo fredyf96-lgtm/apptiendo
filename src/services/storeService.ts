@@ -15,8 +15,10 @@ import {
 } from '../firebase';
 import type {
   CartItem,
+  CierreCaja,
   Cliente,
   MetodoPago,
+  OperadorRol,
   PerfilAcceso,
   PlanTier,
   ProductoInventario,
@@ -24,12 +26,29 @@ import type {
   VentaItem,
 } from '../types';
 import { normalizeWhatsappCO } from '../utils/format';
+import { hashOwnerPin, isSha256Hex } from '../utils/pinHash';
 
 export async function saveTiendaConfig(
   uid: string,
   config: Omit<TiendaConfig, 'ownerId' | 'updatedAt'>
 ): Promise<void> {
   const path = `tiendas/${uid}`;
+  let safePinHash = '';
+  const rawPin = (config.pinDueno || '').trim();
+  if (isSha256Hex(rawPin)) {
+    safePinHash = rawPin;
+  } else if (rawPin) {
+    safePinHash = await hashOwnerPin(uid, rawPin);
+  }
+  const safeCajeros = (config.cajeros || [])
+    .filter((c) => c && c.nombre && c.nombre.trim().length > 0)
+    .slice(0, 15)
+    .map((c, idx) => ({
+      id: (c.id || `caj-${idx + 1}`).trim().slice(0, 60),
+      nombre: c.nombre.trim().slice(0, 60),
+      activo: Boolean(c.activo),
+    }));
+
   try {
     await setDoc(
       doc(db, 'tiendas', uid),
@@ -38,6 +57,9 @@ export async function saveTiendaConfig(
         nombreNegocio: config.nombreNegocio.trim().slice(0, 100) || 'Mi Tienda',
         nombrePropietario: config.nombrePropietario.trim().slice(0, 100),
         whatsappTienda: normalizeWhatsappCO(config.whatsappTienda).slice(0, 20),
+        whatsappDueno: normalizeWhatsappCO(config.whatsappDueno || config.whatsappTienda).slice(0, 20),
+        pinDueno: safePinHash,
+        cajeros: safeCajeros,
         ciudad: config.ciudad.trim().slice(0, 80),
         metaDiaria: Math.max(0, Math.round(Number(config.metaDiaria) || 0)),
         mensajePieRecibo: config.mensajePieRecibo.trim().slice(0, 200),
@@ -196,6 +218,8 @@ export async function registerSale(params: {
   customerNameInput: string;
   whatsappEnviado: boolean;
   nota?: string;
+  operadorNombre?: string;
+  operadorRol?: OperadorRol;
 }): Promise<RegisterSaleResult> {
   const {
     uid,
@@ -208,6 +232,8 @@ export async function registerSale(params: {
     customerNameInput,
     whatsappEnviado,
     nota = '',
+    operadorNombre = 'Dueño',
+    operadorRol = 'dueno',
   } = params;
 
   const now = new Date().toISOString();
@@ -318,6 +344,8 @@ export async function registerSale(params: {
     }
   }
 
+  const safeOpName = (operadorNombre || 'Dueño').trim().slice(0, 80);
+
   batch.set(ventaRef, {
     ownerId: uid,
     items: ventaItems,
@@ -329,6 +357,8 @@ export async function registerSale(params: {
     clienteWhatsapp: cleanPhone.slice(0, 20),
     whatsappEnviado,
     nota: nota.trim().slice(0, 200),
+    operadorNombre: safeOpName,
+    operadorRol,
     createdAt: now,
   });
 
@@ -349,6 +379,8 @@ export async function registerSale(params: {
       metodo: 'fiado',
       detalle,
       ventaId: ventaRef.id,
+      operadorNombre: safeOpName,
+      operadorRol,
       createdAt: now,
     });
   }
@@ -374,8 +406,18 @@ export async function registerAbono(params: {
   monto: number;
   metodo: 'efectivo' | 'transferencia';
   nota?: string;
+  operadorNombre?: string;
+  operadorRol?: OperadorRol;
 }): Promise<{ saldoRestante: number; createdAt: string }> {
-  const { uid, cliente, monto, metodo, nota } = params;
+  const {
+    uid,
+    cliente,
+    monto,
+    metodo,
+    nota,
+    operadorNombre = 'Dueño',
+    operadorRol = 'dueno',
+  } = params;
   const safeMonto = Math.max(1, Math.round(monto));
   const saldoRestante = Math.max(0, cliente.saldoDeuda - safeMonto);
   const now = new Date().toISOString();
@@ -402,6 +444,8 @@ export async function registerAbono(params: {
       `Abono recibido (${metodo === 'efectivo' ? 'efectivo' : 'transferencia'})`
     ).slice(0, 300),
     ventaId: '',
+    operadorNombre: (operadorNombre || 'Dueño').trim().slice(0, 80),
+    operadorRol,
     createdAt: now,
   });
 
@@ -418,8 +462,17 @@ export async function registerManualFiado(params: {
   cliente: Cliente;
   monto: number;
   detalle: string;
+  operadorNombre?: string;
+  operadorRol?: OperadorRol;
 }): Promise<{ saldoResultante: number; createdAt: string }> {
-  const { uid, cliente, monto, detalle } = params;
+  const {
+    uid,
+    cliente,
+    monto,
+    detalle,
+    operadorNombre = 'Dueño',
+    operadorRol = 'dueno',
+  } = params;
   const safeMonto = Math.max(1, Math.round(monto));
   const saldoResultante = cliente.saldoDeuda + safeMonto;
   const now = new Date().toISOString();
@@ -443,6 +496,8 @@ export async function registerManualFiado(params: {
     metodo: 'fiado',
     detalle: (detalle.trim() || 'Fiado registrado').slice(0, 300),
     ventaId: '',
+    operadorNombre: (operadorNombre || 'Dueño').trim().slice(0, 80),
+    operadorRol,
     createdAt: now,
   });
 
@@ -451,6 +506,37 @@ export async function registerManualFiado(params: {
     return { saldoResultante, createdAt: now };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `clientes/${cliente.id}`);
+  }
+}
+
+export async function registerCierreCaja(
+  uid: string,
+  cierre: Omit<CierreCaja, 'id' | 'ownerId'>
+): Promise<{ id: string; createdAt: string }> {
+  const now = cierre.createdAt || new Date().toISOString();
+  try {
+    const ref = await addDoc(collection(db, 'cierres_caja'), {
+      ownerId: uid,
+      operadorNombre: (cierre.operadorNombre || 'Dueño').trim().slice(0, 80),
+      operadorRol: cierre.operadorRol === 'cajero' ? 'cajero' : 'dueno',
+      numVentas: Math.max(0, Math.round(cierre.numVentas || 0)),
+      totalVentas: Math.max(0, Math.round(cierre.totalVentas || 0)),
+      ventasEfectivo: Math.max(0, Math.round(cierre.ventasEfectivo || 0)),
+      ventasTransferencia: Math.max(0, Math.round(cierre.ventasTransferencia || 0)),
+      ventasFiado: Math.max(0, Math.round(cierre.ventasFiado || 0)),
+      abonosEfectivo: Math.max(0, Math.round(cierre.abonosEfectivo || 0)),
+      abonosTransferencia: Math.max(0, Math.round(cierre.abonosTransferencia || 0)),
+      efectivoEsperado: Math.max(0, Math.round(cierre.efectivoEsperado || 0)),
+      efectivoContado: Math.max(0, Math.round(cierre.efectivoContado || 0)),
+      diferenciaCaja: Math.round(cierre.diferenciaCaja || 0),
+      carteraTotal: Math.max(0, Math.round(cierre.carteraTotal || 0)),
+      observacion: (cierre.observacion || '').trim().slice(0, 300),
+      enviadoDuenoWhatsapp: Boolean(cierre.enviadoDuenoWhatsapp),
+      createdAt: now,
+    });
+    return { id: ref.id, createdAt: now };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, 'cierres_caja');
   }
 }
 

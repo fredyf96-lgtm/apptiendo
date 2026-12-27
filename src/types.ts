@@ -1,5 +1,19 @@
 export type PlanTier = 'basico' | 'pro' | 'top';
 
+export type OperadorRol = 'dueno' | 'cajero';
+
+export interface CajeroPerfil {
+  id: string;
+  nombre: string;
+  activo: boolean;
+}
+
+export interface OperadorActivo {
+  id: string;
+  nombre: string;
+  rol: OperadorRol;
+}
+
 export interface PerfilAcceso {
   id: string; // Firebase Auth UID of the storekeeper
   uid: string;
@@ -41,6 +55,9 @@ export interface TiendaConfig {
   nombreNegocio: string;
   nombrePropietario: string;
   whatsappTienda: string;
+  whatsappDueno?: string;
+  pinDueno?: string;
+  cajeros?: CajeroPerfil[];
   ciudad: string;
   metaDiaria: number;
   mensajePieRecibo: string;
@@ -101,6 +118,8 @@ export interface Venta {
   clienteWhatsapp: string;
   whatsappEnviado: boolean;
   nota: string;
+  operadorNombre?: string;
+  operadorRol?: OperadorRol;
   createdAt: string;
 }
 
@@ -116,6 +135,29 @@ export interface MovimientoCartera {
   metodo: 'fiado' | 'efectivo' | 'transferencia';
   detalle: string;
   ventaId: string;
+  operadorNombre?: string;
+  operadorRol?: OperadorRol;
+  createdAt: string;
+}
+
+export interface CierreCaja {
+  id: string;
+  ownerId: string;
+  operadorNombre: string;
+  operadorRol: OperadorRol;
+  numVentas: number;
+  totalVentas: number;
+  ventasEfectivo: number;
+  ventasTransferencia: number;
+  ventasFiado: number;
+  abonosEfectivo: number;
+  abonosTransferencia: number;
+  efectivoEsperado: number;
+  efectivoContado: number;
+  diferenciaCaja: number;
+  carteraTotal: number;
+  observacion: string;
+  enviadoDuenoWhatsapp: boolean;
   createdAt: string;
 }
 

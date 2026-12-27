@@ -19,6 +19,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import type {
+  CierreCaja,
   Cliente,
   MovimientoCartera,
   PlanTier,
@@ -35,6 +36,7 @@ import {
   type ReportPeriodKey,
   type SalesDashboardPdfPayload,
 } from '../utils/reportPdf';
+import { AuditoriaPanel } from './AuditoriaPanel';
 import {
   BrandSalesChart,
   CategorySalesChart,
@@ -57,9 +59,11 @@ interface IndicadoresViewProps {
   inventario: ProductoInventario[];
   clientes: Cliente[];
   movimientos: MovimientoCartera[];
+  cierres: CierreCaja[];
   onGoToFiados: () => void;
   onGoToInventario: () => void;
   onOpenAiCoach: () => void;
+  onOpenCierreModal: () => void;
 }
 
 const FIXED_PERIOD_META: Record<
@@ -122,9 +126,11 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
   inventario,
   clientes,
   movimientos,
+  cierres,
   onGoToFiados,
   onGoToInventario,
   onOpenAiCoach,
+  onOpenCierreModal,
 }) => {
   const [period, setPeriod] = useState<ReportPeriodKey>('7d');
 
@@ -1409,6 +1415,15 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
           </div>
         </section>
       </div>
+
+      {/* Owner Daily Audit & Cash Close History */}
+      <AuditoriaPanel
+        tienda={tienda}
+        ventas={ventas}
+        movimientos={movimientos}
+        cierres={cierres}
+        onOpenCierreModal={onOpenCierreModal}
+      />
 
       {/* Recent Sales Log (Strictly Last 10) */}
       <section className="panel" style={{ marginTop: 16 }}>

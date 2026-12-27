@@ -14,6 +14,7 @@ import {
   Boxes,
   Crown,
   ExternalLink,
+  Lock,
   LogIn,
   LogOut,
   MessageCircle,
@@ -22,6 +23,7 @@ import {
   ShoppingBag,
   Sparkles,
   Store,
+  UserCheck,
 } from 'lucide-react';
 import {
   auth,
@@ -38,9 +40,11 @@ import type {
   CartItem,
   CatalogProduct,
   CatalogStats,
+  CierreCaja,
   Cliente,
   MetodoPago,
   MovimientoCartera,
+  OperadorActivo,
   PerfilAcceso,
   PlanTier,
   ProductoInventario,
@@ -59,6 +63,7 @@ import {
   deletePerfilAcceso,
   markWhatsappReminderSent,
   registerAbono,
+  registerCierreCaja,
   registerManualFiado,
   registerSale,
   saveCliente,
@@ -78,6 +83,8 @@ import { AdminView } from './components/AdminView';
 import { AuthModal } from './components/AuthModal';
 import { PitchModal } from './components/PitchModal';
 import { TiendaModal } from './components/TiendaModal';
+import { OperadorModal } from './components/OperadorModal';
+import { CierreCajaModal } from './components/CierreCajaModal';
 import { TenderoAiModal } from './analyst/TenderoAiModal';
 import { clearAdminDemoStore, seedAdminDemoStore } from './services/demoSeedService';
 
@@ -110,6 +117,14 @@ export function App() {
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [ventas, setVentas] = useState<Venta[]>([]);
   const [movimientos, setMovimientos] = useState<MovimientoCartera[]>([]);
+  const [cierres, setCierres] = useState<CierreCaja[]>([]);
+
+  // Store internal role (Dueño vs Cajero)
+  const [operador, setOperador] = useState<OperadorActivo>({
+    id: 'dueno',
+    nombre: 'Dueño',
+    rol: 'dueno',
+  });
 
   // Commercial plans & Admin state
   const [myAccessProfile, setMyAccessProfile] = useState<PerfilAcceso | null>(null);
@@ -120,6 +135,8 @@ export function App() {
 
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showPitchModal, setShowPitchModal] = useState(false);
+  const [showOperadorModal, setShowOperadorModal] = useState(false);
+  const [showCierreModal, setShowCierreModal] = useState(false);
   const [loadingDemo, setLoadingDemo] = useState(false);
   const [onboardingTienda, setOnboardingTienda] = useState(false);
   const [showTiendaModal, setShowTiendaModal] = useState(false);
@@ -128,6 +145,7 @@ export function App() {
   const [toast, setToast] = useState<{ text: string; waUrl?: string } | null>(null);
 
   const isAdmin = isAdminEmail(user?.email);
+  const isOwnerMode = operador.rol === 'dueno';
 
   const allProfiles = useMemo<PerfilAcceso[]>(
     () =>
@@ -294,6 +312,7 @@ export function App() {
       setClientes([]);
       setVentas([]);
       setMovimientos([]);
+      setCierres([]);
       return;
     }
 
@@ -389,6 +408,22 @@ export function App() {
       )
     );
 
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'cierres_caja'), where('ownerId', '==', u.uid)),
+        (snap) => {
+          const list: CierreCaja[] = snap.docs
+            .map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<CierreCaja, 'id'>),
+            }))
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          setCierres(list);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'cierres_caja')
+      )
+    );
+
     return () => {
       for (const unsub of unsubs) {
         try {
@@ -399,6 +434,58 @@ export function App() {
       }
     };
   }, [user, profileResolved, isLicensePaused]);
+
+  // Restore saved store operator profile per UID
+  useEffect(() => {
+    if (!user) {
+      setOperador({ id: 'dueno', nombre: 'Dueño', rol: 'dueno' });
+      return;
+    }
+    try {
+      const saved = localStorage.getItem(`apptiendo_op_${user.uid}`);
+      if (saved) {
+        const parsed = JSON.parse(saved) as OperadorActivo;
+        if (parsed && (parsed.rol === 'dueno' || parsed.rol === 'cajero') && parsed.nombre) {
+          setOperador(parsed);
+          return;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setOperador({
+      id: 'dueno',
+      nombre: tienda.nombrePropietario?.trim() || 'Dueño',
+      rol: 'dueno',
+    });
+  }, [user]);
+
+  // Guard restricted tabs when in Cajero mode
+  useEffect(() => {
+    if (!isOwnerMode && (activeTab === 'indicadores' || activeTab === 'admin')) {
+      setActiveTab('vender');
+    }
+  }, [isOwnerMode, activeTab]);
+
+  function handleSelectOperador(nextOp: OperadorActivo) {
+    setOperador(nextOp);
+    if (user) {
+      try {
+        localStorage.setItem(`apptiendo_op_${user.uid}`, JSON.stringify(nextOp));
+      } catch {
+        // ignore
+      }
+    }
+    if (nextOp.rol === 'cajero') {
+      if (activeTab === 'indicadores' || activeTab === 'admin') {
+        setActiveTab('vender');
+      }
+      setShowAiModal(false);
+      showToast(`Modo Cajero activo: ${nextOp.nombre}`);
+    } else {
+      showToast(`Modo Dueño desbloqueado (${nextOp.nombre})`);
+    }
+  }
 
   // Merge store display name from admin-assigned profile if store hasn't customized yet
   const resolvedTienda = useMemo<TiendaConfig>(() => {
@@ -507,6 +594,8 @@ export function App() {
         whatsappInput: payload.whatsappInput,
         customerNameInput: payload.customerNameInput,
         whatsappEnviado: payload.sendWhatsapp,
+        operadorNombre: operador.nombre,
+        operadorRol: operador.rol,
       });
       showToast(
         payload.metodoPago === 'fiado'
@@ -535,7 +624,12 @@ export function App() {
     const u = await ensureSignedIn();
     if (!u) return { ok: false };
     try {
-      const res = await registerAbono({ uid: u.uid, ...params });
+      const res = await registerAbono({
+        uid: u.uid,
+        ...params,
+        operadorNombre: operador.nombre,
+        operadorRol: operador.rol,
+      });
       showToast(`Abono de ${formatCOP(params.monto)} registrado`);
       return { ok: true, ...res };
     } catch {
@@ -552,12 +646,32 @@ export function App() {
     const u = await ensureSignedIn();
     if (!u) return false;
     try {
-      await registerManualFiado({ uid: u.uid, ...params });
+      await registerManualFiado({
+        uid: u.uid,
+        ...params,
+        operadorNombre: operador.nombre,
+        operadorRol: operador.rol,
+      });
       showToast(`Fiado de ${formatCOP(params.monto)} sumado a ${params.cliente.nombre}`);
       return true;
     } catch {
       showToast('Error al anotar el fiado.');
       return false;
+    }
+  }
+
+  async function handleConfirmCierreCaja(
+    cierre: Omit<CierreCaja, 'id' | 'ownerId'>
+  ): Promise<{ ok: boolean; createdAt?: string }> {
+    const u = await ensureSignedIn();
+    if (!u) return { ok: false };
+    try {
+      const res = await registerCierreCaja(u.uid, cierre);
+      showToast('✅ Cierre confirmado y enviado al WhatsApp del Dueño');
+      return { ok: true, createdAt: res.createdAt };
+    } catch {
+      showToast('No se pudo guardar el cierre de caja. Intenta nuevamente.');
+      return { ok: false };
     }
   }
 
@@ -755,7 +869,13 @@ export function App() {
     }
   }
 
-  const canUseAiCoach = hasPlanAccess(effectivePlan, 'top');
+  const canUseAiCoach = hasPlanAccess(effectivePlan, 'top') && isOwnerMode;
+
+  const mobileNavColsClass = isOwnerMode
+    ? isAdmin
+      ? 'cols-5'
+      : 'cols-4'
+    : 'cols-3';
 
   return (
     <div className="app-shell">
@@ -775,7 +895,23 @@ export function App() {
                   {effectivePlan === 'pro' && <Sparkles size={10} />}
                   {PLANS[effectivePlan].badge}
                 </span>
-                <span className="brand-subtitle">APPTIENDO · Mi Tienda</span>
+                {user && !isLicensePaused && (
+                  <button
+                    type="button"
+                    className={`operador-switch-btn ${operador.rol}`}
+                    onClick={() => setShowOperadorModal(true)}
+                    title="Cambiar entre perfil Dueño y Cajero"
+                  >
+                    {operador.rol === 'dueno' ? (
+                      <ShieldCheck size={11} />
+                    ) : (
+                      <UserCheck size={11} />
+                    )}
+                    <span>
+                      {operador.rol === 'dueno' ? 'Dueño' : `Cajero: ${operador.nombre}`}
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -808,15 +944,17 @@ export function App() {
               <Boxes size={16} />
               Inventario
             </button>
-            <button
-              type="button"
-              className={`nav-tab ${activeTab === 'indicadores' ? 'active' : ''}`}
-              onClick={() => setActiveTab('indicadores')}
-            >
-              <BarChart3 size={16} />
-              Reportes
-            </button>
-            {isAdmin && (
+            {isOwnerMode && (
+              <button
+                type="button"
+                className={`nav-tab ${activeTab === 'indicadores' ? 'active' : ''}`}
+                onClick={() => setActiveTab('indicadores')}
+              >
+                <BarChart3 size={16} />
+                Reportes
+              </button>
+            )}
+            {isAdmin && isOwnerMode && (
               <button
                 type="button"
                 className={`nav-tab ${activeTab === 'admin' ? 'active' : ''}`}
@@ -832,6 +970,17 @@ export function App() {
           </nav>
 
           <div className="topbar-actions">
+            {user && !isLicensePaused && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm topbar-cierre-btn"
+                onClick={() => setShowCierreModal(true)}
+                title="Confirmar Cierre de Caja y enviar informe al dueño por WhatsApp"
+              >
+                <Lock size={13} />
+                <span className="cierre-label-full">Cierre</span>
+              </button>
+            )}
             {canUseAiCoach && !isLicensePaused && (
               <button
                 type="button"
@@ -844,15 +993,17 @@ export function App() {
                 <span className="ai-label-short">IA</span>
               </button>
             )}
-            <button
-              type="button"
-              className="icon-btn"
-              title="Configurar mi tienda"
-              aria-label="Configurar mi tienda"
-              onClick={() => setShowTiendaModal(true)}
-            >
-              <Settings size={17} />
-            </button>
+            {isOwnerMode && (
+              <button
+                type="button"
+                className="icon-btn"
+                title="Configurar mi tienda, cajeros y PIN"
+                aria-label="Configurar mi tienda, cajeros y PIN"
+                onClick={() => setShowTiendaModal(true)}
+              >
+                <Settings size={17} />
+              </button>
+            )}
             {user ? (
               <button
                 type="button"
@@ -891,7 +1042,7 @@ export function App() {
 
         {/* Fixed Top Navigation Tabs for Mobile & Tablet */}
         <nav
-          className={`mobile-top-nav ${isAdmin ? 'cols-5' : 'cols-4'}`}
+          className={`mobile-top-nav ${mobileNavColsClass}`}
           aria-label="Navegación rápida superior"
         >
           <button
@@ -920,15 +1071,17 @@ export function App() {
             <Boxes size={15} />
             <span>Stock</span>
           </button>
-          <button
-            type="button"
-            className={`mobile-top-tab ${activeTab === 'indicadores' ? 'active' : ''}`}
-            onClick={() => setActiveTab('indicadores')}
-          >
-            <BarChart3 size={15} />
-            <span>Reportes</span>
-          </button>
-          {isAdmin && (
+          {isOwnerMode && (
+            <button
+              type="button"
+              className={`mobile-top-tab ${activeTab === 'indicadores' ? 'active' : ''}`}
+              onClick={() => setActiveTab('indicadores')}
+            >
+              <BarChart3 size={15} />
+              <span>Reportes</span>
+            </button>
+          )}
+          {isAdmin && isOwnerMode && (
             <button
               type="button"
               className={`mobile-top-tab ${activeTab === 'admin' ? 'active' : ''}`}
@@ -940,8 +1093,36 @@ export function App() {
           )}
         </nav>
 
-        {/* Admin Demo Switcher Strip (Only visible to Administrator!) */}
-        {isAdmin && (
+        {/* Cajero Mode Strip (Visible when operating as Cashier) */}
+        {user && !isLicensePaused && !isOwnerMode && (
+          <div className="cajero-mode-bar">
+            <div className="admin-demo-inner">
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+                <UserCheck size={15} />
+                Modo Cajero: <strong>{operador.nombre}</strong>
+              </span>
+              <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="demo-tier-btn manage"
+                  onClick={() => setShowCierreModal(true)}
+                >
+                  🔒 Cerrar Caja y Enviar al Dueño
+                </button>
+                <button
+                  type="button"
+                  className="demo-tier-btn"
+                  onClick={() => setShowOperadorModal(true)}
+                >
+                  Cambiar a Dueño (PIN)
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Admin Demo Switcher Strip (Only visible to Administrator in Owner mode) */}
+        {isAdmin && isOwnerMode && (
           <div className="admin-demo-bar">
             <div className="admin-demo-inner">
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
@@ -1069,6 +1250,7 @@ export function App() {
                 staples={staples}
                 onCompleteSale={handleCompleteSale}
                 savingSale={savingSale}
+                operadorNombre={operador.nombre}
               />
             )}
 
@@ -1091,10 +1273,11 @@ export function App() {
                 onSaveItem={handleSaveInventoryItem}
                 onAdjustStock={handleAdjustStock}
                 onDeleteItem={handleDeleteInventoryItem}
+                canDelete={isOwnerMode}
               />
             )}
 
-            {activeTab === 'indicadores' && (
+            {activeTab === 'indicadores' && isOwnerMode && (
               <IndicadoresView
                 plan={effectivePlan}
                 tienda={resolvedTienda}
@@ -1102,13 +1285,15 @@ export function App() {
                 inventario={inventario}
                 clientes={clientes}
                 movimientos={movimientos}
+                cierres={cierres}
                 onGoToFiados={() => setActiveTab('fiados')}
                 onGoToInventario={() => setActiveTab('inventario')}
                 onOpenAiCoach={() => setShowAiModal(true)}
+                onOpenCierreModal={() => setShowCierreModal(true)}
               />
             )}
 
-            {activeTab === 'admin' && isAdmin && (
+            {activeTab === 'admin' && isAdmin && isOwnerMode && (
               <AdminView
                 perfiles={allProfiles}
                 previewPlan={adminPreviewPlan}
@@ -1139,7 +1324,7 @@ export function App() {
         </button>
       )}
 
-      {showPitchModal && isAdmin && (
+      {showPitchModal && isAdmin && isOwnerMode && (
         <PitchModal
           onClose={() => setShowPitchModal(false)}
           onLaunchPlanDemo={handleLaunchPlanDemo}
@@ -1159,7 +1344,7 @@ export function App() {
         />
       )}
 
-      {showTiendaModal && (
+      {showTiendaModal && isOwnerMode && (
         <TiendaModal
           tienda={resolvedTienda}
           isOnboarding={onboardingTienda}
@@ -1168,6 +1353,32 @@ export function App() {
             setOnboardingTienda(false);
           }}
           onSave={handleSaveTienda}
+        />
+      )}
+
+      {showOperadorModal && user && (
+        <OperadorModal
+          storeUid={user.uid}
+          operador={operador}
+          nombrePropietario={resolvedTienda.nombrePropietario}
+          cajeros={resolvedTienda.cajeros || []}
+          pinDueno={resolvedTienda.pinDueno || ''}
+          onSelectOperador={handleSelectOperador}
+          onOpenSettings={() => setShowTiendaModal(true)}
+          onClose={() => setShowOperadorModal(false)}
+        />
+      )}
+
+      {showCierreModal && user && (
+        <CierreCajaModal
+          tienda={resolvedTienda}
+          operador={operador}
+          ventas={ventas}
+          movimientos={movimientos}
+          clientes={clientes}
+          cierres={cierres}
+          onConfirmClose={handleConfirmCierreCaja}
+          onClose={() => setShowCierreModal(false)}
         />
       )}
 

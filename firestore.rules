@@ -16,6 +16,9 @@ rules_version = '2';
 // - Collection tiendas (ID: {tiendaId} == ownerId):
 //   ownerId: string (required, immutable, <= 128), nombreNegocio: string (required, 1..100),
 //   nombrePropietario: string (required, <= 100), whatsappTienda: string (required, <= 20, digits),
+//   whatsappDueno: string (optional, <= 20, digits),
+//   pinDueno: string (optional, empty or 64-char SHA-256 hex digest),
+//   cajeros: list (optional, <= 15 validated {id, nombre, activo} maps),
 //   ciudad: string (required, <= 80), metaDiaria: number (required, 0..1000000000),
 //   mensajePieRecibo: string (required, <= 200), updatedAt: string (required, <= 40)
 // - Collection inventario (ID: auto):
@@ -31,30 +34,41 @@ rules_version = '2';
 //   limiteFiado: number (required, 0..100000000), saldoDeuda: number (required, 0..100000000),
 //   ultimoFiadoAt: string (required, <= 40), ultimoAbonoAt: string (required, <= 40),
 //   ultimoCobroWhatsappAt: string (required, <= 40), updatedAt: string (required, <= 40)
-// - Collection ventas (ID: auto, immutable):
-//   ownerId: string (required, immutable, <= 128), items: list (required, 1..50, validated),
+// - Collection ventas (ID: auto, append-only ledger):
+//   ownerId: string (required, immutable, <= 128), items: list (required, 1..50, first & last validated),
 //   total: number (required, 0..100000000), utilidadEstimada: number (required, 0..100000000),
 //   metodoPago: string (required, 'efectivo'|'transferencia'|'fiado'),
 //   clienteId: string (required, <= 128, non-empty when fiado), clienteNombre: string (required, <= 100),
 //   clienteWhatsapp: string (required, <= 20 digits), whatsappEnviado: bool (required),
-//   nota: string (required, <= 200), createdAt: string (required, <= 40)
-// - Collection movimientos_cartera (ID: auto, immutable):
+//   nota: string (required, <= 200), operadorNombre: string (optional, <= 80),
+//   operadorRol: string (optional, 'dueno'|'cajero'), createdAt: ISO-8601 UTC string (required)
+// - Collection movimientos_cartera (ID: auto, append-only ledger):
 //   ownerId: string (required, immutable, <= 128), clienteId: string (required, 1..128, owned FK),
 //   clienteNombre: string (required, 1..100), clienteWhatsapp: string (required, <= 20 digits),
 //   tipo: string (required, 'fiado'|'abono'), monto: number (required, 1..100000000),
 //   saldoResultante: number (required, 0..100000000),
 //   metodo: string (required, 'fiado'|'efectivo'|'transferencia'),
 //   detalle: string (required, 1..300), ventaId: string (required, <= 128, owned FK when non-empty),
-//   createdAt: string (required, <= 40)
+//   operadorNombre: string (optional, <= 80), operadorRol: string (optional, 'dueno'|'cajero'),
+//   createdAt: ISO-8601 UTC string (required)
+// - Collection cierres_caja (ID: auto, append-only cash close audit ledger):
+//   ownerId: string (required, immutable, <= 128), operadorNombre: string (required, 1..80),
+//   operadorRol: string (required, 'dueno'|'cajero'), numVentas: int (required, 0..100000),
+//   totalVentas == ventasEfectivo + ventasTransferencia + ventasFiado,
+//   efectivoEsperado == ventasEfectivo + abonosEfectivo,
+//   diferenciaCaja == efectivoContado - efectivoEsperado,
+//   carteraTotal: number (required, 0..1000000000), observacion: string (required, <= 300),
+//   enviadoDuenoWhatsapp: bool (required), createdAt: ISO-8601 UTC string (required)
 //
 // Access Matrix:
-// - perfiles_acceso/{storeUid}: get: admin OR matching UID owner (request.auth.uid == storeUid); list/create/update/delete: admin ONLY (fredyf96@gmail.com with email_verified == true)
-// - admin_notas_perfiles/{storeUid}: get/list/create/update/delete: admin ONLY (private commercial notes)
-// - tiendas/{tiendaId}: get/list/delete: admin-provisioned active owner; create/update: active owner + isValidTienda + ownerId immutable
-// - inventario/{itemId}: get/list/delete: admin-provisioned active owner; create/update: active owner + isValidInventario + ownerId immutable
-// - clientes/{clienteId}: get/list/delete: admin-provisioned active owner; create/update: active owner + isValidCliente + ownerId immutable
-// - ventas/{ventaId}: get/list: admin-provisioned active owner; create: active owner + isValidVenta + owned clienteId FK; update/delete: denied
-// - movimientos_cartera/{movId}: get/list: admin-provisioned active owner; create: active owner + isValidMovimiento + owned clienteId/ventaId FKs; update/delete: denied
+// - perfiles_acceso/{storeUid}: get: admin OR matching UID owner; list/create/update/delete: admin ONLY (fredyf96@gmail.com, email_verified == true)
+// - admin_notas_perfiles/{storeUid}: get/list/create/update/delete: admin ONLY
+// - tiendas/{tiendaId}: get/delete: active owner (list denied); create/update: active owner + isValidTienda + ownerId immutable
+// - inventario/{itemId}: get/list/delete: active owner; create/update: active owner + isValidInventario + ownerId immutable
+// - clientes/{clienteId}: get/list/delete: active owner; create/update: active owner + isValidCliente + ownerId immutable
+// - ventas/{ventaId}: get/list: active owner; create: active owner + isValidVenta + owned clienteId FK; update: denied; delete: admin's own demo store only (isAdmin() && isDocOwner())
+// - movimientos_cartera/{movId}: get/list: active owner; create: active owner + isValidMovimiento + owned FKs; update: denied; delete: admin's own demo store only
+// - cierres_caja/{cierreId}: get/list: active owner; create: active owner + isValidCierreCaja; update: denied; delete: admin's own demo store only
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -103,8 +117,19 @@ service cloud.firestore {
       return val is number && val >= minVal && val <= maxVal;
     }
 
+    function isBoundedInt(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
     function isOptionalDigits(val, maxLen) {
       return val is string && val.size() <= maxLen && val.matches('^[0-9]*$');
+    }
+
+    function isIsoTimestamp(val) {
+      return val is string
+        && val.size() >= 20
+        && val.size() <= 40
+        && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,3})?Z$');
     }
 
     function isValidEmail(email) {
@@ -149,6 +174,36 @@ service cloud.firestore {
         && isBoundedString(data.updatedAt, 1, 40);
     }
 
+    function isValidCajero(c) {
+      return c is map
+        && c.keys().hasAll(['id', 'nombre', 'activo'])
+        && c.keys().hasOnly(['id', 'nombre', 'activo'])
+        && isBoundedString(c.id, 1, 60)
+        && isBoundedString(c.nombre, 1, 60)
+        && c.activo is bool;
+    }
+
+    // Validate all up to 15 cajero slots (Firestore CEL has no loops)
+    function areValidCajeros(list) {
+      return list is list
+        && list.size() <= 15
+        && (list.size() <= 0 || isValidCajero(list[0]))
+        && (list.size() <= 1 || isValidCajero(list[1]))
+        && (list.size() <= 2 || isValidCajero(list[2]))
+        && (list.size() <= 3 || isValidCajero(list[3]))
+        && (list.size() <= 4 || isValidCajero(list[4]))
+        && (list.size() <= 5 || isValidCajero(list[5]))
+        && (list.size() <= 6 || isValidCajero(list[6]))
+        && (list.size() <= 7 || isValidCajero(list[7]))
+        && (list.size() <= 8 || isValidCajero(list[8]))
+        && (list.size() <= 9 || isValidCajero(list[9]))
+        && (list.size() <= 10 || isValidCajero(list[10]))
+        && (list.size() <= 11 || isValidCajero(list[11]))
+        && (list.size() <= 12 || isValidCajero(list[12]))
+        && (list.size() <= 13 || isValidCajero(list[13]))
+        && (list.size() <= 14 || isValidCajero(list[14]));
+    }
+
     function isValidTienda(data) {
       return data.keys().hasAll([
           'ownerId', 'nombreNegocio', 'nombrePropietario', 'whatsappTienda',
@@ -156,12 +211,18 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'ownerId', 'nombreNegocio', 'nombrePropietario', 'whatsappTienda',
+          'whatsappDueno', 'pinDueno', 'cajeros',
           'ciudad', 'metaDiaria', 'mensajePieRecibo', 'updatedAt'
         ])
         && isBoundedString(data.ownerId, 1, 128)
         && isBoundedString(data.nombreNegocio, 1, 100)
         && isBoundedString(data.nombrePropietario, 0, 100)
         && isOptionalDigits(data.whatsappTienda, 20)
+        && (!('whatsappDueno' in data) || isOptionalDigits(data.whatsappDueno, 20))
+        && (!('pinDueno' in data)
+          || (data.pinDueno is string
+            && (data.pinDueno == '' || data.pinDueno.matches('^[a-f0-9]{64}$'))))
+        && (!('cajeros' in data) || areValidCajeros(data.cajeros))
         && isBoundedString(data.ciudad, 0, 80)
         && isBoundedNumber(data.metaDiaria, 0, 1000000000)
         && isBoundedString(data.mensajePieRecibo, 0, 200)
@@ -245,13 +306,14 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'items', 'total', 'utilidadEstimada', 'metodoPago',
           'clienteId', 'clienteNombre', 'clienteWhatsapp', 'whatsappEnviado',
-          'nota', 'createdAt'
+          'nota', 'operadorNombre', 'operadorRol', 'createdAt'
         ])
         && isBoundedString(data.ownerId, 1, 128)
         && data.items is list
         && data.items.size() >= 1
         && data.items.size() <= 50
         && isValidVentaItem(data.items[0])
+        && isValidVentaItem(data.items[data.items.size() - 1])
         && isBoundedNumber(data.total, 0, 100000000)
         && isBoundedNumber(data.utilidadEstimada, 0, 100000000)
         && data.metodoPago in ['efectivo', 'transferencia', 'fiado']
@@ -261,7 +323,9 @@ service cloud.firestore {
         && isOptionalDigits(data.clienteWhatsapp, 20)
         && data.whatsappEnviado is bool
         && isBoundedString(data.nota, 0, 200)
-        && isBoundedString(data.createdAt, 1, 40);
+        && (!('operadorNombre' in data) || isBoundedString(data.operadorNombre, 0, 80))
+        && (!('operadorRol' in data) || data.operadorRol in ['dueno', 'cajero'])
+        && isIsoTimestamp(data.createdAt);
     }
 
     function isValidMovimiento(data) {
@@ -273,7 +337,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'clienteId', 'clienteNombre', 'clienteWhatsapp',
           'tipo', 'monto', 'saldoResultante', 'metodo', 'detalle',
-          'ventaId', 'createdAt'
+          'ventaId', 'operadorNombre', 'operadorRol', 'createdAt'
         ])
         && isBoundedString(data.ownerId, 1, 128)
         && isBoundedString(data.clienteId, 1, 128)
@@ -287,7 +351,46 @@ service cloud.firestore {
           || (data.tipo == 'abono' && data.metodo in ['efectivo', 'transferencia']))
         && isBoundedString(data.detalle, 1, 300)
         && isBoundedString(data.ventaId, 0, 128)
-        && isBoundedString(data.createdAt, 1, 40);
+        && (!('operadorNombre' in data) || isBoundedString(data.operadorNombre, 0, 80))
+        && (!('operadorRol' in data) || data.operadorRol in ['dueno', 'cajero'])
+        && isIsoTimestamp(data.createdAt);
+    }
+
+    function isValidCierreCaja(data) {
+      return data.keys().hasAll([
+          'ownerId', 'operadorNombre', 'operadorRol', 'numVentas', 'totalVentas',
+          'ventasEfectivo', 'ventasTransferencia', 'ventasFiado',
+          'abonosEfectivo', 'abonosTransferencia', 'efectivoEsperado',
+          'efectivoContado', 'diferenciaCaja', 'carteraTotal',
+          'observacion', 'enviadoDuenoWhatsapp', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'operadorNombre', 'operadorRol', 'numVentas', 'totalVentas',
+          'ventasEfectivo', 'ventasTransferencia', 'ventasFiado',
+          'abonosEfectivo', 'abonosTransferencia', 'efectivoEsperado',
+          'efectivoContado', 'diferenciaCaja', 'carteraTotal',
+          'observacion', 'enviadoDuenoWhatsapp', 'createdAt'
+        ])
+        && isBoundedString(data.ownerId, 1, 128)
+        && isBoundedString(data.operadorNombre, 1, 80)
+        && data.operadorRol in ['dueno', 'cajero']
+        && isBoundedInt(data.numVentas, 0, 100000)
+        && isBoundedInt(data.totalVentas, 0, 1000000000)
+        && isBoundedInt(data.ventasEfectivo, 0, 1000000000)
+        && isBoundedInt(data.ventasTransferencia, 0, 1000000000)
+        && isBoundedInt(data.ventasFiado, 0, 1000000000)
+        && isBoundedInt(data.abonosEfectivo, 0, 1000000000)
+        && isBoundedInt(data.abonosTransferencia, 0, 1000000000)
+        && isBoundedInt(data.efectivoEsperado, 0, 1000000000)
+        && isBoundedInt(data.efectivoContado, 0, 1000000000)
+        && isBoundedInt(data.diferenciaCaja, -1000000000, 1000000000)
+        && isBoundedInt(data.carteraTotal, 0, 1000000000)
+        && data.totalVentas == data.ventasEfectivo + data.ventasTransferencia + data.ventasFiado
+        && data.efectivoEsperado == data.ventasEfectivo + data.abonosEfectivo
+        && data.diferenciaCaja == data.efectivoContado - data.efectivoEsperado
+        && isBoundedString(data.observacion, 0, 300)
+        && data.enviadoDuenoWhatsapp is bool
+        && isIsoTimestamp(data.createdAt);
     }
 
     match /perfiles_acceso/{storeUid} {
@@ -309,12 +412,14 @@ service cloud.firestore {
     }
 
     match /tiendas/{tiendaId} {
-      allow get, list: if isOwner(tiendaId) && isLicenseActive();
+      allow get: if isOwner(tiendaId) && isLicenseActive();
+      allow list: if false;
       allow create: if isOwner(tiendaId)
         && isLicenseActive()
         && request.resource.data.ownerId == request.auth.uid
         && isValidTienda(request.resource.data);
       allow update: if isOwner(tiendaId)
+        && isDocOwner()
         && isLicenseActive()
         && areImmutableFieldsUnchanged(['ownerId'])
         && isValidTienda(request.resource.data);
@@ -371,6 +476,16 @@ service cloud.firestore {
         && (request.resource.data.ventaId == ''
           || (existsAfter(/databases/$(database)/documents/ventas/$(request.resource.data.ventaId))
             && getAfter(/databases/$(database)/documents/ventas/$(request.resource.data.ventaId)).data.ownerId == request.auth.uid));
+      allow update: if false;
+      allow delete: if isAdmin() && isDocOwner();
+    }
+
+    match /cierres_caja/{cierreId} {
+      allow get, list: if isDocOwner() && isLicenseActive();
+      allow create: if isAuthenticated()
+        && isLicenseActive()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidCierreCaja(request.resource.data);
       allow update: if false;
       allow delete: if isAdmin() && isDocOwner();
     }
