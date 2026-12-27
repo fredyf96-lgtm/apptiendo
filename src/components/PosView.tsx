@@ -1,9 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Banknote,
   BookOpenCheck,
-  ChevronDown,
-  ChevronUp,
   Filter,
   Flame,
   MessageCircle,
@@ -72,6 +70,8 @@ const QUICK_TYPES = [
   'Harina',
 ];
 
+type PosMode = 'top' | 'texto' | 'categorias';
+
 interface QuickTopEntry {
   key: string;
   codigo: string;
@@ -97,11 +97,12 @@ export const PosView: React.FC<PosViewProps> = ({
   onCompleteSale,
   savingSale,
 }) => {
-  // Separated search mode: Text Search vs. Consolidated Category / Type / Brand
-  const [searchMode, setSearchMode] = useState<'texto' | 'filtros'>('texto');
+  // 3 clean POS modes: Top 9 Sales | Text Search | Categories (Category · Type · Brand)
+  const [posMode, setPosMode] = useState<PosMode>('top');
   const [textQuery, setTextQuery] = useState('');
+  const textInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Consolidated filters
+  // Consolidated category filters
   const [selectedCategory, setSelectedCategory] = useState('TODOS');
   const [selectedType, setSelectedType] = useState('TODOS');
   const [selectedBrand, setSelectedBrand] = useState('TODAS');
@@ -112,9 +113,7 @@ export const PosView: React.FC<PosViewProps> = ({
   const [catalogTotalMatches, setCatalogTotalMatches] = useState(0);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
 
-  // Top 9 Quick-Access panel (auto-updates with every sale)
   const TOP_COUNT = 9;
-  const [topExpanded, setTopExpanded] = useState(true);
 
   // Cart & Mobile Floating Checkout Sheet
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -130,23 +129,29 @@ export const PosView: React.FC<PosViewProps> = ({
   const [quickName, setQuickName] = useState('');
   const [quickPrice, setQuickPrice] = useState('');
 
-  // Active query sent to API depending on selected search mode
   const activeQuery =
-    searchMode === 'texto'
+    posMode === 'texto'
       ? textQuery.trim()
-      : selectedType !== 'TODOS'
+      : posMode === 'categorias' && selectedType !== 'TODOS'
       ? selectedType
       : '';
-  const activeCategory = searchMode === 'filtros' ? selectedCategory : 'TODOS';
-  const activeBrand = searchMode === 'filtros' ? selectedBrand : 'TODAS';
+  const activeCategory = posMode === 'categorias' ? selectedCategory : 'TODOS';
+  const activeBrand = posMode === 'categorias' ? selectedBrand : 'TODAS';
 
   useEffect(() => {
     setSelectedBrand('TODAS');
     setResultLimit(30);
-  }, [searchMode, selectedCategory, selectedType, textQuery]);
+  }, [posMode, selectedCategory, selectedType, textQuery]);
 
-  // Debounced search against the 20,250-item catalog API
   useEffect(() => {
+    if (posMode === 'texto') {
+      setTimeout(() => textInputRef.current?.focus(), 60);
+    }
+  }, [posMode]);
+
+  // Debounced search against the 20,250-item catalog API when in texto or categorias mode
+  useEffect(() => {
+    if (posMode === 'top') return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       setLoadingCatalog(true);
@@ -177,9 +182,9 @@ export const PosView: React.FC<PosViewProps> = ({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [activeQuery, activeCategory, activeBrand, resultLimit]);
+  }, [posMode, activeQuery, activeCategory, activeBrand, resultLimit]);
 
-  // Dynamic Top 15 / 20 Quick-Access items that auto-update with every sale
+  // Dynamic Top 9 Quick-Access items that auto-update with every sale
   const quickTopItems = useMemo<QuickTopEntry[]>(() => {
     const unitsByCode = new Map<string, number>();
     for (const v of ventas) {
@@ -233,6 +238,7 @@ export const PosView: React.FC<PosViewProps> = ({
   }, [inventario, ventas, staples]);
 
   const inventoryMatches = useMemo(() => {
+    if (posMode === 'top') return [];
     const q = activeQuery
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
@@ -261,7 +267,7 @@ export const PosView: React.FC<PosViewProps> = ({
       })
       .sort((a, b) => (b.ventasTotales || 0) - (a.ventasTotales || 0))
       .slice(0, 12);
-  }, [inventario, activeQuery, activeCategory, activeBrand]);
+  }, [posMode, inventario, activeQuery, activeCategory, activeBrand]);
 
   const inventoryCodes = useMemo(
     () => new Set(inventario.map((i) => i.codigo)),
@@ -488,7 +494,7 @@ export const PosView: React.FC<PosViewProps> = ({
           <ShoppingBag size={28} />
           <h3>Toca productos para armar la cuenta</h3>
           <p>
-            Cada venta actualiza tu Top 20, descuenta inventario y envía el comprobante
+            Cada venta actualiza tu Top 9, descuenta inventario y envía el comprobante
             por WhatsApp en 1 toque.
           </p>
         </div>
@@ -748,84 +754,40 @@ export const PosView: React.FC<PosViewProps> = ({
 
   return (
     <div className="pos-grid">
-      {/* Left: Dynamic Top 15/20 + Separated Search (Text vs. Consolidated Filters) */}
+      {/* Left: Unified 3-Tab POS Selector (Top 9 | Por Texto | Por Categorías) */}
       <div className="pos-main-col">
-        {/* Dynamic Top 9 Quick-Access Panel */}
-        <section className="panel" aria-label="Acceso rápido Top 9 más vendidos">
-          <div className="panel-header" style={{ padding: '11px 14px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', minWidth: 0 }}>
-              <h2 className="panel-title" style={{ fontSize: '0.94rem' }}>
-                <Flame size={17} color="var(--amber)" />
-                Top 9 Más Vendidos
-              </h2>
-              <span className="mora-badge ok" style={{ fontSize: '0.68rem' }}>
-                {realSalesTopCount > 0 ? `${realSalesTopCount} de tus ventas` : 'Auto-actualizable'}
-              </span>
-            </div>
-            <button
-              type="button"
-              className="icon-btn"
-              style={{ width: 32, height: 32 }}
-              onClick={() => setTopExpanded((v) => !v)}
-              aria-label={topExpanded ? 'Contraer Top 9' : 'Expandir Top 9'}
-            >
-              {topExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-            </button>
-          </div>
-
-          {topExpanded && (
-            <div className="panel-body" style={{ padding: '10px 12px' }}>
-              <div className="quick-top-grid">
-                {quickTopItems.map((entry, idx) => (
-                  <button
-                    key={entry.key}
-                    type="button"
-                    className={`quick-top-btn ${entry.isFromSales ? 'is-hot' : ''}`}
-                    onClick={() => addEntryToCart(entry)}
-                  >
-                    <div className="quick-top-head">
-                      <span className="quick-rank">#{idx + 1}</span>
-                      {entry.isFromSales ? (
-                        <span className="quick-sold">{entry.vendidos} vend.</span>
-                      ) : (
-                        <span className="quick-sold base">Básico</span>
-                      )}
-                    </div>
-                    <div className="quick-top-name">{entry.nombre}</div>
-                    <div className="quick-top-foot">
-                      <span className="tabular">{formatCOP(entry.precio)}</span>
-                      <Plus size={14} />
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
-
-        {/* Separated Catalog Explorer: Mode 1 Text Search | Mode 2 Consolidated Category/Type/Brand */}
-        <section className="panel" aria-label="Catálogo y buscador">
-          <div className="panel-header" style={{ padding: '12px 14px' }}>
-            <div className="search-mode-tabs" role="tablist">
+        <section className="panel" aria-label="Selector rápido de productos">
+          <div className="panel-header pos-tabs-header">
+            <div className="pos-three-tabs" role="tablist" aria-label="Modo de búsqueda">
               <button
                 type="button"
                 role="tab"
-                aria-selected={searchMode === 'texto'}
-                className={`search-mode-btn ${searchMode === 'texto' ? 'active' : ''}`}
-                onClick={() => setSearchMode('texto')}
+                aria-selected={posMode === 'top'}
+                className={`pos-mode-tab ${posMode === 'top' ? 'active' : ''}`}
+                onClick={() => setPosMode('top')}
               >
-                <Search size={15} />
-                Buscar por texto
+                <Flame size={15} />
+                <span>Top 9</span>
               </button>
               <button
                 type="button"
                 role="tab"
-                aria-selected={searchMode === 'filtros'}
-                className={`search-mode-btn ${searchMode === 'filtros' ? 'active' : ''}`}
-                onClick={() => setSearchMode('filtros')}
+                aria-selected={posMode === 'texto'}
+                className={`pos-mode-tab ${posMode === 'texto' ? 'active' : ''}`}
+                onClick={() => setPosMode('texto')}
+              >
+                <Search size={15} />
+                <span>Por Texto</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={posMode === 'categorias'}
+                className={`pos-mode-tab ${posMode === 'categorias' ? 'active' : ''}`}
+                onClick={() => setPosMode('categorias')}
               >
                 <SlidersHorizontal size={15} />
-                Categoría · Tipo · Marca
+                <span>Categorías</span>
                 {hasActiveConsolidatedFilters && <span className="filter-dot" />}
               </button>
             </div>
@@ -880,32 +842,95 @@ export const PosView: React.FC<PosViewProps> = ({
               </form>
             )}
 
-            {/* MODE 1: Pure Text Search */}
-            {searchMode === 'texto' ? (
-              <div className="search-wrap">
-                <Search size={18} className="search-icon" />
-                <input
-                  id="pos-search-input"
-                  type="search"
-                  className="search-input"
-                  placeholder="Escribe nombre, marca o código (ej: arroz diana, coca cola)..."
-                  value={textQuery}
-                  onChange={(e) => setTextQuery(e.target.value)}
-                  autoComplete="off"
-                />
-                {textQuery && (
+            {/* TAB 1: TOP 9 MÁS VENDIDOS */}
+            {posMode === 'top' && (
+              <div>
+                <div className="section-sublabel" style={{ marginTop: 2 }}>
+                  <span>Top 9 Más Vendidos · 1 toque para sumar</span>
+                  <span className="mora-badge ok" style={{ fontSize: '0.68rem', textTransform: 'none' }}>
+                    {realSalesTopCount > 0 ? `${realSalesTopCount} de tus ventas` : 'Se actualiza solo'}
+                  </span>
+                </div>
+
+                <div className="quick-top-grid">
+                  {quickTopItems.map((entry, idx) => (
+                    <button
+                      key={entry.key}
+                      type="button"
+                      className={`quick-top-btn ${entry.isFromSales ? 'is-hot' : ''}`}
+                      onClick={() => addEntryToCart(entry)}
+                    >
+                      <div className="quick-top-head">
+                        <span className="quick-rank">#{idx + 1}</span>
+                        {entry.isFromSales ? (
+                          <span className="quick-sold">{entry.vendidos} vend.</span>
+                        ) : (
+                          <span className="quick-sold base">Básico</span>
+                        )}
+                      </div>
+                      <div className="quick-top-name">{entry.nombre}</div>
+                      <div className="quick-top-foot">
+                        <span className="tabular">{formatCOP(entry.precio)}</span>
+                        <Plus size={14} />
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="top-helper-row">
                   <button
                     type="button"
-                    className="search-clear"
-                    onClick={() => setTextQuery('')}
-                    aria-label="Limpiar búsqueda"
+                    className="btn btn-secondary btn-sm"
+                    style={{ flex: 1 }}
+                    onClick={() => setPosMode('texto')}
                   >
-                    <X size={14} />
+                    <Search size={14} />
+                    Buscar por texto
                   </button>
-                )}
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ flex: 1 }}
+                    onClick={() => setPosMode('categorias')}
+                  >
+                    <SlidersHorizontal size={14} />
+                    Explorar categorías
+                  </button>
+                </div>
               </div>
-            ) : (
-              /* MODE 2: Consolidated Category + Article Type + Dynamic Brand */
+            )}
+
+            {/* TAB 2: BÚSQUEDA POR TEXTO */}
+            {posMode === 'texto' && (
+              <div>
+                <div className="search-wrap">
+                  <Search size={18} className="search-icon" />
+                  <input
+                    ref={textInputRef}
+                    id="pos-search-input"
+                    type="search"
+                    className="search-input"
+                    placeholder="Escribe producto, marca o código (ej: arroz diana, leche colanta)..."
+                    value={textQuery}
+                    onChange={(e) => setTextQuery(e.target.value)}
+                    autoComplete="off"
+                  />
+                  {textQuery && (
+                    <button
+                      type="button"
+                      className="search-clear"
+                      onClick={() => setTextQuery('')}
+                      aria-label="Limpiar búsqueda"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 3: BÚSQUEDA POR CATEGORÍAS (Categoría · Tipo · Marca) */}
+            {posMode === 'categorias' && (
               <div className="consolidated-filter-box">
                 <div className="filter-select-grid">
                   <div className="filter-field">
@@ -964,7 +989,6 @@ export const PosView: React.FC<PosViewProps> = ({
                   </div>
                 </div>
 
-                {/* Quick 1-tap Type Pills inside Filter Mode */}
                 <div className="chip-row" style={{ paddingTop: 10 }}>
                   {QUICK_TYPES.slice(0, 10).map((t) => {
                     const active = selectedType === t;
@@ -1003,115 +1027,120 @@ export const PosView: React.FC<PosViewProps> = ({
               </div>
             )}
 
-            {inventoryMatches.length > 0 && (
+            {/* Results Area for Tabs 2 & 3 (Por Texto / Categorías) */}
+            {posMode !== 'top' && (
               <>
+                {inventoryMatches.length > 0 && (
+                  <>
+                    <div className="section-sublabel">
+                      <span>En tu inventario ({inventoryMatches.length})</span>
+                      <span>Toca para sumar</span>
+                    </div>
+                    <div className="product-grid">
+                      {inventoryMatches.map((item) => {
+                        const isLow = item.stock <= item.stockMinimo;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="product-card"
+                            onClick={() => addInventoryToCart(item)}
+                          >
+                            <div>
+                              <div className="product-meta-top">
+                                <span className="cat-tag">{item.marca || item.categoria}</span>
+                                <span className={`stock-pill ${isLow ? 'low' : ''}`}>
+                                  {item.stock} uds
+                                </span>
+                              </div>
+                              <div className="product-name" style={{ marginTop: 5 }}>
+                                {item.nombre}
+                              </div>
+                              <div className="product-brand">
+                                {item.categoria}
+                                {item.tamano ? ` · ${item.tamano}` : ''}
+                              </div>
+                            </div>
+                            <div className="product-footer">
+                              <span className="product-price tabular">
+                                {formatCOP(item.precioVenta)}
+                              </span>
+                              <span className="add-circle" aria-hidden="true">
+                                <Plus size={15} />
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+
                 <div className="section-sublabel">
-                  <span>En tu inventario ({inventoryMatches.length})</span>
-                  <span>Toca para sumar</span>
-                </div>
-                <div className="product-grid">
-                  {inventoryMatches.map((item) => {
-                    const isLow = item.stock <= item.stockMinimo;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className="product-card"
-                        onClick={() => addInventoryToCart(item)}
-                      >
-                        <div>
-                          <div className="product-meta-top">
-                            <span className="cat-tag">{item.marca || item.categoria}</span>
-                            <span className={`stock-pill ${isLow ? 'low' : ''}`}>
-                              {item.stock} uds
-                            </span>
-                          </div>
-                          <div className="product-name" style={{ marginTop: 5 }}>
-                            {item.nombre}
-                          </div>
-                          <div className="product-brand">
-                            {item.categoria}
-                            {item.tamano ? ` · ${item.tamano}` : ''}
-                          </div>
-                        </div>
-                        <div className="product-footer">
-                          <span className="product-price tabular">
-                            {formatCOP(item.precioVenta)}
-                          </span>
-                          <span className="add-circle" aria-hidden="true">
-                            <Plus size={15} />
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-
-            <div className="section-sublabel">
-              <span>
-                {activeQuery || hasActiveConsolidatedFilters
-                  ? `Resultados (${catalogTotalMatches.toLocaleString('es-CO')})`
-                  : `Catálogo maestro (${(catalogStats?.total || 20250).toLocaleString('es-CO')})`}
-              </span>
-              {loadingCatalog && <span>Buscando...</span>}
-            </div>
-
-            {catalogResults.length === 0 && !loadingCatalog ? (
-              <div className="empty-state">
-                <Search size={26} />
-                <h3>Sin resultados con este filtro</h3>
-                <p>Prueba otra palabra o usa "Venta libre" para cobrar al instante.</p>
-              </div>
-            ) : (
-              <>
-                <div className="product-grid">
-                  {catalogResults
-                    .filter((p) => !inventoryCodes.has(p.id))
-                    .map((prod) => (
-                      <button
-                        key={prod.id}
-                        type="button"
-                        className="product-card"
-                        onClick={() => addCatalogToCart(prod)}
-                      >
-                        <div>
-                          <div className="product-meta-top">
-                            <span className="cat-tag">{prod.marca || prod.categoria}</span>
-                            <span className="stock-pill catalog">Catálogo</span>
-                          </div>
-                          <div className="product-name" style={{ marginTop: 5 }}>
-                            {prod.nombre}
-                          </div>
-                          <div className="product-brand">
-                            {prod.categoria}
-                            {prod.tamano ? ` · ${prod.tamano}` : ''}
-                          </div>
-                        </div>
-                        <div className="product-footer">
-                          <span className="product-price tabular">
-                            {formatCOP(prod.precio)}
-                          </span>
-                          <span className="add-circle" aria-hidden="true">
-                            <Plus size={15} />
-                          </span>
-                        </div>
-                      </button>
-                    ))}
+                  <span>
+                    {activeQuery || hasActiveConsolidatedFilters
+                      ? `Resultados (${catalogTotalMatches.toLocaleString('es-CO')})`
+                      : `Catálogo (${(catalogStats?.total || 20250).toLocaleString('es-CO')} productos)`}
+                  </span>
+                  {loadingCatalog && <span>Buscando...</span>}
                 </div>
 
-                {catalogResults.length < catalogTotalMatches && resultLimit < 150 && (
-                  <div style={{ textAlign: 'center', marginTop: 14 }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => setResultLimit((prev) => Math.min(150, prev + 36))}
-                    >
-                      Ver más ({catalogResults.length} de{' '}
-                      {catalogTotalMatches.toLocaleString('es-CO')})
-                    </button>
+                {catalogResults.length === 0 && !loadingCatalog ? (
+                  <div className="empty-state">
+                    <Search size={26} />
+                    <h3>Sin resultados con este filtro</h3>
+                    <p>Prueba otra palabra o usa "Venta libre" para cobrar al instante.</p>
                   </div>
+                ) : (
+                  <>
+                    <div className="product-grid">
+                      {catalogResults
+                        .filter((p) => !inventoryCodes.has(p.id))
+                        .map((prod) => (
+                          <button
+                            key={prod.id}
+                            type="button"
+                            className="product-card"
+                            onClick={() => addCatalogToCart(prod)}
+                          >
+                            <div>
+                              <div className="product-meta-top">
+                                <span className="cat-tag">{prod.marca || prod.categoria}</span>
+                                <span className="stock-pill catalog">Catálogo</span>
+                              </div>
+                              <div className="product-name" style={{ marginTop: 5 }}>
+                                {prod.nombre}
+                              </div>
+                              <div className="product-brand">
+                                {prod.categoria}
+                                {prod.tamano ? ` · ${prod.tamano}` : ''}
+                              </div>
+                            </div>
+                            <div className="product-footer">
+                              <span className="product-price tabular">
+                                {formatCOP(prod.precio)}
+                              </span>
+                              <span className="add-circle" aria-hidden="true">
+                                <Plus size={15} />
+                              </span>
+                            </div>
+                          </button>
+                        ))}
+                    </div>
+
+                    {catalogResults.length < catalogTotalMatches && resultLimit < 150 && (
+                      <div style={{ textAlign: 'center', marginTop: 14 }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => setResultLimit((prev) => Math.min(150, prev + 36))}
+                        >
+                          Ver más ({catalogResults.length} de{' '}
+                          {catalogTotalMatches.toLocaleString('es-CO')})
+                        </button>
+                      </div>
+                    )}
+                  </>
                 )}
               </>
             )}

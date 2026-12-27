@@ -2487,3 +2487,57 @@ body,
     font-size: 0.78rem;
   }
 }
+
+/* Unified 3-Tab POS Switcher (Top 9 | Por Texto | Categorías) */
+.pos-tabs-header {
+  padding: 10px 12px;
+  gap: 8px;
+}
+
+.pos-three-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--bg-subtle);
+  padding: 3px;
+  border-radius: 12px;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.pos-mode-tab {
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 8px 6px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  position: relative;
+  transition: all 0.15s ease;
+}
+
+.pos-mode-tab.active {
+  background: #fff;
+  color: var(--brand-emerald-dark);
+  box-shadow: var(--shadow-sm);
+}
+
+.top-helper-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+@media (max-width: 540px) {
+  .pos-mode-tab {
+    font-size: 0.74rem;
+    padding: 8px 4px;
+    gap: 4px;
+  }
+}
