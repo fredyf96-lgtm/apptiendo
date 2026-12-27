@@ -5,6 +5,7 @@ import type {
   TiendaConfig,
   Venta,
 } from '../types';
+import { ADMIN_WHATSAPP } from '../config/plans';
 import { daysSince, formatCOP, isSameLocalDay } from '../utils/format';
 import { buildDebtReminderMessage, buildWhatsappUrl } from '../utils/whatsapp';
 
@@ -162,6 +163,31 @@ export function createTenderoAiEngine(ctx: StoreContextData) {
   const pctMeta = meta > 0 ? Math.round((ventasHoy / meta) * 100) : 0;
   const faltaMeta = Math.max(0, meta - ventasHoy);
 
+  function buildAdvisorWhatsappUrl(): string {
+    const topStr = topVendidos
+      .slice(0, 3)
+      .map((p, i) => `${i + 1}. ${p.nombre} (${p.ventasTotales || 0} uds · quedan ${p.stock})`)
+      .join('\n');
+    const lowStr = stockBajo
+      .slice(0, 3)
+      .map((p) => `• ${p.nombre} (quedan ${p.stock} uds)`)
+      .join('\n');
+    const msg = [
+      `👑 *ASESORÍA PLAN TOP IA · ${storeName.toUpperCase()}*`,
+      '',
+      `• Ventas hoy: *${formatCOP(ventasHoy)}* (${todaySales.length} tickets · ${pctMeta}% de meta)`,
+      `• Recaudo hoy: ${formatCOP(efectivoHoy + transfHoy)} (Efectivo + Nequi)`,
+      `• Cartera total: ${formatCOP(totalCartera)} (${morosos.length} clientes +7 días)`,
+      topStr ? `\n🔥 *Top productos:*\n${topStr}` : '',
+      lowStr ? `\n📦 *Stock bajo urgente:*\n${lowStr}` : '',
+      '',
+      'Hola 👋 Quiero una recomendación práctica con mis datos para mejorar mis ventas.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    return buildWhatsappUrl(ADMIN_WHATSAPP, msg);
+  }
+
   function buildWelcome(): AiMessage {
     return {
       id: 'welcome',
@@ -170,7 +196,7 @@ export function createTenderoAiEngine(ctx: StoreContextData) {
       lines: [
         `¡Hola! Estoy conectado en vivo con tus números de *${storeName}*.`,
         `Hoy llevas *${formatCOP(ventasHoy)}* en ${todaySales.length} ventas (${pctMeta}% de tu meta diaria) y tienes *${formatCOP(totalCartera)}* en cartera por cobrar.`,
-        `Elige una acción rápida o pregúntame lo que necesites en lenguaje normal:`,
+        `Elige una acción rápida, escribe tu pregunta o solicita asesoría humana directa por WhatsApp:`,
       ],
       actions: [
         { label: '📊 Radiografía de hoy', type: 'preset', presetId: 'radiografia', tone: 'primary' },
@@ -179,6 +205,12 @@ export function createTenderoAiEngine(ctx: StoreContextData) {
         { label: '📣 Crear promo para WhatsApp', type: 'preset', presetId: 'promos_wa', tone: 'secondary' },
         { label: '🧾 Cierre de caja para WhatsApp', type: 'preset', presetId: 'cierre_caja', tone: 'subtle' },
         { label: '🎯 Diagnóstico 360° (4 preguntas)', type: 'preset', presetId: 'coach_360', tone: 'subtle' },
+        {
+          label: '👑 Asesoría por WhatsApp con mis datos',
+          type: 'whatsapp',
+          whatsappUrl: buildAdvisorWhatsappUrl(),
+          tone: 'wa',
+        },
       ],
     };
   }

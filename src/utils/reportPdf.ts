@@ -1,5 +1,11 @@
 import type { TiendaConfig, Venta } from '../types';
-import type { CategoryStat, DailyPoint, SlotStat } from '../components/ProCharts';
+import type {
+  BrandStat,
+  CategoryStat,
+  DailyPoint,
+  SlotStat,
+  VelocityItem,
+} from '../components/ProCharts';
 import { formatCOP, formatShortDateTime } from './format';
 import { openWhatsapp } from './whatsapp';
 
@@ -22,6 +28,8 @@ export interface SalesDashboardPdfPayload {
   carteraAging: { sana: number; atencion: number; mora: number };
   dailyPoints: DailyPoint[];
   byCategory: CategoryStat[];
+  byBrand?: BrandStat[];
+  highSalesLowStock?: VelocityItem[];
   topProducts: { nombre: string; unidades: number; ingresos: number }[];
   slotCounts: SlotStat[];
   recentSales: Venta[];
@@ -485,22 +493,97 @@ export async function generateSalesDashboardPdfBlob(
     { align: 'center' }
   );
 
-  // ---------- PAGE 2: ÚLTIMAS 10 VENTAS ----------
+  // ---------- PAGE 2: TOP MARCAS, URGENTES POR SURTIR Y ÚLTIMAS 10 VENTAS ----------
   const last10 = data.recentSales.slice(0, 10);
-  if (last10.length > 0) {
+  const topBrands = (data.byBrand || []).slice(0, 5);
+  const urgentStock = (data.highSalesLowStock || []).slice(0, 5);
+
+  if (last10.length > 0 || topBrands.length > 0 || urgentStock.length > 0) {
     doc.addPage();
     doc.setFillColor(15, 61, 46);
     doc.rect(0, 0, pageW, 20, 'F');
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
-    doc.text(`ÚLTIMAS 10 VENTAS · ${storeName}`, margin, 12.5);
+    doc.text(`DETALLE COMERCIAL · ${storeName}`, margin, 12.5);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(180, 232, 205);
     doc.text(`Filtro: ${data.periodLabel}`, pageW - margin, 12.5, { align: 'right' });
 
-    let ty = 28;
+    let ty = 26;
+
+    if (topBrands.length > 0 || urgentStock.length > 0) {
+      const boxH = 48;
+      // Left: Top Marcas
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(220, 230, 225);
+      doc.roundedRect(margin, ty, halfW, boxH, 3, 3, 'FD');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.8);
+      doc.setTextColor(19, 37, 30);
+      doc.text('Top Marcas Más Vendidas', margin + 4, ty + 6.8);
+
+      const maxB = Math.max(1, ...topBrands.map((b) => b.ingresos));
+      topBrands.forEach((b, idx) => {
+        const by = ty + 13.5 + idx * 6.8;
+        const bw = Math.max(4, (b.ingresos / maxB) * (halfW - 44));
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.2);
+        doc.setTextColor(19, 37, 30);
+        doc.text(safeText(`${idx + 1}. ${b.marca}`, 18), margin + 4, by);
+
+        doc.setFillColor(232, 242, 248);
+        doc.roundedRect(margin + 36, by - 2.4, halfW - 60, 2.8, 1.2, 1.2, 'F');
+        doc.setFillColor(2, 132, 199);
+        doc.roundedRect(margin + 36, by - 2.4, Math.min(halfW - 60, bw), 2.8, 1.2, 1.2, 'F');
+
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(3, 105, 161);
+        doc.text(formatCOP(b.ingresos), margin + halfW - 4, by, { align: 'right' });
+      });
+
+      // Right: Mayor Venta / Menor Inventario
+      doc.setFillColor(255, 248, 248);
+      doc.setDrawColor(252, 210, 210);
+      doc.roundedRect(rightX, ty, halfW, boxH, 3, 3, 'FD');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.8);
+      doc.setTextColor(153, 27, 27);
+      doc.text('Mayor Venta / Menor Inventario (Surtir)', rightX + 4, ty + 6.8);
+
+      if (urgentStock.length === 0) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.6);
+        doc.setTextColor(90, 108, 100);
+        doc.text('Tus productos estrella tienen buen stock.', rightX + 4, ty + 16);
+      } else {
+        urgentStock.forEach((u, idx) => {
+          const uy = ty + 13.5 + idx * 6.8;
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.2);
+          doc.setTextColor(19, 37, 30);
+          doc.text(safeText(u.nombre, 27), rightX + 4, uy);
+          doc.setFont('helvetica', 'bold');
+          doc.setTextColor(185, 28, 28);
+          doc.text(
+            `Vendido ${u.vendidosPeriodo} · Quedan ${u.stock}`,
+            rightX + halfW - 4,
+            uy,
+            { align: 'right' }
+          );
+        });
+      }
+
+      ty += boxH + 7;
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(19, 37, 30);
+    doc.text('Últimas 10 Ventas del Período', margin, ty);
+    ty += 4;
+
     // Table Header
     doc.setFillColor(240, 246, 243);
     doc.rect(margin, ty, contentW, 8, 'F');

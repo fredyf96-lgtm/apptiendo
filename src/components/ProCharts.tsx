@@ -1,5 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, Sparkles, Star, TrendingUp } from 'lucide-react';
+import {
+  AlertTriangle,
+  Crown,
+  Flame,
+  MessageCircle,
+  Package,
+  Sparkles,
+  Star,
+  Tag,
+  TrendingUp,
+} from 'lucide-react';
 import { formatCOP } from '../utils/format';
 
 export interface DailyPoint {
@@ -15,6 +25,24 @@ export interface CategoryStat {
   categoria: string;
   ingresos: number;
   unidades: number;
+}
+
+export interface BrandStat {
+  marca: string;
+  ingresos: number;
+  unidades: number;
+}
+
+export interface VelocityItem {
+  id: string;
+  nombre: string;
+  marca: string;
+  stock: number;
+  stockMinimo: number;
+  vendidosPeriodo: number;
+  ingresosPeriodo: number;
+  valorEnEstante: number;
+  diasCobertura: number;
 }
 
 export interface SlotStat {
@@ -55,7 +83,6 @@ export const SalesComboChart: React.FC<{
   const daysAboveGoal =
     metaDiaria > 0 ? days.filter((d) => d.total >= metaDiaria).length : 0;
 
-  // SVG layout coordinates
   const W = 640;
   const H = 230;
   const padL = 52;
@@ -84,7 +111,6 @@ export const SalesComboChart: React.FC<{
     y: padT + plotH * (1 - frac),
   }));
 
-  // Polyline tracks immediate cash collected (Efectivo + Nequi) each day
   const cashPoints = days
     .map((d, idx) => {
       const cx = padL + idx * slotW + slotW / 2;
@@ -97,7 +123,6 @@ export const SalesComboChart: React.FC<{
 
   return (
     <div className="pro-chart-container">
-      {/* KPI summary pills */}
       <div className="chart-stat-pills">
         <div className="chart-pill">
           <span>Promedio diario</span>
@@ -117,7 +142,6 @@ export const SalesComboChart: React.FC<{
         )}
       </div>
 
-      {/* Selected Day Interactive Callout */}
       {activeDay && (
         <div className="chart-callout-strip">
           <div className="chart-callout-date">
@@ -137,7 +161,6 @@ export const SalesComboChart: React.FC<{
         </div>
       )}
 
-      {/* Responsive SVG Combo Chart */}
       <div className="svg-chart-wrap">
         <svg
           viewBox={`0 0 ${W} ${H}`}
@@ -156,7 +179,6 @@ export const SalesComboChart: React.FC<{
             </linearGradient>
           </defs>
 
-          {/* Horizontal Gridlines & Y Labels */}
           {gridTicks.map((t, i) => (
             <g key={i}>
               <line
@@ -181,7 +203,6 @@ export const SalesComboChart: React.FC<{
             </g>
           ))}
 
-          {/* Daily Goal Dashed Line */}
           {goalY !== null && (
             <g>
               <line
@@ -214,7 +235,6 @@ export const SalesComboChart: React.FC<{
             </g>
           )}
 
-          {/* Sales Bars */}
           {days.map((d, idx) => {
             const cx = padL + idx * slotW + slotW / 2;
             const barTop = yFor(d.total);
@@ -279,7 +299,6 @@ export const SalesComboChart: React.FC<{
             );
           })}
 
-          {/* Immediate Cash Collected Polyline Overlay */}
           {days.length > 1 && (
             <polyline
               fill="none"
@@ -310,7 +329,6 @@ export const SalesComboChart: React.FC<{
         </svg>
       </div>
 
-      {/* Compact Legend */}
       <div className="chart-mini-legend">
         <span>
           <i className="dot emerald" /> Ventas totales
@@ -423,7 +441,7 @@ export const PaymentDonutChart: React.FC<{
 };
 
 /* =========================================================
-   3. High-Impact Category Sales & Share Chart (Zero Margins)
+   3. Top Categories Sales & Share Chart
    ========================================================= */
 export const CategorySalesChart: React.FC<{
   categories: CategoryStat[];
@@ -449,11 +467,11 @@ export const CategorySalesChart: React.FC<{
           <div key={cat.categoria} className="cat-profit-row">
             <div className="cat-profit-head">
               <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                <span className="rank-num">{idx + 1}</span>
+                <span className={`rank-num ${idx < 3 ? 'top3' : ''}`}>{idx + 1}</span>
                 <strong style={{ fontSize: '0.85rem' }}>{cat.categoria}</strong>
-                <span className="cat-margin-badge">{sharePct}% de ventas</span>
+                <span className="cat-margin-badge">{sharePct}%</span>
               </div>
-              <span className="tabular" style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
+              <span className="tabular" style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
                 {cat.unidades} uds
               </span>
             </div>
@@ -472,7 +490,186 @@ export const CategorySalesChart: React.FC<{
 };
 
 /* =========================================================
-   4. Visual Peak Hours Column Cards
+   4. Top Brands Chart (Plan Pro & Top)
+   ========================================================= */
+export const BrandSalesChart: React.FC<{
+  brands: BrandStat[];
+}> = ({ brands }) => {
+  if (brands.length === 0) {
+    return (
+      <div className="empty-state" style={{ padding: '20px 10px' }}>
+        <p>Registra ventas para descubrir qué marcas prefieren tus vecinos.</p>
+      </div>
+    );
+  }
+
+  const maxRev = Math.max(1, ...brands.map((b) => b.ingresos));
+  const totalAll = Math.max(1, brands.reduce((acc, b) => acc + b.ingresos, 0));
+
+  return (
+    <div className="cat-profit-list">
+      {brands.map((b, idx) => {
+        const barPct = Math.max(8, Math.round((b.ingresos / maxRev) * 100));
+        const sharePct = Math.round((b.ingresos / totalAll) * 100);
+        return (
+          <div key={b.marca} className="cat-profit-row">
+            <div className="cat-profit-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                <span className={`rank-num ${idx === 0 ? 'gold' : idx < 3 ? 'top3' : ''}`}>
+                  {idx + 1}
+                </span>
+                <strong style={{ fontSize: '0.85rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {b.marca}
+                </strong>
+                <span className="brand-share-pill">{sharePct}%</span>
+              </div>
+              <span className="tabular" style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)', whiteSpace: 'nowrap' }}>
+                {b.unidades} uds
+              </span>
+            </div>
+
+            <div className="cat-bar-line">
+              <div className="cat-bar-track" style={{ height: 11 }}>
+                <div className="cat-bar-fill rev" style={{ width: `${barPct}%` }} />
+              </div>
+              <span className="cat-bar-val tabular" style={{ color: 'var(--sky-ink)', fontWeight: 800 }}>
+                {formatCOP(b.ingresos)}
+              </span>
+            </div>
+          </div>
+        );
+      })}
+      <p style={{ margin: '4px 0 0', fontSize: '0.76rem', color: 'var(--ink-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
+        <Tag size={13} />
+        Tip: usa este Top Marcas para negociar mejores precios o bonificaciones con tus proveedores.
+      </p>
+    </div>
+  );
+};
+
+/* =========================================================
+   5. Semáforo Ventas vs. Inventario (Plan Pro & Top)
+      - Mayor Venta / Menor Inventario (Urgente surtir!)
+      - Mayor Inventario / Menor Venta (Plata quieta!)
+   ========================================================= */
+export const InventoryVelocityChart: React.FC<{
+  highSalesLowStock: VelocityItem[];
+  highStockLowSales: VelocityItem[];
+  onGoToInventario: () => void;
+}> = ({ highSalesLowStock, highStockLowSales, onGoToInventario }) => {
+  return (
+    <div className="velocity-two-col">
+      {/* LEFT: Mayor Venta + Menor Inventario */}
+      <div className="velocity-box urgent">
+        <div className="velocity-box-head">
+          <div>
+            <span className="velocity-badge urgent">
+              <Flame size={12} /> MAYOR VENTA · MENOR INVENTARIO
+            </span>
+            <h4>¡Se venden rápido y te quedan pocos!</h4>
+            <p>Súrtelos primero para no perder ventas hoy ni mañana.</p>
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onGoToInventario}>
+            Surtir
+          </button>
+        </div>
+
+        {highSalesLowStock.length === 0 ? (
+          <div className="velocity-empty">
+            ¡Excelente! Tus productos más vendidos tienen buen respaldo en estante.
+          </div>
+        ) : (
+          <div className="velocity-list">
+            {highSalesLowStock.map((item) => {
+              const ratio = Math.min(
+                100,
+                Math.round((item.stock / Math.max(1, item.stock + item.vendidosPeriodo)) * 100)
+              );
+              const coverLabel =
+                item.stock === 0
+                  ? '¡Agotado!'
+                  : item.diasCobertura <= 1
+                  ? 'Se acaba hoy'
+                  : `Alcanza ~${item.diasCobertura} días`;
+              return (
+                <div key={item.id} className="velocity-item">
+                  <div className="velocity-item-top">
+                    <div style={{ minWidth: 0 }}>
+                      <strong className="velocity-name">{item.nombre}</strong>
+                      <span className="velocity-meta">
+                        Vendiste <strong>{item.vendidosPeriodo} uds</strong> ({formatCOP(item.ingresosPeriodo)})
+                      </span>
+                    </div>
+                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                      <span className="velocity-stock-tag urgent">Quedan {item.stock}</span>
+                      <div className="velocity-cover">{coverLabel}</div>
+                    </div>
+                  </div>
+                  <div className="velocity-meter">
+                    <div className="velocity-meter-fill urgent" style={{ width: `${Math.max(6, ratio)}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* RIGHT: Mayor Inventario + Menor Venta */}
+      <div className="velocity-box slow">
+        <div className="velocity-box-head">
+          <div>
+            <span className="velocity-badge slow">
+              <Package size={12} /> MAYOR INVENTARIO · MENOR VENTA
+            </span>
+            <h4>Plata quieta en estante (salen lento)</h4>
+            <p>Ponlos a la vista en mostrador o ármales promo antes de volver a pedir.</p>
+          </div>
+        </div>
+
+        {highStockLowSales.length === 0 ? (
+          <div className="velocity-empty">
+            ¡Súper! Todo tu inventario está rotando bien sin mercancía represada.
+          </div>
+        ) : (
+          <div className="velocity-list">
+            {highStockLowSales.map((item) => {
+              const maxVal = Math.max(1, highStockLowSales[0]?.valorEnEstante || 1);
+              const pct = Math.max(14, Math.round((item.valorEnEstante / maxVal) * 100));
+              return (
+                <div key={item.id} className="velocity-item">
+                  <div className="velocity-item-top">
+                    <div style={{ minWidth: 0 }}>
+                      <strong className="velocity-name">{item.nombre}</strong>
+                      <span className="velocity-meta">
+                        Tienes <strong>{item.stock} uds</strong> ·{' '}
+                        {item.vendidosPeriodo === 0
+                          ? '0 vendidas en período'
+                          : `Solo ${item.vendidosPeriodo} vendidas`}
+                      </span>
+                    </div>
+                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                      <span className="velocity-stock-tag slow tabular">
+                        {formatCOP(item.valorEnEstante)}
+                      </span>
+                      <div className="velocity-cover">en estante</div>
+                    </div>
+                  </div>
+                  <div className="velocity-meter">
+                    <div className="velocity-meter-fill slow" style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/* =========================================================
+   6. Visual Peak Hours Column Cards
    ========================================================= */
 export const PeakHoursChart: React.FC<{
   slots: SlotStat[];
@@ -512,7 +709,7 @@ export const PeakHoursChart: React.FC<{
 };
 
 /* =========================================================
-   5. Plan Top Executive 30-Day Sales Projection Card (Zero Margins)
+   7. Plan Top Exclusive: 30-Day Sales Projection Card
    ========================================================= */
 export const TopProjectionCard: React.FC<{
   days: DailyPoint[];
@@ -560,7 +757,7 @@ export const TopProjectionCard: React.FC<{
         </div>
         <button type="button" className="btn btn-amber btn-sm" onClick={onOpenAiCoach}>
           <Sparkles size={15} />
-          Pedir plan de acción al Coach IA
+          Abrir Coach IA
         </button>
       </div>
 
@@ -600,5 +797,119 @@ export const TopProjectionCard: React.FC<{
         </div>
       )}
     </section>
+  );
+};
+
+/* =========================================================
+   8. Plan Top Exclusive: Radar de Dinero en Juego + Asesoría WhatsApp
+   ========================================================= */
+export const TopOpportunityAndAdvisor: React.FC<{
+  urgentCount: number;
+  salesAtRisk: number;
+  slowStockValue: number;
+  slowStockCount: number;
+  overdueAmount: number;
+  overdueCount: number;
+  onGoToInventario: () => void;
+  onGoToFiados: () => void;
+  onOpenAiCoach: () => void;
+  onSendAdvisorWhatsapp: () => void;
+}> = ({
+  urgentCount,
+  salesAtRisk,
+  slowStockValue,
+  slowStockCount,
+  overdueAmount,
+  overdueCount,
+  onGoToInventario,
+  onGoToFiados,
+  onOpenAiCoach,
+  onSendAdvisorWhatsapp,
+}) => {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 16 }}>
+      {/* Radar de Dinero en Juego */}
+      <section className="panel">
+        <div className="panel-header">
+          <h3 className="panel-title">
+            <Sparkles size={18} color="var(--amber)" />
+            Radar de Oportunidades de Hoy (Dinero en Juego)
+          </h3>
+          <span className="plan-pill tier-top">
+            <Crown size={11} /> Exclusivo Plan Top
+          </span>
+        </div>
+        <div className="panel-body">
+          <div className="radar-grid">
+            <div className="radar-card urgent">
+              <div className="radar-card-label">
+                <AlertTriangle size={14} /> Ventas en riesgo por agotados
+              </div>
+              <strong className="radar-card-val tabular">{formatCOP(salesAtRisk)}</strong>
+              <p>
+                {urgentCount > 0
+                  ? `${urgentCount} productos estrella se están agotando. Súrtelos hoy para no perder clientes.`
+                  : 'Tus productos estrella tienen buen stock esta semana.'}
+              </p>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onGoToInventario}>
+                Surtir urgentes
+              </button>
+            </div>
+
+            <div className="radar-card slow">
+              <div className="radar-card-label">
+                <Package size={14} /> Plata quieta para mover
+              </div>
+              <strong className="radar-card-val tabular">{formatCOP(slowStockValue)}</strong>
+              <p>
+                {slowStockCount > 0
+                  ? `${slowStockCount} referencias con mucho stock y poca venta. Arma un combo rápido con el Coach IA.`
+                  : 'Todo tu inventario tiene buena rotación.'}
+              </p>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenAiCoach}>
+                Pedir promo al Coach IA
+              </button>
+            </div>
+
+            <div className="radar-card cartera">
+              <div className="radar-card-label">
+                <MessageCircle size={14} /> Cartera lista para cobrar (+7d)
+              </div>
+              <strong className="radar-card-val tabular">{formatCOP(overdueAmount)}</strong>
+              <p>
+                {overdueCount > 0
+                  ? `${overdueCount} vecinos con saldo vencido. Un mensaje amable hoy recupera efectivo.`
+                  : '¡Excelente! Sin clientes en mora mayor a 7 días.'}
+              </p>
+              <button type="button" className="btn btn-wa btn-sm" onClick={onGoToFiados}>
+                Cobrar por WhatsApp
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Asesoría VIP por WhatsApp con tus Datos Reales */}
+      <section className="vip-advisor-card">
+        <div className="vip-advisor-text">
+          <span className="vip-eyebrow">
+            <Crown size={12} /> BENEFICIO EXCLUSIVO PLAN TOP + IA
+          </span>
+          <h3>Asesoría Comercial Directa por WhatsApp con tus Datos</h3>
+          <p>
+            Envía en 1 toque tu radiografía real de ventas, marcas líderes, inventario crítico y cartera a
+            tu asesor experto para recibir recomendaciones prácticas pensadas para hacer crecer tu tienda.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-wa vip-advisor-btn"
+          onClick={onSendAdvisorWhatsapp}
+        >
+          <MessageCircle size={18} />
+          Pedir Asesoría por WhatsApp
+        </button>
+      </section>
+    </div>
   );
 };

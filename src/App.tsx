@@ -763,20 +763,20 @@ export function App() {
         <div className="topbar-inner">
           <div className="brand-group">
             <div className="brand-mark" aria-hidden="true">
-              <Store size={21} />
+              <Store size={20} />
             </div>
             <div className="brand-text">
-              <h1 className="brand-title">
-                <span>{resolvedTienda.nombreNegocio || 'APPTIENDO'}</span>
+              <h1 className="brand-title" title={resolvedTienda.nombreNegocio || 'APPTIENDO'}>
+                {resolvedTienda.nombreNegocio || 'APPTIENDO'}
+              </h1>
+              <div className="brand-meta-row">
                 <span className={`plan-pill tier-${effectivePlan}`}>
-                  {effectivePlan === 'top' && <Crown size={11} />}
-                  {effectivePlan === 'pro' && <Sparkles size={11} />}
+                  {effectivePlan === 'top' && <Crown size={10} />}
+                  {effectivePlan === 'pro' && <Sparkles size={10} />}
                   {PLANS[effectivePlan].badge}
                 </span>
-              </h1>
-              <p className="brand-subtitle">
-                Ventas ágiles · Inventario · Fiados por WhatsApp
-              </p>
+                <span className="brand-subtitle">APPTIENDO · Mi Tienda</span>
+              </div>
             </div>
           </div>
 
@@ -835,12 +835,13 @@ export function App() {
             {canUseAiCoach && !isLicensePaused && (
               <button
                 type="button"
-                className="btn btn-primary btn-sm"
+                className="btn btn-primary btn-sm topbar-ai-btn"
                 onClick={() => setShowAiModal(true)}
                 title="Abrir Coach IA APPTIENDO"
               >
-                <Sparkles size={15} />
-                <span>Coach IA</span>
+                <Sparkles size={14} />
+                <span className="ai-label-full">Coach IA</span>
+                <span className="ai-label-short">IA</span>
               </button>
             )}
             <button

@@ -112,43 +112,67 @@ button {
 .brand-group {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 
 .brand-mark {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
   background: linear-gradient(145deg, var(--brand-emerald), var(--brand-emerald-dark));
   color: #fff;
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  box-shadow: 0 4px 12px rgba(15, 110, 79, 0.25);
+  box-shadow: 0 4px 12px rgba(15, 110, 79, 0.22);
 }
 
 .brand-text {
   min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .brand-title {
   margin: 0;
-  font-size: 1.08rem;
+  font-size: 1.02rem;
   font-weight: 800;
   letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.brand-meta-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .brand-subtitle {
   margin: 0;
-  font-size: 0.78rem;
+  font-size: 0.72rem;
+  font-weight: 600;
   color: var(--ink-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.topbar-ai-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ai-label-short {
+  display: none;
 }
 
 /* Desktop nav */
@@ -3643,6 +3667,424 @@ body,
 
   .pdf-report-actions .btn {
     flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
+/* =========================================================
+   Mobile Topbar Aesthetic Polish (Single-line Store Title)
+   ========================================================= */
+
+@media (max-width: 680px) {
+  .topbar-inner {
+    padding: 9px 12px;
+    gap: 8px;
+  }
+
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .brand-title {
+    font-size: 0.94rem;
+  }
+
+  .brand-subtitle {
+    display: none;
+  }
+
+  .topbar-actions {
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .topbar-ai-btn {
+    padding: 6px 10px;
+    font-size: 0.78rem;
+    gap: 4px;
+  }
+
+  .ai-label-full {
+    display: none;
+  }
+
+  .ai-label-short {
+    display: inline;
+  }
+
+  .icon-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .auth-btn {
+    padding: 6px 9px;
+    gap: 5px;
+    border-radius: 10px;
+  }
+}
+
+/* =========================================================
+   Top Brands, Sales vs Inventory Semaphore, Radar & VIP Advisor
+   ========================================================= */
+
+.rank-num.top3 {
+  background: var(--brand-emerald-soft);
+  color: var(--brand-emerald-dark);
+}
+
+.rank-num.gold {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.brand-share-pill {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--sky-soft);
+  color: var(--sky-ink);
+  flex-shrink: 0;
+}
+
+/* Semáforo Ventas vs. Inventario */
+.velocity-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.velocity-box {
+  border-radius: 15px;
+  padding: 14px;
+  border: 1.5px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.velocity-box.urgent {
+  background: #fff8f8;
+  border-color: #fecaca;
+}
+
+.velocity-box.slow {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.velocity-box-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.velocity-box-head h4 {
+  margin: 6px 0 2px;
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.velocity-box-head p {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+}
+
+.velocity-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+}
+
+.velocity-badge.urgent {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.velocity-badge.slow {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.velocity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.velocity-item {
+  background: #fff;
+  border: 1px solid var(--border-subtle);
+  border-radius: 11px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.velocity-item-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.velocity-name {
+  display: block;
+  font-size: 0.83rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+  line-height: 1.25;
+}
+
+.velocity-meta {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--ink-secondary);
+  margin-top: 2px;
+}
+
+.velocity-stock-tag {
+  display: inline-block;
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+
+.velocity-stock-tag.urgent {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.velocity-stock-tag.slow {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.velocity-cover {
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+.velocity-meter {
+  height: 7px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+
+.velocity-meter-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+}
+
+.velocity-meter-fill.urgent {
+  background: linear-gradient(90deg, #dc2626, #f87171);
+}
+
+.velocity-meter-fill.slow {
+  background: linear-gradient(90deg, #d97706, #fbbf24);
+}
+
+.velocity-empty {
+  background: rgba(255, 255, 255, 0.75);
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+  text-align: center;
+}
+
+/* Plan Top: Radar de Dinero en Juego */
+.radar-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.radar-card {
+  border-radius: 14px;
+  padding: 14px;
+  border: 1.5px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.radar-card.urgent {
+  background: #fff8f8;
+  border-color: #fecaca;
+}
+
+.radar-card.slow {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.radar-card.cartera {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.radar-card-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--ink-secondary);
+}
+
+.radar-card-val {
+  font-size: 1.32rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+  letter-spacing: -0.02em;
+}
+
+.radar-card p {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+  line-height: 1.38;
+  flex: 1;
+}
+
+/* Plan Top: VIP WhatsApp Advisor Card */
+.vip-advisor-card {
+  background: linear-gradient(135deg, #064e3b 0%, #0f6e4f 60%, #15803d 100%);
+  color: #fff;
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  box-shadow: var(--shadow-md);
+}
+
+.vip-advisor-text {
+  flex: 1 1 320px;
+}
+
+.vip-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.69rem;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  color: #fde68a;
+  margin-bottom: 5px;
+}
+
+.vip-advisor-text h3 {
+  margin: 0 0 5px;
+  font-size: 1.06rem;
+  font-weight: 800;
+}
+
+.vip-advisor-text p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: rgba(255, 255, 255, 0.88);
+  line-height: 1.42;
+}
+
+.vip-advisor-btn {
+  padding: 12px 18px;
+  font-size: 0.9rem;
+  font-weight: 800;
+  border-radius: 13px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  white-space: nowrap;
+}
+
+/* Tier Upgrade Teasers (Básico -> Pro, Pro -> Top) */
+.upgrade-tier-showcase {
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.upgrade-tier-showcase.pro-teaser {
+  background: linear-gradient(180deg, #f4fbf8 0%, #ffffff 100%);
+  border-color: rgba(15, 110, 79, 0.32);
+}
+
+.upgrade-tier-showcase.top-teaser {
+  background: linear-gradient(180deg, #fffbeb 0%, #ffffff 100%);
+  border-color: rgba(217, 119, 6, 0.38);
+}
+
+.upgrade-tier-head h3 {
+  margin: 4px 0 5px;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.upgrade-tier-head p {
+  margin: 0 0 14px;
+  font-size: 0.84rem;
+  color: var(--ink-secondary);
+}
+
+.upgrade-benefits-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.upgrade-benefit-item {
+  background: #fff;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.upgrade-benefit-item strong {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.upgrade-benefit-item span {
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+  line-height: 1.35;
+}
+
+@media (max-width: 840px) {
+  .velocity-two-col,
+  .radar-grid,
+  .upgrade-benefits-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .vip-advisor-btn {
+    width: 100%;
     justify-content: center;
   }
 }

@@ -13,6 +13,7 @@ import {
   MessageCircle,
   Send,
   Sparkles,
+  Tag,
   Target,
   TrendingUp,
 } from 'lucide-react';
@@ -34,12 +35,16 @@ import {
   type SalesDashboardPdfPayload,
 } from '../utils/reportPdf';
 import {
+  BrandSalesChart,
   CategorySalesChart,
+  InventoryVelocityChart,
   PeakHoursChart,
   PaymentDonutChart,
   SalesComboChart,
+  TopOpportunityAndAdvisor,
   TopProjectionCard,
   type DailyPoint,
+  type VelocityItem,
 } from './ProCharts';
 
 interface IndicadoresViewProps {
@@ -54,12 +59,12 @@ interface IndicadoresViewProps {
   onOpenAiCoach: () => void;
 }
 
-const PERIOD_META: Record<ReportPeriodKey, { short: string; full: string }> = {
-  hoy: { short: 'Día', full: 'Hoy (Día)' },
-  '7d': { short: 'Semana', full: 'Última Semana (7 días)' },
-  '15d': { short: '15 días', full: 'Últimos 15 días' },
-  '30d': { short: 'Mes', full: 'Último Mes (30 días)' },
-  todo: { short: 'Todo', full: 'Histórico Completo' },
+const PERIOD_META: Record<ReportPeriodKey, { short: string; full: string; days: number }> = {
+  hoy: { short: 'Día', full: 'Hoy (Día)', days: 1 },
+  '7d': { short: 'Semana', full: 'Última Semana (7 días)', days: 7 },
+  '15d': { short: '15 días', full: 'Últimos 15 días', days: 15 },
+  '30d': { short: 'Mes', full: 'Último Mes (30 días)', days: 30 },
+  todo: { short: 'Todo', full: 'Histórico Completo', days: 30 },
 };
 
 export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
@@ -73,7 +78,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
   onGoToInventario,
   onOpenAiCoach,
 }) => {
-  const [period, setPeriod] = useState<ReportPeriodKey>('7d');
+  const [period, setPeriod] = useState<ReportPeriodKey>('15d');
   const [exportingPdf, setExportingPdf] = useState<'download' | 'share' | null>(null);
   const [pdfNotice, setPdfNotice] = useState<string>('');
 
@@ -106,12 +111,17 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
 
     const productMap = new Map<
       string,
-      { nombre: string; unidades: number; ingresos: number }
+      { codigo: string; nombre: string; unidades: number; ingresos: number }
     >();
 
     const catMap = new Map<
       string,
       { categoria: string; ingresos: number; unidades: number }
+    >();
+
+    const brandMap = new Map<
+      string,
+      { marca: string; ingresos: number; unidades: number }
     >();
 
     const slotCounts = [
@@ -138,7 +148,10 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       for (const it of v.items || []) {
         unidadesVendidas += it.cantidad;
         const key = it.codigo || it.nombre;
+        const invMatch = invByCode.get(it.codigo);
+
         const curr = productMap.get(key) || {
+          codigo: it.codigo,
           nombre: it.nombre,
           unidades: 0,
           ingresos: 0,
@@ -147,7 +160,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         curr.ingresos += it.subtotal;
         productMap.set(key, curr);
 
-        const catName = invByCode.get(it.codigo)?.categoria || 'ABARROTES';
+        const catName = invMatch?.categoria || 'ABARROTES';
         const cCurr = catMap.get(catName) || {
           categoria: catName,
           ingresos: 0,
@@ -156,6 +169,16 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         cCurr.ingresos += it.subtotal;
         cCurr.unidades += it.cantidad;
         catMap.set(catName, cCurr);
+
+        const brandName = (invMatch?.marca || 'Otras marcas').trim() || 'Otras marcas';
+        const bCurr = brandMap.get(brandName) || {
+          marca: brandName,
+          ingresos: 0,
+          unidades: 0,
+        };
+        bCurr.ingresos += it.subtotal;
+        bCurr.unidades += it.cantidad;
+        brandMap.set(brandName, bCurr);
       }
     }
 
@@ -171,8 +194,74 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       .sort((a, b) => b.ingresos - a.ingresos)
       .slice(0, 6);
 
+    const byBrand = Array.from(brandMap.values())
+      .sort((a, b) => b.ingresos - a.ingresos)
+      .slice(0, 6);
+
     const carteraTotal = clientes.reduce((acc, c) => acc + c.saldoDeuda, 0);
     const clientesConFiado = clientes.filter((c) => c.saldoDeuda > 0).length;
+
+    // Velocity analysis: Mayor Venta / Menor Inventario vs. Mayor Inventario / Menor Venta
+    const periodDays = Math.max(1, PERIOD_META[period].days);
+    const velocityAll: VelocityItem[] = inventario.map((inv) => {
+      const pStat = productMap.get(inv.codigo);
+      const vendidosPeriodo = pStat?.unidades ?? 0;
+      const ingresosPeriodo = pStat?.ingresos ?? 0;
+      const dailyRate = vendidosPeriodo > 0 ? vendidosPeriodo / periodDays : 0;
+      const diasCobertura =
+        dailyRate > 0 ? Math.round(inv.stock / dailyRate) : inv.stock > 0 ? 99 : 0;
+      return {
+        id: inv.id,
+        nombre: inv.nombre,
+        marca: inv.marca,
+        stock: inv.stock,
+        stockMinimo: inv.stockMinimo,
+        vendidosPeriodo,
+        ingresosPeriodo,
+        valorEnEstante: inv.stock * inv.precioVenta,
+        diasCobertura,
+      };
+    });
+
+    // High Sales + Low Stock (Urgent to restock!)
+    const highSalesLowStock = velocityAll
+      .filter(
+        (v) =>
+          v.vendidosPeriodo > 0 &&
+          (v.stock <= Math.max(v.stockMinimo * 2, 6) || v.diasCobertura <= 6)
+      )
+      .sort(
+        (a, b) =>
+          b.vendidosPeriodo / (b.stock + 1) - a.vendidosPeriodo / (a.stock + 1) ||
+          b.ingresosPeriodo - a.ingresosPeriodo
+      )
+      .slice(0, 5);
+
+    const urgentIds = new Set(highSalesLowStock.map((i) => i.id));
+
+    // High Stock + Low Sales (Slow-moving money sitting on shelf!)
+    const highStockLowSales = velocityAll
+      .filter(
+        (v) =>
+          !urgentIds.has(v.id) &&
+          v.stock >= Math.max(v.stockMinimo + 3, 6) &&
+          v.vendidosPeriodo <= 2
+      )
+      .sort(
+        (a, b) =>
+          a.vendidosPeriodo - b.vendidosPeriodo || b.valorEnEstante - a.valorEnEstante
+      )
+      .slice(0, 5);
+
+    const salesAtRisk = highSalesLowStock.reduce((acc, item) => {
+      const dailyRev = item.ingresosPeriodo / periodDays;
+      return acc + Math.round(dailyRev * 7);
+    }, 0);
+
+    const slowStockValue = highStockLowSales.reduce(
+      (acc, item) => acc + item.valorEnEstante,
+      0
+    );
 
     return {
       totalVentas,
@@ -185,13 +274,17 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       numVentas: filteredSales.length,
       topProducts,
       byCategory,
+      byBrand,
       slotCounts,
       carteraTotal,
       clientesConFiado,
+      highSalesLowStock,
+      highStockLowSales,
+      salesAtRisk,
+      slowStockValue,
     };
-  }, [filteredSales, clientes, invByCode]);
+  }, [filteredSales, clientes, inventario, invByCode, period]);
 
-  // Chart daily trend adapts to active filter (7 days for Día/Semana, 15 days for 15d/Mes/Todo)
   const chartDaysCount = period === '15d' || period === '30d' || period === 'todo' ? 15 : 7;
 
   const proTrend = useMemo(() => {
@@ -233,7 +326,6 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
     const diffPct =
       ayerVal > 0 ? Math.round(((hoyVal - ayerVal) / ayerVal) * 100) : hoyVal > 0 ? 100 : 0;
 
-    // Cartera aging buckets
     let sana = 0;
     let atencion = 0;
     let mora = 0;
@@ -245,14 +337,8 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       else mora += c.saldoDeuda;
     }
 
-    // Slow-moving products (have stock > 0 but 0 sales)
-    const quietos = inventario
-      .filter((i) => i.stock > 0 && (i.ventasTotales || 0) === 0)
-      .sort((a, b) => b.stock * b.precioVenta - a.stock * a.precioVenta)
-      .slice(0, 5);
-
-    return { days, maxDay, hoyVal, ayerVal, diffPct, sana, atencion, mora, quietos };
-  }, [ventas, clientes, inventario, chartDaysCount]);
+    return { days, maxDay, hoyVal, ayerVal, diffPct, sana, atencion, mora };
+  }, [ventas, clientes, chartDaysCount]);
 
   const ventasHoy = proTrend.hoyVal;
   const metaPct =
@@ -302,6 +388,8 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       },
       dailyPoints: proTrend.days,
       byCategory: kpis.byCategory,
+      byBrand: kpis.byBrand,
+      highSalesLowStock: kpis.highSalesLowStock,
       topProducts: kpis.topProducts,
       slotCounts: kpis.slotCounts,
       recentSales: filteredSales,
@@ -355,6 +443,49 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       `• Cartera total por cobrar: *${formatCOP(kpis.carteraTotal)}*`,
     ].join('\n');
     openWhatsapp(tienda.whatsappTienda, msg);
+  }
+
+  // Exclusive Plan Top: Send rich real store briefing to Admin Advisor WhatsApp (573132739519)
+  function sendTopAdvisorWhatsapp() {
+    const topCats = kpis.byCategory
+      .slice(0, 3)
+      .map((c, i) => `${i + 1}. ${c.categoria}: ${formatCOP(c.ingresos)} (${c.unidades} uds)`)
+      .join('\n');
+    const topBrands = kpis.byBrand
+      .slice(0, 3)
+      .map((b, i) => `${i + 1}. ${b.marca}: ${formatCOP(b.ingresos)} (${b.unidades} uds)`)
+      .join('\n');
+    const urgentLines = kpis.highSalesLowStock
+      .slice(0, 3)
+      .map((u) => `• ${u.nombre} (vendí ${u.vendidosPeriodo}, quedan ${u.stock})`)
+      .join('\n');
+    const slowLines = kpis.highStockLowSales
+      .slice(0, 3)
+      .map((s) => `• ${s.nombre} (tengo ${s.stock} uds · ${formatCOP(s.valorEnEstante)})`)
+      .join('\n');
+
+    const msg = [
+      `👑 *SOLICITUD DE ASESORÍA PLAN TOP · ${(
+        tienda.nombreNegocio || 'MI TIENDA'
+      ).toUpperCase()}*`,
+      `Período analizado: *${PERIOD_META[period].full}*`,
+      '',
+      `📊 *Mis Números Reales:*`,
+      `• Ventas: *${formatCOP(kpis.totalVentas)}* (${kpis.numVentas} tickets · Promedio ${formatCOP(kpis.ticketPromedio)})`,
+      `• Recaudo inmediato: ${formatCOP(kpis.recaudoInmediato)} (${pctRecaudo}%)`,
+      `• Cartera total: ${formatCOP(kpis.carteraTotal)} (En mora +7d: ${formatCOP(proTrend.mora)})`,
+      '',
+      topCats ? `🏆 *Top Categorías:*\n${topCats}` : '',
+      topBrands ? `\n🏷️ *Top Marcas:*\n${topBrands}` : '',
+      urgentLines ? `\n🔴 *Mayor venta / Menor inventario (Urgentes):*\n${urgentLines}` : '',
+      slowLines ? `\n🟡 *Mayor inventario / Menor venta (Stock lento):*\n${slowLines}` : '',
+      '',
+      'Hola 👋 Soy cliente *Plan Top IA*. ¿Qué recomendaciones prácticas me das con estos datos para vender más esta semana?',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    openWhatsapp(ADMIN_WHATSAPP, msg);
   }
 
   function requestUpgrade(targetPlan: 'pro' | 'top') {
@@ -418,7 +549,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
           <div>
             <strong>Reporte Dashboard en PDF · {PERIOD_META[period].full}</strong>
             <span>
-              Incluye resumen de ventas, gráfica diaria, medios de pago, categorías y últimas 10 ventas.
+              Incluye resumen de ventas, gráfica diaria, medios de pago, categorías, marcas y últimas 10 ventas.
             </span>
           </div>
         </div>
@@ -462,53 +593,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         </div>
       )}
 
-      {/* Top Plan AI Coach Banner */}
-      {isTop ? (
-        <div className="ai-promo-banner" style={{ marginBottom: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div className="ai-avatar">
-              <Sparkles size={19} />
-            </div>
-            <div>
-              <strong style={{ fontSize: '0.96rem', display: 'block' }}>
-                Coach IA Comercial activo para tu tienda
-              </strong>
-              <span style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>
-                Pídele tu radiografía del día, lista de pedido al proveedor, cobros priorizados o promos para WhatsApp.
-              </span>
-            </div>
-          </div>
-          <button type="button" className="btn btn-primary btn-sm" onClick={onOpenAiCoach}>
-            <Sparkles size={15} />
-            Abrir Coach IA
-          </button>
-        </div>
-      ) : (
-        <div className="upgrade-banner" style={{ marginBottom: 16 }}>
-          <div>
-            <strong>
-              {plan === 'basico'
-                ? 'Estás en el Plan Básico · Reportes esenciales'
-                : 'Estás en el Plan Pro · Reportes visuales activos'}
-            </strong>
-            <div style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)', marginTop: 2 }}>
-              {plan === 'basico'
-                ? 'Sube al Plan Pro para ver gráficas de ventas diarias, participación por categoría y horarios pico, o al Plan Top para tener Coach IA.'
-                : 'Sube al Plan Top + IA para proyección mensual de ventas, Coach Comercial 24/7, pedidos automáticos y promos por WhatsApp.'}
-            </div>
-          </div>
-          <button
-            type="button"
-            className="btn btn-amber btn-sm"
-            onClick={() => requestUpgrade(plan === 'basico' ? 'pro' : 'top')}
-          >
-            <Crown size={14} />
-            {plan === 'basico' ? 'Conocer Plan Pro / Top' : 'Activar Plan Top IA'}
-          </button>
-        </div>
-      )}
-
-      {/* Main KPI Strip (Zero Margin/Cost — 100% Real Sales & Cash) */}
+      {/* Main KPI Strip (Available in ALL plans: Básico, Pro, Top) */}
       <div className="daily-strip">
         <div className="strip-card">
           <div className="strip-label">
@@ -529,9 +614,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         <div className="strip-card">
           <div className="strip-label">Recaudo inmediato</div>
           <div className="strip-value tabular">{formatCOP(kpis.recaudoInmediato)}</div>
-          <div className="strip-sub">
-            {pctRecaudo}% en Efectivo + Nequi
-          </div>
+          <div className="strip-sub">{pctRecaudo}% en Efectivo + Nequi</div>
         </div>
         <div className="strip-card">
           <div className="strip-label">Ticket promedio</div>
@@ -625,21 +708,40 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         </section>
       </div>
 
-      {/* TOP PLAN EXCLUSIVE: 30-Day Executive Sales Projection */}
+      {/* =========================================================
+          PLAN TOP + IA EXCLUSIVES (Proyección + Radar + Asesoría WhatsApp)
+         ========================================================= */}
       {isTop && (
-        <TopProjectionCard
-          days={proTrend.days}
-          metaDiaria={tienda.metaDiaria}
-          totalVentasPeriodo={kpis.totalVentas}
-          totalFiadoPeriodo={kpis.fiado}
-          ticketPromedio={kpis.ticketPromedio}
-          onOpenAiCoach={onOpenAiCoach}
-        />
+        <>
+          <TopProjectionCard
+            days={proTrend.days}
+            metaDiaria={tienda.metaDiaria}
+            totalVentasPeriodo={kpis.totalVentas}
+            totalFiadoPeriodo={kpis.fiado}
+            ticketPromedio={kpis.ticketPromedio}
+            onOpenAiCoach={onOpenAiCoach}
+          />
+          <TopOpportunityAndAdvisor
+            urgentCount={kpis.highSalesLowStock.length}
+            salesAtRisk={kpis.salesAtRisk}
+            slowStockValue={kpis.slowStockValue}
+            slowStockCount={kpis.highStockLowSales.length}
+            overdueAmount={proTrend.mora}
+            overdueCount={overdueClients.length}
+            onGoToInventario={onGoToInventario}
+            onGoToFiados={onGoToFiados}
+            onOpenAiCoach={onOpenAiCoach}
+            onSendAdvisorWhatsapp={sendTopAdvisorWhatsapp}
+          />
+        </>
       )}
 
-      {/* PRO & TOP SECTION: High-Impact Visual Storekeeper Analytics */}
+      {/* =========================================================
+          PLAN PRO & TOP VISUAL ANALYTICS (6 Storekeeper Charts)
+         ========================================================= */}
       {isPro ? (
         <>
+          {/* Chart 1: Daily Sales + Immediate Cash + Goal */}
           <section className="panel" style={{ marginTop: 16 }}>
             <div className="panel-header">
               <h3 className="panel-title">
@@ -659,12 +761,13 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
             </div>
           </section>
 
+          {/* Chart 2 & 3: Top Categories + Top Brands */}
           <div className="kpi-two-col">
             <section className="panel">
               <div className="panel-header">
                 <h3 className="panel-title">
                   <Award size={18} />
-                  ¿Qué categorías venden más?
+                  Top Categorías que más venden
                 </h3>
                 <span className="plan-pill tier-pro">Participación %</span>
               </div>
@@ -676,6 +779,40 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
             <section className="panel">
               <div className="panel-header">
                 <h3 className="panel-title">
+                  <Tag size={18} />
+                  Top Marcas que prefieren tus clientes
+                </h3>
+                <span className="plan-pill tier-pro">Top 6 Marcas</span>
+              </div>
+              <div className="panel-body">
+                <BrandSalesChart brands={kpis.byBrand} />
+              </div>
+            </section>
+          </div>
+
+          {/* Chart 4: Semáforo Ventas vs. Inventario (Mayor Venta/Menor Stock & Mayor Stock/Menor Venta) */}
+          <section className="panel" style={{ marginTop: 16 }}>
+            <div className="panel-header">
+              <h3 className="panel-title">
+                <TrendingUp size={18} />
+                Semáforo Inteligente: Ventas vs. Inventario
+              </h3>
+              <span className="plan-pill tier-pro">Clave para surtir</span>
+            </div>
+            <div className="panel-body">
+              <InventoryVelocityChart
+                highSalesLowStock={kpis.highSalesLowStock}
+                highStockLowSales={kpis.highStockLowSales}
+                onGoToInventario={onGoToInventario}
+              />
+            </div>
+          </section>
+
+          {/* Chart 5 & 6: Peak Hours + Cartera Aging */}
+          <div className="kpi-two-col">
+            <section className="panel">
+              <div className="panel-header">
+                <h3 className="panel-title">
                   <Clock size={18} />
                   Horarios de Mayor Movimiento
                 </h3>
@@ -684,79 +821,139 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                 <PeakHoursChart slots={kpis.slotCounts} />
               </div>
             </section>
+
+            <section className="panel">
+              <div className="panel-header">
+                <h3 className="panel-title">
+                  <TrendingUp size={18} />
+                  Salud de tu Cartera Fiada
+                </h3>
+              </div>
+              <div className="panel-body">
+                <div className="aging-grid">
+                  <div className="aging-box ok">
+                    <span>Al día (0–3 d)</span>
+                    <strong className="tabular">{formatCOP(proTrend.sana)}</strong>
+                  </div>
+                  <div className="aging-box warn">
+                    <span>Atención (4–6 d)</span>
+                    <strong className="tabular">{formatCOP(proTrend.atencion)}</strong>
+                  </div>
+                  <div className="aging-box late">
+                    <span>En mora (+7 d)</span>
+                    <strong className="tabular">{formatCOP(proTrend.mora)}</strong>
+                  </div>
+                </div>
+                <p style={{ margin: '12px 0 0', fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
+                  {proTrend.mora > 0
+                    ? `Tienes ${formatCOP(proTrend.mora)} con más de 7 días. Envía un recordatorio amable por WhatsApp hoy.`
+                    : '¡Excelente manejo de cartera! No tienes saldos vencidos mayores a 7 días.'}
+                </p>
+              </div>
+            </section>
           </div>
 
-          <section className="panel" style={{ marginTop: 16 }}>
-            <div className="panel-header">
-              <h3 className="panel-title">
-                <TrendingUp size={18} />
-                Salud de Cartera y Productos Quietos
-              </h3>
-            </div>
-            <div className="panel-body">
-              <div className="aging-grid">
-                <div className="aging-box ok">
-                  <span>Al día (0–3 d)</span>
-                  <strong className="tabular">{formatCOP(proTrend.sana)}</strong>
-                </div>
-                <div className="aging-box warn">
-                  <span>Atención (4–6 d)</span>
-                  <strong className="tabular">{formatCOP(proTrend.atencion)}</strong>
-                </div>
-                <div className="aging-box late">
-                  <span>En mora (+7 d)</span>
-                  <strong className="tabular">{formatCOP(proTrend.mora)}</strong>
+          {/* Upgrade Teaser for Plan Pro → Plan Top + IA */}
+          {!isTop && (
+            <section className="upgrade-tier-showcase top-teaser" style={{ marginTop: 16 }}>
+              <div className="upgrade-tier-head">
+                <div>
+                  <span className="plan-pill tier-top" style={{ marginBottom: 6 }}>
+                    <Crown size={12} /> SUBE AL PLAN TOP + IA ({PLANS.top.precioSugerido})
+                  </span>
+                  <h3>¿Quieres vender más y tener asesoría experta con tus propios números?</h3>
+                  <p>
+                    El Plan Pro te muestra qué pasa en tu tienda; el <strong>Plan Top + IA</strong> te dice{' '}
+                    <strong>qué hacer hoy mismo</strong> para subir ventas y recuperar cartera:
+                  </p>
                 </div>
               </div>
-
-              <div className="section-sublabel" style={{ marginTop: 14 }}>
-                <span>Productos con stock pero sin ventas aún</span>
-              </div>
-              {proTrend.quietos.length === 0 ? (
-                <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
-                  ¡Súper! Todo tu inventario activo tiene movimiento.
-                </p>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {proTrend.quietos.map((i) => (
-                    <div key={i.id} className="history-item">
-                      <span>{i.nombre}</span>
-                      <span className="tabular" style={{ fontWeight: 700, color: 'var(--ink-secondary)' }}>
-                        {i.stock} uds ({formatCOP(i.stock * i.precioVenta)})
-                      </span>
-                    </div>
-                  ))}
+              <div className="upgrade-benefits-grid">
+                <div className="upgrade-benefit-item">
+                  <strong>📈 Proyección mensual automática</strong>
+                  <span>Descubre cuánto vas a vender en el mes a tu ritmo actual vs. tu meta.</span>
                 </div>
-              )}
-            </div>
-          </section>
+                <div className="upgrade-benefit-item">
+                  <strong>🎯 Radar de Dinero en Juego</strong>
+                  <span>Calcula cuánta plata puedes perder por agotados y cuánta tienes quieta en estante.</span>
+                </div>
+                <div className="upgrade-benefit-item">
+                  <strong>🤖 Coach IA 24/7 en tu tienda</strong>
+                  <span>Te arma pedidos al proveedor, cobros por WhatsApp y promos en 1 clic.</span>
+                </div>
+                <div className="upgrade-benefit-item">
+                  <strong>📲 Asesoría directa por WhatsApp</strong>
+                  <span>Envías tus datos reales en 1 toque y recibes recomendaciones personalizadas de un asesor.</span>
+                </div>
+              </div>
+              <div style={{ marginTop: 14 }}>
+                <button
+                  type="button"
+                  className="btn btn-amber"
+                  onClick={() => requestUpgrade('top')}
+                >
+                  <Crown size={16} />
+                  Activar Plan Top + IA por WhatsApp
+                </button>
+              </div>
+            </section>
+          )}
         </>
       ) : (
-        <section className="panel locked-pro-card" style={{ marginTop: 16 }}>
-          <div className="panel-body" style={{ textAlign: 'center', padding: '28px 20px' }}>
-            <div className="lock-icon-circle">
-              <Lock size={22} />
+        /* Clear Upgrade Showcase for Plan Básico → Plan Pro & Top */
+        <section className="upgrade-tier-showcase pro-teaser" style={{ marginTop: 16 }}>
+          <div className="upgrade-tier-head">
+            <div>
+              <span className="plan-pill tier-pro" style={{ marginBottom: 6 }}>
+                <Lock size={11} /> DESBLOQUEA EL PLAN PRO ({PLANS.pro.precioSugerido})
+              </span>
+              <h3>Conoce qué productos y marcas sostienen tu tienda (sin cálculos complicados)</h3>
+              <p>
+                Estás en el <strong>Plan Básico</strong>. Sube al <strong>Plan Pro</strong> para ver gráficas visuales
+                diseñadas especialmente para tenderos:
+              </p>
             </div>
-            <h3 style={{ margin: '10px 0 6px', fontSize: '1.05rem' }}>
-              Reportes Visuales Detallados (Plan Pro)
-            </h3>
-            <p style={{ margin: '0 auto 14px', maxWidth: 520, fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>
-              Desbloquea la gráfica diaria de ventas y recaudo, comparativo contra ayer, ranking de ventas por categoría,
-              horarios pico de tu tienda, salud de cartera por antigüedad y cierre por WhatsApp en 1 toque.
-            </p>
+          </div>
+          <div className="upgrade-benefits-grid">
+            <div className="upgrade-benefit-item">
+              <strong>📊 Gráfica diaria vs. Meta</strong>
+              <span>Mira qué días vendes más y cuánto recaudaste realmente en efectivo y Nequi.</span>
+            </div>
+            <div className="upgrade-benefit-item">
+              <strong>🏆 Top Categorías y Top Marcas</strong>
+              <span>Descubre qué marcas piden tus vecinos para negociar mejor con tus proveedores.</span>
+            </div>
+            <div className="upgrade-benefit-item">
+              <strong>🚦 Semáforo Ventas vs. Inventario</strong>
+              <span>Detecta qué se vende mucho y se te va a acabar, y qué tiene plata quieta en estante.</span>
+            </div>
+            <div className="upgrade-benefit-item">
+              <strong>⏰ Horarios Pico y Salud de Cartera</strong>
+              <span>Identifica tus horas más fuertes del día y controla los fiados por antigüedad.</span>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
             <button
               type="button"
-              className="btn btn-primary btn-sm"
+              className="btn btn-primary"
               onClick={() => requestUpgrade('pro')}
             >
               <Sparkles size={15} />
-              Solicitar Plan Pro
+              Activar Plan Pro
+            </button>
+            <button
+              type="button"
+              className="btn btn-amber"
+              onClick={() => requestUpgrade('top')}
+            >
+              <Crown size={15} />
+              Ir directo a Plan Top + IA y Asesoría WhatsApp
             </button>
           </div>
         </section>
       )}
 
-      {/* Top Selling Products + Action Alerts */}
+      {/* Top Selling Products + Action Alerts (All plans) */}
       <div className="kpi-two-col">
         <section className="panel">
           <div className="panel-header">
@@ -771,10 +968,10 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                 <p>Registra ventas en el POS para ver tus productos estrella aquí.</p>
               </div>
             ) : (
-              kpis.topProducts.map((p, idx) => (
+              kpis.topProducts.slice(0, isPro ? 8 : 5).map((p, idx) => (
                 <div key={`${p.nombre}-${idx}`} className="rank-row">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                    <span className="rank-num">{idx + 1}</span>
+                    <span className={`rank-num ${idx < 3 ? 'top3' : ''}`}>{idx + 1}</span>
                     <div style={{ minWidth: 0 }}>
                       <div
                         style={{
