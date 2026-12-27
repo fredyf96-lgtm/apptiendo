@@ -37,7 +37,7 @@ interface IndicadoresViewProps {
   onOpenAiCoach: () => void;
 }
 
-type Period = 'hoy' | '7d' | '30d' | 'todo';
+type Period = 'hoy' | '7d' | '15d' | '30d' | 'todo';
 
 export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
   plan,
@@ -50,7 +50,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
   onGoToInventario,
   onOpenAiCoach,
 }) => {
-  const [period, setPeriod] = useState<Period>('hoy');
+  const [period, setPeriod] = useState<Period>('15d');
   const isPro = hasPlanAccess(plan, 'pro');
   const isTop = hasPlanAccess(plan, 'top');
 
@@ -61,7 +61,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       if (period === 'hoy') return isSameLocalDay(v.createdAt);
       const ts = Date.parse(v.createdAt);
       if (Number.isNaN(ts)) return false;
-      const days = period === '7d' ? 7 : 30;
+      const days = period === '7d' ? 7 : period === '15d' ? 15 : 30;
       return now - ts <= days * 24 * 60 * 60 * 1000;
     });
   }, [ventas, period]);
@@ -166,27 +166,36 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
     };
   }, [filteredSales, clientes, invByCode]);
 
-  // Pro Analytics: Last 7 days daily trend + Today vs Yesterday comparison
+  // Pro Analytics: Last 7 or 15 days daily trend + Today vs Yesterday comparison
+  const chartDaysCount = period === '15d' || period === '30d' || period === 'todo' ? 15 : 7;
+
   const proTrend = useMemo(() => {
     const days: { label: string; total: number; isToday: boolean }[] = [];
     const now = new Date();
-    for (let offset = 6; offset >= 0; offset--) {
+    for (let offset = chartDaysCount - 1; offset >= 0; offset--) {
       const ref = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
       const dayTotal = ventas
         .filter((v) => isSameLocalDay(v.createdAt, ref))
         .reduce((acc, v) => acc + v.total, 0);
-      const label = new Intl.DateTimeFormat('es-CO', { weekday: 'short' })
-        .format(ref)
-        .replace('.', '');
+      const label =
+        chartDaysCount === 15
+          ? offset === 0
+            ? 'Hoy'
+            : `${ref.getDate()}`
+          : offset === 0
+          ? 'Hoy'
+          : new Intl.DateTimeFormat('es-CO', { weekday: 'short' })
+              .format(ref)
+              .replace('.', '');
       days.push({
-        label: offset === 0 ? 'Hoy' : label.charAt(0).toUpperCase() + label.slice(1),
+        label: label.charAt(0).toUpperCase() + label.slice(1),
         total: dayTotal,
         isToday: offset === 0,
       });
     }
     const maxDay = Math.max(1, ...days.map((d) => d.total));
-    const hoyVal = days[6]?.total || 0;
-    const ayerVal = days[5]?.total || 0;
+    const hoyVal = days[days.length - 1]?.total || 0;
+    const ayerVal = days[days.length - 2]?.total || 0;
     const diffPct =
       ayerVal > 0 ? Math.round(((hoyVal - ayerVal) / ayerVal) * 100) : hoyVal > 0 ? 100 : 0;
 
@@ -209,7 +218,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       .slice(0, 5);
 
     return { days, maxDay, hoyVal, ayerVal, diffPct, sana, atencion, mora, quietos };
-  }, [ventas, clientes, inventario]);
+  }, [ventas, clientes, inventario, chartDaysCount]);
 
   const ventasHoy = proTrend.hoyVal;
   const metaPct =
@@ -298,7 +307,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
             </button>
           )}
           <div className="subtabs">
-            {(['hoy', '7d', '30d', 'todo'] as Period[]).map((p) => (
+            {(['hoy', '7d', '15d', '30d', 'todo'] as Period[]).map((p) => (
               <button
                 key={p}
                 type="button"
@@ -309,6 +318,8 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                   ? 'Hoy'
                   : p === '7d'
                   ? '7 días'
+                  : p === '15d'
+                  ? '15 días'
                   : p === '30d'
                   ? '30 días'
                   : 'Todo'}
@@ -480,17 +491,19 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       {isPro ? (
         <>
           <div className="kpi-two-col">
-            {/* 7-Day Daily Trend Chart */}
+            {/* 7 or 15-Day Daily Trend Chart */}
             <section className="panel">
               <div className="panel-header">
                 <h3 className="panel-title">
                   <BarChart3 size={18} />
-                  Ventas de los Últimos 7 Días
+                  Ventas de los Últimos {chartDaysCount} Días
                 </h3>
                 <span className="plan-pill tier-pro">Reporte Pro</span>
               </div>
               <div className="panel-body">
-                <div className="bar-chart">
+                <div
+                  className={`bar-chart ${chartDaysCount === 15 ? 'cols-15' : ''}`}
+                >
                   {proTrend.days.map((d, idx) => {
                     const heightPct = Math.max(6, Math.round((d.total / proTrend.maxDay) * 100));
                     return (

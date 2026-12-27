@@ -718,7 +718,7 @@ export function App() {
     setLoadingDemo(true);
     try {
       await seedAdminDemoStore(user.uid);
-      showToast('¡Tienda demo cargada! Ventas 7 días, Top 9 y 5 clientes fiados listos.');
+      showToast('¡Demo de 15 días cargada! 32 productos, ~100 ventas y 9 vecinos en cartera.');
     } catch {
       showToast('No se pudo cargar la tienda demo.');
     } finally {
