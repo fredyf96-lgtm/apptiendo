@@ -8,8 +8,8 @@ coverage/
 *.map
 *.d.ts
 *.tsbuildinfo
-src/
-eslint.config.js
-tsconfig.json
-vite.config.ts
-README.md
+/src/
+/eslint.config.js
+/tsconfig.json
+/vite.config.ts
+/README.md
