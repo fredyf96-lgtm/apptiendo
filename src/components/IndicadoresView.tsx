@@ -20,6 +20,7 @@ import {
   Target,
   TrendingUp,
   Truck,
+  UtensilsCrossed,
 } from 'lucide-react';
 import type {
   BusinessVertical,
@@ -56,10 +57,12 @@ import {
   PaymentDonutChart,
   PeriodComparisonStrip,
   SalesComboChart,
+  ServiceChannelChart,
   TopOpportunityAndAdvisor,
   TopProjectionCard,
   type ComparisonMetric,
   type DailyPoint,
+  type ServiceChannelStat,
   type VelocityItem,
 } from './ProCharts';
 
@@ -236,6 +239,11 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
     [inventario]
   );
 
+  const isFood = vMeta.usesKitchenIngredients;
+  const isModa = vertical === 'moda';
+  const hasCredit = vMeta.creditMode !== 'none';
+  const isSepare = vMeta.creditMode === 'separe';
+
   const kpis = useMemo(() => {
     let totalVentas = 0;
     let unidadesVendidas = 0;
@@ -258,6 +266,8 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       { marca: string; ingresos: number; unidades: number }
     >();
 
+    const channelMap = new Map<string, ServiceChannelStat>();
+
     const slotCounts = [
       { label: 'Mañana (6am–12m)', ventas: 0, tickets: 0 },
       { label: 'Mediodía (12m–3pm)', ventas: 0, tickets: 0 },
@@ -279,6 +289,23 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         slotCounts[slotIdx].tickets += 1;
       }
 
+      if (isFood) {
+        const noteLower = (v.nota || '').toLowerCase();
+        const canal = noteLower.includes('domicilio')
+          ? 'Domicilio'
+          : noteLower.includes('llevar')
+          ? 'Para llevar'
+          : noteLower.includes('mesa') || noteLower.includes('local') || noteLower.includes('barra')
+          ? vertical === 'restaurante'
+            ? 'En Mesa / Salón'
+            : 'En Local'
+          : 'Mostrador / Caja';
+        const ch = channelMap.get(canal) || { canal, ingresos: 0, pedidos: 0 };
+        ch.ingresos += v.total;
+        ch.pedidos += 1;
+        channelMap.set(canal, ch);
+      }
+
       for (const it of v.items || []) {
         unidadesVendidas += it.cantidad;
         const key = it.codigo || it.nombre;
@@ -294,7 +321,12 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         curr.ingresos += it.subtotal;
         productMap.set(key, curr);
 
-        const catName = invMatch?.categoria || 'ABARROTES';
+        const defaultCat = isFood
+          ? 'CARTA'
+          : isModa
+          ? 'PRENDAS'
+          : 'ABARROTES';
+        const catName = invMatch?.categoria || defaultCat;
         const cCurr = catMap.get(catName) || {
           categoria: catName,
           ingresos: 0,
@@ -304,7 +336,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         cCurr.unidades += it.cantidad;
         catMap.set(catName, cCurr);
 
-        const brandName = (invMatch?.marca || 'Otras marcas').trim() || 'Otras marcas';
+        const brandName = (it.marca || invMatch?.marca || 'Otras marcas').trim() || 'Otras marcas';
         const bCurr = brandMap.get(brandName) || {
           marca: brandName,
           ingresos: 0,
@@ -332,12 +364,26 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       .sort((a, b) => b.ingresos - a.ingresos)
       .slice(0, 6);
 
-    const carteraTotal = clientes.reduce((acc, c) => acc + c.saldoDeuda, 0);
-    const clientesConFiado = clientes.filter((c) => c.saldoDeuda > 0).length;
+    const serviceChannels = Array.from(channelMap.values()).sort(
+      (a, b) => b.ingresos - a.ingresos
+    );
 
-    // Velocity analysis: Mayor Venta / Menor Inventario vs. Mayor Inventario / Menor Venta
+    const peakSlot = slotCounts.reduce(
+      (best, s) => (s.ventas > best.ventas ? s : best),
+      slotCounts[0]
+    );
+
+    const carteraTotal = hasCredit
+      ? clientes.reduce((acc, c) => acc + c.saldoDeuda, 0)
+      : 0;
+    const clientesConFiado = hasCredit
+      ? clientes.filter((c) => c.saldoDeuda > 0).length
+      : 0;
+
+    // Velocity analysis strictly over sellable items (excludes raw kitchen 'insumo')
     const periodDays = Math.max(1, activePeriodDays);
-    const velocityAll: VelocityItem[] = inventario.map((inv) => {
+    const sellableInv = inventario.filter((inv) => inv.tipoItem !== 'insumo');
+    const velocityAll: VelocityItem[] = sellableInv.map((inv) => {
       const pStat = productMap.get(inv.codigo);
       const vendidosPeriodo = pStat?.unidades ?? 0;
       const ingresosPeriodo = pStat?.ingresos ?? 0;
@@ -348,6 +394,9 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         id: inv.id,
         nombre: inv.nombre,
         marca: inv.marca,
+        talla: inv.talla,
+        proveedor: inv.proveedor,
+        precioVenta: inv.precioVenta,
         stock: inv.stock,
         stockMinimo: inv.stockMinimo,
         vendidosPeriodo,
@@ -361,7 +410,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       .filter(
         (v) =>
           v.vendidosPeriodo > 0 &&
-          (v.stock <= Math.max(v.stockMinimo * 2, 6) || v.diasCobertura <= 6)
+          (v.stock <= Math.max(v.stockMinimo * 2, isModa ? 3 : 6) || v.diasCobertura <= 6)
       )
       .sort(
         (a, b) =>
@@ -376,7 +425,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       .filter(
         (v) =>
           !urgentIds.has(v.id) &&
-          v.stock >= Math.max(v.stockMinimo + 3, 6) &&
+          v.stock >= Math.max(v.stockMinimo + (isModa ? 1 : 3), isModa ? 3 : 6) &&
           v.vendidosPeriodo <= 2
       )
       .sort(
@@ -384,6 +433,13 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
           a.vendidosPeriodo - b.vendidosPeriodo || b.valorEnEstante - a.valorEnEstante
       )
       .slice(0, 5);
+
+    // For food verticals: menu dishes with fewest orders in the period (to boost in combos/promos)
+    const slowDishes = isFood
+      ? [...velocityAll]
+          .sort((a, b) => a.vendidosPeriodo - b.vendidosPeriodo || a.ingresosPeriodo - b.ingresosPeriodo)
+          .slice(0, 5)
+      : [];
 
     const salesAtRisk = highSalesLowStock.reduce((acc, item) => {
       const dailyRev = item.ingresosPeriodo / periodDays;
@@ -407,15 +463,18 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       topProducts,
       byCategory,
       byBrand,
+      serviceChannels,
+      peakSlot,
       slotCounts,
       carteraTotal,
       clientesConFiado,
       highSalesLowStock,
       highStockLowSales,
+      slowDishes,
       salesAtRisk,
       slowStockValue,
     };
-  }, [filteredSales, clientes, inventario, invByCode, activePeriodDays]);
+  }, [filteredSales, clientes, inventario, invByCode, activePeriodDays, isFood, isModa, hasCredit, vertical]);
 
   // Real Comparative Analytics: Hoy vs Ayer, Esta Semana vs Semana Pasada, Últimos 30d vs Mes Pasado (+ Custom Range)
   const comparisons = useMemo(() => {
@@ -594,22 +653,41 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
     let sana = 0;
     let atencion = 0;
     let mora = 0;
+    const todayYmd = toLocalDateInputValue(new Date());
+    const soonYmd = toLocalDateInputValue(new Date(Date.now() + 3 * 24 * 60 * 60 * 1000));
     for (const c of clientes) {
       if (c.saldoDeuda <= 0) continue;
-      const d = daysSince(c.ultimoFiadoAt || c.updatedAt);
-      if (d <= 3) sana += c.saldoDeuda;
-      else if (d <= 6) atencion += c.saldoDeuda;
-      else mora += c.saldoDeuda;
+      if (isSepare && c.separeFechaCompromiso) {
+        if (c.separeFechaCompromiso < todayYmd) mora += c.saldoDeuda;
+        else if (c.separeFechaCompromiso <= soonYmd) atencion += c.saldoDeuda;
+        else sana += c.saldoDeuda;
+      } else {
+        const d = daysSince(c.ultimoFiadoAt || c.updatedAt);
+        if (d <= 3) sana += c.saldoDeuda;
+        else if (d <= 6) atencion += c.saldoDeuda;
+        else mora += c.saldoDeuda;
+      }
     }
 
     return { days, sana, atencion, mora };
-  }, [ventas, clientes, period, customRange]);
+  }, [ventas, clientes, period, customRange, isSepare]);
 
   const ventasHoy = comparisons.hoyTotal;
   const metaPct =
     tienda.metaDiaria > 0
       ? Math.min(100, Math.round((ventasHoy / tienda.metaDiaria) * 100))
       : 0;
+
+  const kitchenStats = useMemo(() => {
+    const allInsumos = inventario.filter((i) => i.tipoItem === 'insumo');
+    const lowInsumos = allInsumos.filter((i) => i.stock <= i.stockMinimo);
+    return {
+      total: allInsumos.length,
+      low: lowInsumos.length,
+      ok: Math.max(0, allInsumos.length - lowInsumos.length),
+      lowList: lowInsumos.sort((a, b) => a.stock - b.stock),
+    };
+  }, [inventario]);
 
   const lowStockItems = useMemo(() => {
     const source = vMeta.usesKitchenIngredients
@@ -623,11 +701,18 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
 
   const overdueClients = useMemo(() => {
     if (vMeta.creditMode === 'none') return [];
+    const todayYmd = toLocalDateInputValue(new Date());
     return clientes
-      .filter((c) => c.saldoDeuda > 0 && daysSince(c.ultimoFiadoAt || c.updatedAt) >= 7)
+      .filter((c) => {
+        if (c.saldoDeuda <= 0) return false;
+        if (isSepare && c.separeFechaCompromiso) {
+          return c.separeFechaCompromiso < todayYmd || daysSince(c.ultimoFiadoAt || c.updatedAt) >= 7;
+        }
+        return daysSince(c.ultimoFiadoAt || c.updatedAt) >= 7;
+      })
       .sort((a, b) => b.saldoDeuda - a.saldoDeuda)
       .slice(0, 5);
-  }, [clientes, vMeta.creditMode]);
+  }, [clientes, vMeta.creditMode, isSepare]);
 
   // Analysis by Proveedor (sales + inventory count + low-stock alerts)
   const providerStats = useMemo(() => {
@@ -761,7 +846,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
     return {
       period,
       periodLabel: activePeriodLabel,
-      tienda,
+      tienda: { ...tienda, rubro: vertical },
       totalVentas: kpis.totalVentas,
       numVentas: kpis.numVentas,
       unidadesVendidas: kpis.unidadesVendidas,
@@ -780,6 +865,9 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       dailyPoints: proTrend.days,
       byCategory: kpis.byCategory,
       byBrand: kpis.byBrand,
+      serviceChannels: kpis.serviceChannels,
+      sizeStats,
+      kitchenLowStock: kitchenStats.lowList,
       highSalesLowStock: kpis.highSalesLowStock,
       topProducts: kpis.topProducts,
       slotCounts: kpis.slotCounts,
@@ -818,40 +906,65 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
   }
 
   function sendDailyCloseWhatsapp() {
-    const abonosHoy = movimientos
-      .filter((m) => m.tipo === 'abono' && isSameLocalDay(m.createdAt))
-      .reduce((acc, m) => acc + m.monto, 0);
+    const abonosHoy = hasCredit
+      ? movimientos
+          .filter((m) => m.tipo === 'abono' && isSameLocalDay(m.createdAt))
+          .reduce((acc, m) => acc + m.monto, 0)
+      : 0;
     const msg = [
       `🧾 *RESUMEN (${activePeriodLabel.toUpperCase()}) · ${(
-        tienda.nombreNegocio || 'MI TIENDA'
+        tienda.nombreNegocio || 'MI NEGOCIO'
       ).toUpperCase()}*`,
       '',
-      `• Ventas del período: *${formatCOP(kpis.totalVentas)}* (${kpis.numVentas} tickets)`,
+      `• Ventas del período: *${formatCOP(kpis.totalVentas)}* (${kpis.numVentas} ${isFood ? 'pedidos' : 'tickets'})`,
       `• Efectivo: ${formatCOP(kpis.efectivo)}`,
       `• Nequi / Transf: ${formatCOP(kpis.transferencia)}`,
-      `• Fiado en período: ${formatCOP(kpis.fiado)}`,
-      `• Abonos recibidos hoy: ${formatCOP(abonosHoy)}`,
-      `• Cartera total por cobrar: *${formatCOP(kpis.carteraTotal)}*`,
+      ...(hasCredit
+        ? [
+            `• ${isSepare ? 'Plan Separe en período' : 'Fiado en período'}: ${formatCOP(kpis.fiado)}`,
+            `• Abonos recibidos hoy: ${formatCOP(abonosHoy)}`,
+            `• ${isSepare ? 'Saldo total Plan Separe' : 'Cartera total por cobrar'}: *${formatCOP(kpis.carteraTotal)}*`,
+          ]
+        : [
+            `• Insumos en alerta de cocina: ${kitchenStats.low} de ${kitchenStats.total}`,
+          ]),
     ].join('\n');
     openWhatsapp(tienda.whatsappTienda, msg);
   }
 
   function sendTopAdvisorWhatsapp() {
+    const unitTxt = isFood ? 'ped.' : isModa ? 'prendas' : 'uds';
     const topCats = kpis.byCategory
       .slice(0, 3)
-      .map((c, i) => `${i + 1}. ${c.categoria}: ${formatCOP(c.ingresos)} (${c.unidades} uds)`)
+      .map((c, i) => `${i + 1}. ${c.categoria}: ${formatCOP(c.ingresos)} (${c.unidades} ${unitTxt})`)
       .join('\n');
     const topBrands = kpis.byBrand
       .slice(0, 3)
-      .map((b, i) => `${i + 1}. ${b.marca}: ${formatCOP(b.ingresos)} (${b.unidades} uds)`)
+      .map((b, i) => `${i + 1}. ${b.marca}: ${formatCOP(b.ingresos)} (${b.unidades} ${unitTxt})`)
+      .join('\n');
+    const topChannels = kpis.serviceChannels
+      .slice(0, 3)
+      .map((ch, i) => `${i + 1}. ${ch.canal}: ${formatCOP(ch.ingresos)} (${ch.pedidos} pedidos)`)
+      .join('\n');
+    const topSizes = sizeStats
+      .slice(0, 4)
+      .map((s) => `• Talla ${s.talla}: ${s.unidades} vendidas (quedan ${s.stockActual})`)
+      .join('\n');
+    const kitchenAlertLines = kitchenStats.lowList
+      .slice(0, 4)
+      .map((ins) => `• ${ins.nombre} (quedan ${ins.stock} / mín. ${ins.stockMinimo})`)
       .join('\n');
     const urgentLines = kpis.highSalesLowStock
       .slice(0, 3)
-      .map((u) => `• ${u.nombre} (vendí ${u.vendidosPeriodo}, quedan ${u.stock})`)
+      .map((u) => `• ${u.nombre}${u.talla ? ` (${u.talla})` : ''} (vendí ${u.vendidosPeriodo}, quedan ${u.stock})`)
       .join('\n');
-    const slowLines = kpis.highStockLowSales
+    const slowLines = (isFood ? kpis.slowDishes : kpis.highStockLowSales)
       .slice(0, 3)
-      .map((s) => `• ${s.nombre} (tengo ${s.stock} uds · ${formatCOP(s.valorEnEstante)})`)
+      .map((s) =>
+        isFood
+          ? `• ${s.nombre} (solo ${s.vendidosPeriodo} pedidos en período)`
+          : `• ${s.nombre}${s.talla ? ` (${s.talla})` : ''} (tengo ${s.stock} uds · ${formatCOP(s.valorEnEstante)})`
+      )
       .join('\n');
 
     const trendNote = comparisons.activeTrend?.hasPrev
@@ -859,22 +972,34 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       : '';
 
     const msg = [
-      `👑 *SOLICITUD DE ASESORÍA PLAN TOP · ${(
-        tienda.nombreNegocio || 'MI TIENDA'
+      `👑 *SOLICITUD DE ASESORÍA PLAN TOP (${vMeta.nombreCorto.toUpperCase()}) · ${(
+        tienda.nombreNegocio || 'MI NEGOCIO'
       ).toUpperCase()}*`,
       `Período analizado: *${activePeriodLabel}*`,
       '',
       `📊 *Mis Números Reales:*`,
-      `• Ventas: *${formatCOP(kpis.totalVentas)}*${trendNote} (${kpis.numVentas} tickets · Promedio ${formatCOP(kpis.ticketPromedio)})`,
-      `• Recaudo inmediato: ${formatCOP(kpis.recaudoInmediato)} (${pctRecaudo}%)`,
-      `• Cartera total: ${formatCOP(kpis.carteraTotal)} (En mora +7d: ${formatCOP(proTrend.mora)})`,
+      `• Ventas: *${formatCOP(kpis.totalVentas)}*${trendNote} (${kpis.numVentas} ${isFood ? 'pedidos' : 'tickets'} · Promedio ${formatCOP(kpis.ticketPromedio)})`,
+      isFood
+        ? `• Pago: Efectivo ${formatCOP(kpis.efectivo)} · Nequi/Transf. ${formatCOP(kpis.transferencia)}`
+        : `• Recaudo inmediato: ${formatCOP(kpis.recaudoInmediato)} (${pctRecaudo}%)`,
+      hasCredit
+        ? `• ${isSepare ? 'Saldo Plan Separe' : 'Cartera total'}: ${formatCOP(kpis.carteraTotal)} (${isSepare ? 'Por gestionar' : 'En mora +7d'}: ${formatCOP(proTrend.mora)})`
+        : `• Hora pico: ${kpis.peakSlot?.label || 'N/A'} (${formatCOP(kpis.peakSlot?.ventas || 0)})`,
       '',
-      topCats ? `🏆 *Top Categorías:*\n${topCats}` : '',
-      topBrands ? `\n🏷️ *Top Marcas:*\n${topBrands}` : '',
-      urgentLines ? `\n🔴 *Mayor venta / Menor inventario (Urgentes):*\n${urgentLines}` : '',
-      slowLines ? `\n🟡 *Mayor inventario / Menor venta (Stock lento):*\n${slowLines}` : '',
+      topCats ? `🏆 *${isFood ? 'Top Categorías de Carta' : isModa ? 'Top Líneas de Moda' : 'Top Categorías'}:*\n${topCats}` : '',
+      isFood && topChannels ? `\n🍽️ *Canales de Pedido:*\n${topChannels}` : '',
+      !isFood && topBrands ? `\n🏷️ *Top Marcas:*\n${topBrands}` : '',
+      isModa && topSizes ? `\n👕 *Curva de Tallas:*\n${topSizes}` : '',
+      isFood && kitchenAlertLines
+        ? `\n🔴 *Insumos de Cocina en Alerta:*\n${kitchenAlertLines}`
+        : urgentLines
+        ? `\n🔴 *${isModa ? 'Tallas Estrella por Reponer' : 'Mayor venta / Menor inventario (Urgentes)'}:*\n${urgentLines}`
+        : '',
+      slowLines
+        ? `\n🟡 *${isFood ? 'Platos con Menor Rotación' : isModa ? 'Tallas/Prendas Quietas' : 'Mayor inventario / Menor venta (Stock lento)'}:*\n${slowLines}`
+        : '',
       '',
-      'Hola 👋 Soy cliente *Plan Top IA*. ¿Qué recomendaciones prácticas me das con estos datos para vender más esta semana?',
+      `Hola 👋 Soy cliente *Plan Top IA* (${vMeta.nombreCorto}). ¿Qué recomendaciones prácticas me das con estos datos para vender más esta semana?`,
     ]
       .filter(Boolean)
       .join('\n');
@@ -884,11 +1009,170 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
 
   function requestUpgrade(targetPlan: 'pro' | 'top') {
     const info = PLANS[targetPlan];
-    const msg = `Hola 👋 Quiero activar el *${info.nombre}* en mi tienda *${
+    const msg = `Hola 👋 Quiero activar el *${info.nombre}* para mi negocio (${vMeta.nombreCorto}) *${
       tienda.nombreNegocio || 'APPTIENDO'
     }*. ¿Me ayudas con la activación?`;
     openWhatsapp(ADMIN_WHATSAPP, msg);
   }
+
+  const reportHeaderTitle =
+    vertical === 'comidas_rapidas'
+      ? 'Reportes de Comidas Rápidas'
+      : vertical === 'restaurante'
+      ? 'Reportes de tu Restaurante'
+      : vertical === 'moda'
+      ? 'Reportes de tu Boutique · Ropa y Pijamas'
+      : 'Reportes de tu Tienda';
+
+  const pdfSummaryLine = isFood
+    ? 'Incluye resumen de pedidos, gráfica diaria, medios de pago, canales de atención, platos estrella, insumos en alerta y últimos 10 pedidos.'
+    : isModa
+    ? 'Incluye resumen de ventas, gráfica diaria, medios de pago, líneas de moda, curva por talla, Plan Separe y últimas 10 ventas.'
+    : 'Incluye resumen de ventas, gráfica diaria, medios de pago, categorías, marcas, salud de cartera y últimas 10 ventas.';
+
+  const upgradeProCopy = isFood
+    ? {
+        headline:
+          vertical === 'restaurante'
+            ? 'Descubre qué platos, horarios y mesas hacen crecer tu restaurante (sin hojas de cálculo)'
+            : 'Domina tus horas pico, combos estrella e insumos de cocina (sin hojas de cálculo)',
+        sub: 'Estás en el Plan Básico. Sube al Plan Pro para ver gráficas diseñadas especialmente para tu cocina:',
+        items: [
+          {
+            title: '📈 Comparativo vs. Ayer, Semana y Mes',
+            desc: 'Mira al instante si estás recibiendo más o menos pedidos y ventas en pesos y porcentaje.',
+          },
+          {
+            title: '🍽️ Top Categorías y Canales de Servicio',
+            desc: 'Compara cuánto vendes en mesa/local, para llevar y domicilio para organizar tu equipo.',
+          },
+          {
+            title: '🚦 Semáforo de Cocina: Insumos vs. Carta',
+            desc: 'Detecta qué insumos se están agotando y qué platos de tu carta necesitan impulso.',
+          },
+          {
+            title: '⏰ Horarios Pico de Cocina',
+            desc: 'Identifica tus franjas más fuertes (almuerzo o noche) para preparar producción a tiempo.',
+          },
+        ],
+      }
+    : isModa
+    ? {
+        headline: 'Conoce qué estilos, marcas y tallas sostienen tu boutique (sin cálculos complicados)',
+        sub: 'Estás en el Plan Básico. Sube al Plan Pro para ver reportes diseñados para ropa y pijamas:',
+        items: [
+          {
+            title: '📈 Comparativo vs. Ayer, Semana y Mes',
+            desc: 'Mira al instante si tu boutique está vendiendo más que ayer, la semana pasada o el mes pasado.',
+          },
+          {
+            title: '👕 Curva de Ventas y Stock por Talla',
+            desc: 'Identifica qué tallas (S, M, L, XL) vuelan primero y cuáles se quedan quietas en vitrina.',
+          },
+          {
+            title: '🚦 Semáforo de Boutique: Tallas Estrella vs. Quietas',
+            desc: 'Repón a tiempo lo que más rota y liquida tallas sueltas antes de pedir nueva colección.',
+          },
+          {
+            title: '🏷️ Salud del Plan Separe y Horarios Pico',
+            desc: 'Controla tus separes por fecha compromiso y descubre tus horas con más ventas.',
+          },
+        ],
+      }
+    : {
+        headline: 'Conoce qué productos y marcas sostienen tu tienda (sin cálculos complicados)',
+        sub: 'Estás en el Plan Básico. Sube al Plan Pro para ver gráficas visuales diseñadas especialmente para tenderos:',
+        items: [
+          {
+            title: '📈 Comparativo vs. Ayer, Semana y Mes',
+            desc: 'Mira al instante si estás vendiendo más o menos que antes en pesos y porcentaje.',
+          },
+          {
+            title: '🏆 Top Categorías y Top Marcas',
+            desc: 'Descubre qué marcas piden tus vecinos para negociar mejor con tus proveedores.',
+          },
+          {
+            title: '🚦 Semáforo Ventas vs. Inventario',
+            desc: 'Detecta qué se vende mucho y se te va a acabar, y qué tiene plata quieta en estante.',
+          },
+          {
+            title: '⏰ Horarios Pico y Salud de Cartera',
+            desc: 'Identifica tus horas más fuertes del día y controla los fiados por antigüedad.',
+          },
+        ],
+      };
+
+  const upgradeTopCopy = isFood
+    ? {
+        headline: '¿Quieres llenar más horas flojas y recibir asesoría experta con los números de tu cocina?',
+        sub: 'El Plan Pro te muestra cómo se mueve tu carta; el Plan Top + IA te dice qué hacer hoy mismo para subir pedidos y cuidar tus insumos:',
+        items: [
+          {
+            title: '📈 Proyección mensual automática',
+            desc: 'Calcula cuánto vas a facturar en el mes a tu ritmo actual de pedidos vs. tu meta.',
+          },
+          {
+            title: '🎯 Radar Operativo de Cocina',
+            desc: 'Cruza insumos críticos, platos de baja salida y tu franja horaria más rentable.',
+          },
+          {
+            title: '🤖 Coach IA 24/7 para tu cocina',
+            desc: 'Te redacta promos de combos/menú del día para WhatsApp y lista de pedido a proveedores en 1 clic.',
+          },
+          {
+            title: '📲 Asesoría directa por WhatsApp',
+            desc: 'Envías tus cifras reales de carta, horas pico e insumos y recibes recomendaciones prácticas.',
+          },
+        ],
+      }
+    : isModa
+    ? {
+        headline: '¿Quieres rotar más tu colección y tener asesoría experta con los datos de tu boutique?',
+        sub: 'El Plan Pro te muestra qué se vende en tu boutique; el Plan Top + IA te dice qué hacer hoy mismo para mover tallas quietas y cobrar separes:',
+        items: [
+          {
+            title: '📈 Proyección mensual automática',
+            desc: 'Descubre cuánto vas a vender en el mes a tu ritmo actual de prendas vs. tu meta.',
+          },
+          {
+            title: '🎯 Radar de Dinero en Juego',
+            desc: 'Calcula ventas en riesgo por tallas agotadas, mercancía quieta y separes por gestionar.',
+          },
+          {
+            title: '🤖 Coach IA 24/7 para tu boutique',
+            desc: 'Te arma campañas de última talla / nueva colección por WhatsApp y seguimiento de Plan Separe.',
+          },
+          {
+            title: '📲 Asesoría directa por WhatsApp',
+            desc: 'Envías tu curva de tallas, marcas y separes en 1 toque y recibes asesoría personalizada.',
+          },
+        ],
+      }
+    : {
+        headline: '¿Quieres vender más y tener asesoría experta con tus propios números?',
+        sub: 'El Plan Pro te muestra qué pasa en tu tienda; el Plan Top + IA te dice qué hacer hoy mismo para subir ventas y recuperar cartera:',
+        items: [
+          {
+            title: '📈 Proyección mensual automática',
+            desc: 'Descubre cuánto vas a vender en el mes a tu ritmo actual vs. tu meta.',
+          },
+          {
+            title: '🎯 Radar de Dinero en Juego',
+            desc: 'Calcula cuánta plata puedes perder por agotados y cuánta tienes quieta en estante.',
+          },
+          {
+            title: '🤖 Coach IA 24/7 en tu tienda',
+            desc: 'Te arma pedidos al proveedor, cobros por WhatsApp y promos en 1 clic.',
+          },
+          {
+            title: '📲 Asesoría directa por WhatsApp',
+            desc: 'Envías tus datos reales en 1 toque y recibes recomendaciones personalizadas de un asesor.',
+          },
+        ],
+      };
+
+  const pctEfectivoRounded =
+    kpis.totalVentas > 0 ? Math.round((kpis.efectivo / kpis.totalVentas) * 100) : 0;
 
   return (
     <div>
@@ -906,7 +1190,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <h2 className="panel-title" style={{ fontSize: '1.12rem' }}>
             <BarChart3 size={20} />
-            Reportes de tu Tienda
+            {reportHeaderTitle}
           </h2>
           <span className={`plan-pill tier-${plan}`}>
             {plan === 'top' && <Crown size={12} />}
@@ -1019,10 +1303,10 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
             <FileText size={19} />
           </div>
           <div>
-            <strong>Reporte Dashboard en PDF · {activePeriodLabel}</strong>
-            <span>
-              Incluye resumen de ventas, gráfica diaria, medios de pago, categorías, marcas y últimas 10 ventas.
-            </span>
+            <strong>
+              Reporte Dashboard PDF ({vMeta.nombreCorto}) · {activePeriodLabel}
+            </strong>
+            <span>{pdfSummaryLine}</span>
           </div>
         </div>
         <div className="pdf-report-actions">
@@ -1065,7 +1349,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         </div>
       )}
 
-      {/* Main KPI Strip (Available in ALL plans: Básico, Pro, Top) */}
+      {/* Main KPI Strip (Available in ALL plans: Básico, Pro, Top — Customized per vertical) */}
       <div className="daily-strip">
         <div className="strip-card">
           <div className="strip-label">
@@ -1086,24 +1370,74 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
           </div>
           <div className="strip-value emerald tabular">{formatCOP(kpis.totalVentas)}</div>
           <div className="strip-sub">
-            {kpis.numVentas} ventas · {kpis.unidadesVendidas} unidades
+            {isFood
+              ? `${kpis.numVentas} pedidos · ${kpis.unidadesVendidas} platos`
+              : isModa
+              ? `${kpis.numVentas} ventas · ${kpis.unidadesVendidas} prendas`
+              : `${kpis.numVentas} ventas · ${kpis.unidadesVendidas} unidades`}
           </div>
         </div>
+
+        {isFood ? (
+          <div className="strip-card">
+            <div className="strip-label">Efectivo en caja</div>
+            <div className="strip-value tabular">{formatCOP(kpis.efectivo)}</div>
+            <div className="strip-sub">
+              {pctEfectivoRounded}% Efectivo · {Math.max(0, 100 - pctEfectivoRounded)}% Nequi/Transf.
+            </div>
+          </div>
+        ) : (
+          <div className="strip-card">
+            <div className="strip-label">Recaudo inmediato</div>
+            <div className="strip-value tabular">{formatCOP(kpis.recaudoInmediato)}</div>
+            <div className="strip-sub">{pctRecaudo}% en Efectivo + Nequi</div>
+          </div>
+        )}
+
         <div className="strip-card">
-          <div className="strip-label">Recaudo inmediato</div>
-          <div className="strip-value tabular">{formatCOP(kpis.recaudoInmediato)}</div>
-          <div className="strip-sub">{pctRecaudo}% en Efectivo + Nequi</div>
-        </div>
-        <div className="strip-card">
-          <div className="strip-label">Ticket promedio</div>
+          <div className="strip-label">{isFood ? 'Pedido promedio' : 'Ticket promedio'}</div>
           <div className="strip-value tabular">{formatCOP(kpis.ticketPromedio)}</div>
-          <div className="strip-sub">Valor promedio por compra</div>
+          <div className="strip-sub">
+            {isFood ? 'Valor promedio por orden' : 'Valor promedio por compra'}
+          </div>
         </div>
-        <div className="strip-card">
-          <div className="strip-label">Cartera total por cobrar</div>
-          <div className="strip-value amber tabular">{formatCOP(kpis.carteraTotal)}</div>
-          <div className="strip-sub">{kpis.clientesConFiado} clientes con fiado</div>
-        </div>
+
+        {isFood ? (
+          <div
+            className="strip-card"
+            style={{ cursor: 'pointer' }}
+            onClick={onGoToInventario}
+            title="Ir a conteo de insumos de cocina"
+          >
+            <div className="strip-label">Insumos en alerta</div>
+            <div
+              className={`strip-value tabular ${kitchenStats.low > 0 ? 'amber' : 'emerald'}`}
+            >
+              {kitchenStats.low} {kitchenStats.low === 1 ? 'bajo' : 'bajos'}
+            </div>
+            <div className="strip-sub">
+              {kitchenStats.low > 0
+                ? `De ${kitchenStats.total} insumos · Toca para revisar`
+                : `Cocina abastecida (${kitchenStats.total} insumos)`}
+            </div>
+          </div>
+        ) : (
+          <div
+            className="strip-card"
+            style={{ cursor: 'pointer' }}
+            onClick={onGoToFiados}
+            title={isSepare ? 'Ir a Plan Separe' : 'Ir a Fiados'}
+          >
+            <div className="strip-label">
+              {isSepare ? 'Plan Separe por cobrar' : 'Cartera total por cobrar'}
+            </div>
+            <div className="strip-value amber tabular">{formatCOP(kpis.carteraTotal)}</div>
+            <div className="strip-sub">
+              {kpis.clientesConFiado}{' '}
+              {isSepare ? 'clientes con Separe' : 'clientes con fiado'}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Meta Diaria + Payment Mix */}
@@ -1152,13 +1486,16 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                 efectivo={kpis.efectivo}
                 transferencia={kpis.transferencia}
                 fiado={kpis.fiado}
+                creditMode={vMeta.creditMode}
               />
             ) : (
               <>
                 <div className="progress-track">
                   <div className="progress-fill emerald" style={{ width: `${pctEfectivo}%` }} />
                   <div className="progress-fill sky" style={{ width: `${pctTransf}%` }} />
-                  <div className="progress-fill amber" style={{ width: `${pctFiado}%` }} />
+                  {hasCredit && (
+                    <div className="progress-fill amber" style={{ width: `${pctFiado}%` }} />
+                  )}
                 </div>
                 <div className="legend-row">
                   <div className="legend-item">
@@ -1173,12 +1510,15 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                       Nequi/Transf: <strong className="tabular">{formatCOP(kpis.transferencia)}</strong>
                     </span>
                   </div>
-                  <div className="legend-item">
-                    <span className="legend-dot" style={{ background: 'var(--amber)' }} />
-                    <span>
-                      Fiado: <strong className="tabular">{formatCOP(kpis.fiado)}</strong>
-                    </span>
-                  </div>
+                  {hasCredit && (
+                    <div className="legend-item">
+                      <span className="legend-dot" style={{ background: 'var(--amber)' }} />
+                      <span>
+                        {isSepare ? 'Plan Separe' : 'Fiado'}:{' '}
+                        <strong className="tabular">{formatCOP(kpis.fiado)}</strong>
+                      </span>
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -1192,20 +1532,26 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       {isTop && (
         <>
           <TopProjectionCard
+            vertical={vertical}
             days={proTrend.days}
             metaDiaria={tienda.metaDiaria}
             totalVentasPeriodo={kpis.totalVentas}
             totalFiadoPeriodo={kpis.fiado}
+            totalTransferenciaPeriodo={kpis.transferencia}
             ticketPromedio={kpis.ticketPromedio}
             onOpenAiCoach={onOpenAiCoach}
           />
           <TopOpportunityAndAdvisor
+            vertical={vertical}
             urgentCount={kpis.highSalesLowStock.length}
             salesAtRisk={kpis.salesAtRisk}
             slowStockValue={kpis.slowStockValue}
-            slowStockCount={kpis.highStockLowSales.length}
+            slowStockCount={isFood ? kpis.slowDishes.length : kpis.highStockLowSales.length}
             overdueAmount={proTrend.mora}
             overdueCount={overdueClients.length}
+            kitchenLowCount={kitchenStats.low}
+            peakSlotLabel={kpis.peakSlot?.label || 'Hora pico'}
+            peakSlotSales={kpis.peakSlot?.ventas || 0}
             onGoToInventario={onGoToInventario}
             onGoToFiados={onGoToFiados}
             onOpenAiCoach={onOpenAiCoach}
@@ -1215,19 +1561,24 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       )}
 
       {/* =========================================================
-          PLAN PRO & TOP VISUAL ANALYTICS
+          PLAN PRO & TOP VISUAL ANALYTICS (Customized per vertical)
          ========================================================= */}
       {isPro ? (
         <>
           {/* Enhanced Comparative Strip: vs Ayer | vs Semana Pasada | vs Mes Pasado (or Custom Range) */}
-          <PeriodComparisonStrip items={comparisons.list} />
+          <PeriodComparisonStrip
+            items={comparisons.list}
+            unitLabel={isFood ? 'pedidos' : 'vtas'}
+          />
 
           {/* Chart 1: Daily Sales + Immediate Cash + Goal */}
           <section className="panel" style={{ marginTop: 16 }}>
             <div className="panel-header">
               <h3 className="panel-title">
                 <BarChart3 size={18} />
-                Evolución de Ventas y Recaudo ({proTrend.days.length} días)
+                {isFood
+                  ? `Evolución Diaria de Pedidos y Ventas (${proTrend.days.length} días)`
+                  : `Evolución de Ventas y Recaudo (${proTrend.days.length} días)`}
               </h3>
               <span className={`plan-pill ${isTop ? 'tier-top' : 'tier-pro'}`}>
                 {isTop ? 'Reporte Top' : 'Reporte Pro'}
@@ -1242,130 +1593,221 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
             </div>
           </section>
 
-          {/* Chart 2 & 3: Top Categories + Top Brands */}
+          {/* Chart 2 & 3: Tailored per vertical!
+              - Food: Top Categorías de Carta + Canales de Pedido (En local / Para llevar / Domicilio)
+              - Moda: Top Líneas de Ropa/Pijamas + Top Marcas/Colecciones
+              - Tienda: Top Categorías + Top Marcas */}
           <div className="kpi-two-col">
             <section className="panel">
               <div className="panel-header">
                 <h3 className="panel-title">
                   <Award size={18} />
-                  Top Categorías que más venden
+                  {isFood
+                    ? 'Top Categorías de tu Carta'
+                    : isModa
+                    ? 'Top Líneas de Ropa y Pijamas'
+                    : 'Top Categorías que más venden'}
                 </h3>
                 <span className="plan-pill tier-pro">Participación %</span>
               </div>
               <div className="panel-body">
-                <CategorySalesChart categories={kpis.byCategory} />
+                <CategorySalesChart
+                  categories={kpis.byCategory}
+                  unitLabel={isFood ? 'platos' : isModa ? 'prendas' : 'uds'}
+                  emptyText={
+                    isFood
+                      ? 'Registra pedidos para ver qué secciones de tu carta venden más.'
+                      : isModa
+                      ? 'Registra ventas para ver qué líneas de ropa y pijamas rotan más.'
+                      : 'Registra ventas para ver qué categorías mueven más tu tienda.'
+                  }
+                />
               </div>
             </section>
 
-            <section className="panel">
-              <div className="panel-header">
-                <h3 className="panel-title">
-                  <Tag size={18} />
-                  Top Marcas que prefieren tus clientes
-                </h3>
-                <span className="plan-pill tier-pro">Top 6 Marcas</span>
-              </div>
-              <div className="panel-body">
-                <BrandSalesChart brands={kpis.byBrand} />
-              </div>
-            </section>
+            {isFood ? (
+              <section className="panel">
+                <div className="panel-header">
+                  <h3 className="panel-title">
+                    <UtensilsCrossed size={18} />
+                    Canales de Pedido (Local · Llevar · Domicilio)
+                  </h3>
+                  <span className="plan-pill tier-pro">Mix de servicio</span>
+                </div>
+                <div className="panel-body">
+                  <ServiceChannelChart channels={kpis.serviceChannels} vertical={vertical} />
+                </div>
+              </section>
+            ) : (
+              <section className="panel">
+                <div className="panel-header">
+                  <h3 className="panel-title">
+                    <Tag size={18} />
+                    {isModa
+                      ? 'Top Marcas y Colecciones Preferidas'
+                      : 'Top Marcas que prefieren tus vecinos'}
+                  </h3>
+                  <span className="plan-pill tier-pro">Top 6 Marcas</span>
+                </div>
+                <div className="panel-body">
+                  <BrandSalesChart
+                    brands={kpis.byBrand}
+                    unitLabel={isModa ? 'prendas' : 'uds'}
+                    emptyText={
+                      isModa
+                        ? 'Registra ventas para ver qué marcas y colecciones prefiere tu clientela.'
+                        : 'Registra ventas para descubrir qué marcas prefieren tus vecinos.'
+                    }
+                    tipText={
+                      isModa
+                        ? 'Tip: prioriza estas marcas en tus próximos pedidos de colección y negocia mejores descuentos por volumen.'
+                        : 'Tip: usa este Top Marcas para negociar mejores precios o bonificaciones con tus proveedores.'
+                    }
+                  />
+                </div>
+              </section>
+            )}
           </div>
 
-          {/* Chart 4: Semáforo Ventas vs. Inventario */}
+          {/* Chart 4: Semáforo Inteligente (Food: Cocina Insumos vs Carta | Moda: Tallas Estrella vs Quietas | Tienda: Estante) */}
           <section className="panel" style={{ marginTop: 16 }}>
             <div className="panel-header">
               <h3 className="panel-title">
                 <TrendingUp size={18} />
-                Semáforo Inteligente: Ventas vs. Inventario
+                {isFood
+                  ? 'Semáforo de Cocina: Insumos Críticos vs. Platos por Impulsar'
+                  : isModa
+                  ? 'Semáforo de Boutique: Tallas Estrella vs. Stock Quieto'
+                  : 'Semáforo Inteligente: Ventas vs. Inventario'}
               </h3>
-              <span className="plan-pill tier-pro">Clave para surtir</span>
+              <span className="plan-pill tier-pro">
+                {isFood ? 'Control cocina' : isModa ? 'Clave para tallas' : 'Clave para surtir'}
+              </span>
             </div>
             <div className="panel-body">
               <InventoryVelocityChart
+                vertical={vertical}
                 highSalesLowStock={kpis.highSalesLowStock}
                 highStockLowSales={kpis.highStockLowSales}
+                kitchenLowStock={kitchenStats.lowList}
+                slowDishes={kpis.slowDishes}
                 onGoToInventario={onGoToInventario}
               />
             </div>
           </section>
 
-          {/* Chart 5 & 6: Peak Hours + Cartera Aging */}
+          {/* Chart 5 & 6: Peak Hours + (Food: Resumen Insumos Cocina | Moda: Salud Plan Separe | Tienda: Salud Cartera Fiada) */}
           <div className="kpi-two-col">
             <section className="panel">
               <div className="panel-header">
                 <h3 className="panel-title">
                   <Clock size={18} />
-                  Horarios de Mayor Movimiento
+                  {isFood ? 'Horarios Pico de Cocina' : 'Horarios de Mayor Movimiento'}
                 </h3>
               </div>
               <div className="panel-body">
-                <PeakHoursChart slots={kpis.slotCounts} />
+                <PeakHoursChart
+                  slots={kpis.slotCounts}
+                  unitLabel={isFood ? 'ped.' : 'vtas'}
+                />
               </div>
             </section>
 
-            <section className="panel">
-              <div className="panel-header">
-                <h3 className="panel-title">
-                  <TrendingUp size={18} />
-                  Salud de tu Cartera Fiada
-                </h3>
-              </div>
-              <div className="panel-body">
-                <div className="aging-grid">
-                  <div className="aging-box ok">
-                    <span>Al día (0–3 d)</span>
-                    <strong className="tabular">{formatCOP(proTrend.sana)}</strong>
-                  </div>
-                  <div className="aging-box warn">
-                    <span>Atención (4–6 d)</span>
-                    <strong className="tabular">{formatCOP(proTrend.atencion)}</strong>
-                  </div>
-                  <div className="aging-box late">
-                    <span>En mora (+7 d)</span>
-                    <strong className="tabular">{formatCOP(proTrend.mora)}</strong>
-                  </div>
+            {isFood ? (
+              <section className="panel">
+                <div className="panel-header">
+                  <h3 className="panel-title">
+                    <UtensilsCrossed size={18} />
+                    Salud del Inventario de Insumos
+                  </h3>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={onGoToInventario}
+                  >
+                    Ir a conteo
+                  </button>
                 </div>
-                <p style={{ margin: '12px 0 0', fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
-                  {proTrend.mora > 0
-                    ? `Tienes ${formatCOP(proTrend.mora)} con más de 7 días. Envía un recordatorio amable por WhatsApp hoy.`
-                    : '¡Excelente manejo de cartera! No tienes saldos vencidos mayores a 7 días.'}
-                </p>
-              </div>
-            </section>
+                <div className="panel-body">
+                  <div className="aging-grid">
+                    <div className="aging-box ok">
+                      <span>Insumos al día</span>
+                      <strong className="tabular">{kitchenStats.ok}</strong>
+                    </div>
+                    <div className="aging-box warn">
+                      <span>Por surtir</span>
+                      <strong className="tabular">{kitchenStats.low}</strong>
+                    </div>
+                    <div className="aging-box" style={{ background: '#f0f9ff', borderColor: '#bae6fd' }}>
+                      <span>Total contados</span>
+                      <strong className="tabular" style={{ color: 'var(--sky-ink)' }}>
+                        {kitchenStats.total}
+                      </strong>
+                    </div>
+                  </div>
+                  <p style={{ margin: '12px 0 0', fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
+                    {kitchenStats.low > 0
+                      ? `Tienes ${kitchenStats.low} insumos por debajo del mínimo. Revisa abajo la sugerencia de pedido por proveedor.`
+                      : '¡Excelente control de cocina! Todos tus insumos están abastecidos por encima del mínimo.'}
+                  </p>
+                </div>
+              </section>
+            ) : (
+              <section className="panel">
+                <div className="panel-header">
+                  <h3 className="panel-title">
+                    <TrendingUp size={18} />
+                    {isSepare ? 'Salud de tu Plan Separe' : 'Salud de tu Cartera Fiada'}
+                  </h3>
+                </div>
+                <div className="panel-body">
+                  <div className="aging-grid">
+                    <div className="aging-box ok">
+                      <span>{isSepare ? 'Al día (en plazo)' : 'Al día (0–3 d)'}</span>
+                      <strong className="tabular">{formatCOP(proTrend.sana)}</strong>
+                    </div>
+                    <div className="aging-box warn">
+                      <span>{isSepare ? 'Próximos (≤3 d)' : 'Atención (4–6 d)'}</span>
+                      <strong className="tabular">{formatCOP(proTrend.atencion)}</strong>
+                    </div>
+                    <div className="aging-box late">
+                      <span>{isSepare ? 'Vencidos / +7 d' : 'En mora (+7 d)'}</span>
+                      <strong className="tabular">{formatCOP(proTrend.mora)}</strong>
+                    </div>
+                  </div>
+                  <p style={{ margin: '12px 0 0', fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
+                    {proTrend.mora > 0
+                      ? isSepare
+                        ? `Tienes ${formatCOP(proTrend.mora)} en Plan Separe vencidos o con más de 7 días. Envía un recordatorio amable hoy.`
+                        : `Tienes ${formatCOP(proTrend.mora)} con más de 7 días. Envía un recordatorio amable por WhatsApp hoy.`
+                      : isSepare
+                      ? '¡Excelente gestión! Todos tus Plan Separe están dentro de la fecha compromiso.'
+                      : '¡Excelente manejo de cartera! No tienes saldos vencidos mayores a 7 días.'}
+                  </p>
+                </div>
+              </section>
+            )}
           </div>
 
-          {/* Upgrade Teaser for Plan Pro → Plan Top + IA */}
+          {/* Upgrade Teaser for Plan Pro → Plan Top + IA (Vertical-tailored) */}
           {!isTop && (
             <section className="upgrade-tier-showcase top-teaser" style={{ marginTop: 16 }}>
               <div className="upgrade-tier-head">
                 <div>
                   <span className="plan-pill tier-top" style={{ marginBottom: 6 }}>
-                    <Crown size={12} /> SUBE AL PLAN TOP + IA ({PLANS.top.precioSugerido})
+                    <Crown size={12} /> SUBE AL PLAN TOP + IA · {vMeta.nombreCorto.toUpperCase()} ({PLANS.top.precioSugerido})
                   </span>
-                  <h3>¿Quieres vender más y tener asesoría experta con tus propios números?</h3>
-                  <p>
-                    El Plan Pro te muestra qué pasa en tu tienda; el <strong>Plan Top + IA</strong> te dice{' '}
-                    <strong>qué hacer hoy mismo</strong> para subir ventas y recuperar cartera:
-                  </p>
+                  <h3>{upgradeTopCopy.headline}</h3>
+                  <p>{upgradeTopCopy.sub}</p>
                 </div>
               </div>
               <div className="upgrade-benefits-grid">
-                <div className="upgrade-benefit-item">
-                  <strong>📈 Proyección mensual automática</strong>
-                  <span>Descubre cuánto vas a vender en el mes a tu ritmo actual vs. tu meta.</span>
-                </div>
-                <div className="upgrade-benefit-item">
-                  <strong>🎯 Radar de Dinero en Juego</strong>
-                  <span>Calcula cuánta plata puedes perder por agotados y cuánta tienes quieta en estante.</span>
-                </div>
-                <div className="upgrade-benefit-item">
-                  <strong>🤖 Coach IA 24/7 en tu tienda</strong>
-                  <span>Te arma pedidos al proveedor, cobros por WhatsApp y promos en 1 clic.</span>
-                </div>
-                <div className="upgrade-benefit-item">
-                  <strong>📲 Asesoría directa por WhatsApp</strong>
-                  <span>Envías tus datos reales en 1 toque y recibes recomendaciones personalizadas de un asesor.</span>
-                </div>
+                {upgradeTopCopy.items.map((item) => (
+                  <div key={item.title} className="upgrade-benefit-item">
+                    <strong>{item.title}</strong>
+                    <span>{item.desc}</span>
+                  </div>
+                ))}
               </div>
               <div style={{ marginTop: 14 }}>
                 <button
@@ -1381,37 +1823,24 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
           )}
         </>
       ) : (
-        /* Clear Upgrade Showcase for Plan Básico → Plan Pro & Top */
+        /* Clear Upgrade Showcase for Plan Básico → Plan Pro & Top (Vertical-tailored) */
         <section className="upgrade-tier-showcase pro-teaser" style={{ marginTop: 16 }}>
           <div className="upgrade-tier-head">
             <div>
               <span className="plan-pill tier-pro" style={{ marginBottom: 6 }}>
-                <Lock size={11} /> DESBLOQUEA EL PLAN PRO ({PLANS.pro.precioSugerido})
+                <Lock size={11} /> DESBLOQUEA EL PLAN PRO · {vMeta.nombreCorto.toUpperCase()} ({PLANS.pro.precioSugerido})
               </span>
-              <h3>Conoce qué productos y marcas sostienen tu tienda (sin cálculos complicados)</h3>
-              <p>
-                Estás en el <strong>Plan Básico</strong>. Sube al <strong>Plan Pro</strong> para ver gráficas visuales
-                diseñadas especialmente para tenderos:
-              </p>
+              <h3>{upgradeProCopy.headline}</h3>
+              <p>{upgradeProCopy.sub}</p>
             </div>
           </div>
           <div className="upgrade-benefits-grid">
-            <div className="upgrade-benefit-item">
-              <strong>📈 Comparativo vs. Ayer, Semana y Mes</strong>
-              <span>Mira al instante si estás vendiendo más o menos que antes en pesos y porcentaje.</span>
-            </div>
-            <div className="upgrade-benefit-item">
-              <strong>🏆 Top Categorías y Top Marcas</strong>
-              <span>Descubre qué marcas piden tus vecinos para negociar mejor con tus proveedores.</span>
-            </div>
-            <div className="upgrade-benefit-item">
-              <strong>🚦 Semáforo Ventas vs. Inventario</strong>
-              <span>Detecta qué se vende mucho y se te va a acabar, y qué tiene plata quieta en estante.</span>
-            </div>
-            <div className="upgrade-benefit-item">
-              <strong>⏰ Horarios Pico y Salud de Cartera</strong>
-              <span>Identifica tus horas más fuertes del día y controla los fiados por antigüedad.</span>
-            </div>
+            {upgradeProCopy.items.map((item) => (
+              <div key={item.title} className="upgrade-benefit-item">
+                <strong>{item.title}</strong>
+                <span>{item.desc}</span>
+              </div>
+            ))}
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
             <button
@@ -1434,19 +1863,29 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         </section>
       )}
 
-      {/* Top Selling Products + Action Alerts (All plans) */}
+      {/* Top Selling Products/Dishes/Garments + Action Alerts (All plans) */}
       <div className="kpi-two-col">
         <section className="panel">
           <div className="panel-header">
             <h3 className="panel-title">
               <Award size={18} />
-              Qué estás vendiendo más
+              {isFood
+                ? 'Platos y combos más pedidos'
+                : isModa
+                ? 'Prendas y pijamas más vendidas'
+                : 'Qué estás vendiendo más'}
             </h3>
           </div>
           <div className="panel-body">
             {kpis.topProducts.length === 0 ? (
               <div className="empty-state" style={{ padding: '20px 10px' }}>
-                <p>Registra ventas en el POS para ver tus productos estrella aquí.</p>
+                <p>
+                  {isFood
+                    ? 'Registra pedidos en caja para ver tus platos estrella aquí.'
+                    : isModa
+                    ? 'Registra ventas en caja para ver tus prendas estrella aquí.'
+                    : 'Registra ventas en el POS para ver tus productos estrella aquí.'}
+                </p>
               </div>
             ) : (
               kpis.topProducts.slice(0, isPro ? 8 : 5).map((p, idx) => (
@@ -1466,7 +1905,12 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                         {p.nombre}
                       </div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
-                        {p.unidades} unidades vendidas
+                        {p.unidades}{' '}
+                        {isFood
+                          ? 'pedidos vendidos'
+                          : isModa
+                          ? 'prendas vendidas'
+                          : 'unidades vendidas'}
                       </div>
                     </div>
                   </div>
@@ -1483,22 +1927,37 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
           <div className="panel-header">
             <h3 className="panel-title">
               <AlertTriangle size={18} />
-              Alertas para actuar hoy
+              {isFood
+                ? 'Alertas de cocina hoy'
+                : isModa
+                ? 'Alertas de tu boutique hoy'
+                : 'Alertas para actuar hoy'}
             </h3>
           </div>
           <div className="panel-body">
             {lowStockItems.length === 0 && overdueClients.length === 0 ? (
               <div className="empty-state" style={{ padding: '20px 10px' }}>
-                <p>Todo bajo control: sin alertas urgentes de inventario ni mora mayor a 7 días.</p>
+                <p>
+                  {isFood
+                    ? 'Cocina al día: sin alertas urgentes de insumos por debajo del mínimo.'
+                    : isModa
+                    ? 'Todo bajo control: sin alertas urgentes de tallas bajas ni Plan Separe vencidos.'
+                    : 'Todo bajo control: sin alertas urgentes de inventario ni mora mayor a 7 días.'}
+                </p>
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {overdueClients.map((c) => (
                   <div key={c.id} className="history-item">
                     <div>
-                      <div style={{ fontWeight: 700 }}>Fiado en mora: {c.nombre}</div>
+                      <div style={{ fontWeight: 700 }}>
+                        {isSepare ? 'Plan Separe pendiente' : 'Fiado en mora'}: {c.nombre}
+                      </div>
                       <div style={{ fontSize: '0.74rem', color: 'var(--crimson-ink)' }}>
-                        {formatCOP(c.saldoDeuda)} · Hace {daysSince(c.ultimoFiadoAt || c.updatedAt)} días
+                        {formatCOP(c.saldoDeuda)}
+                        {isSepare && c.separeFechaCompromiso
+                          ? ` · Compromiso: ${c.separeFechaCompromiso}`
+                          : ` · Hace ${daysSince(c.ultimoFiadoAt || c.updatedAt)} días`}
                       </div>
                     </div>
                     <button
@@ -1506,7 +1965,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                       className="btn btn-wa btn-sm"
                       onClick={onGoToFiados}
                     >
-                      Cobrar
+                      {isSepare ? 'Gestionar' : 'Cobrar'}
                     </button>
                   </div>
                 ))}
@@ -1514,7 +1973,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                   <div key={i.id} className="history-item">
                     <div>
                       <div style={{ fontWeight: 700 }}>
-                        Sugerido surtir: {i.nombre}
+                        {isFood ? 'Sugerido pedir insumo' : 'Sugerido surtir'}: {i.nombre}
                         {i.talla ? ` (Talla ${i.talla})` : ''}
                       </div>
                       <div style={{ fontSize: '0.74rem', color: 'var(--amber-ink)' }}>
@@ -1527,7 +1986,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                       className="btn btn-secondary btn-sm"
                       onClick={onGoToInventario}
                     >
-                      Ver conteo
+                      {isFood ? 'Ver insumos' : 'Ver conteo'}
                     </button>
                   </div>
                 ))}
@@ -1537,7 +1996,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         </section>
       </div>
 
-      {/* NEW: Análisis por Proveedor + Sugerencia de Surtido & Análisis por Talla (Moda) */}
+      {/* Análisis por Proveedor + Sugerencia de Surtido & Análisis por Talla (Moda) */}
       {(providerStats.length > 0 || sizeStats.length > 0) && (
         <div
           className="charts-grid"
@@ -1552,7 +2011,11 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
               <div className="panel-header">
                 <h3 className="panel-title">
                   <Truck size={18} color="var(--brand-emerald)" />
-                  Análisis por Proveedor y Sugerencia de Surtido
+                  {isFood
+                    ? 'Proveedores de Cocina y Sugerencia de Pedido'
+                    : isModa
+                    ? 'Proveedores de Confección y Sugerencia de Surtido'
+                    : 'Análisis por Proveedor y Sugerencia de Surtido'}
                 </h3>
                 <span className="plan-pill tier-pro">{providerStats.length} proveedores</span>
               </div>
@@ -1570,7 +2033,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                           <div style={{ minWidth: 0 }}>
                             <strong className="provider-row-name">{p.proveedor}</strong>
                             <div className="provider-row-meta">
-                              {p.skus} refs en conteo · {p.stockTotal} uds actuales
+                              {p.skus} {isFood ? 'insumos' : 'refs'} en conteo · {p.stockTotal} uds actuales
                               {p.unidadesVendidas > 0 ? ` · ${p.unidadesVendidas} uds vendidas` : ''}
                             </div>
                           </div>
@@ -1702,7 +2165,9 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       <section className="panel" style={{ marginTop: 16 }}>
         <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div>
-            <h3 className="panel-title">Últimas 10 Ventas</h3>
+            <h3 className="panel-title">
+              {isFood ? 'Últimos 10 Pedidos' : 'Últimas 10 Ventas'}
+            </h3>
             <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)', marginTop: 2 }}>
               Mostrando {filteredRecentSales.length} de {filteredSales.length} en {activePeriodLabel}
             </div>

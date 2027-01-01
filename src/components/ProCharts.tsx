@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
+  Clock,
   Crown,
   Flame,
   MessageCircle,
@@ -12,7 +13,10 @@ import {
   Star,
   Tag,
   TrendingUp,
+  UtensilsCrossed,
 } from 'lucide-react';
+import type { BusinessVertical, CreditMode, ProductoInventario } from '../types';
+import { getVerticalMeta } from '../config/verticals';
 import { formatCOP } from '../utils/format';
 
 export interface DailyPoint {
@@ -36,10 +40,19 @@ export interface BrandStat {
   unidades: number;
 }
 
+export interface ServiceChannelStat {
+  canal: string;
+  ingresos: number;
+  pedidos: number;
+}
+
 export interface VelocityItem {
   id: string;
   nombre: string;
   marca: string;
+  talla?: string;
+  proveedor?: string;
+  precioVenta?: number;
   stock: number;
   stockMinimo: number;
   vendidosPeriodo: number;
@@ -353,14 +366,18 @@ export const SalesComboChart: React.FC<{
 };
 
 /* =========================================================
-   2. Payment Mix Donut SVG Chart
+   2. Payment Mix Donut SVG Chart (Vertical-aware)
    ========================================================= */
 export const PaymentDonutChart: React.FC<{
   efectivo: number;
   transferencia: number;
   fiado: number;
-}> = ({ efectivo, transferencia, fiado }) => {
-  const total = efectivo + transferencia + fiado;
+  creditMode?: CreditMode;
+}> = ({ efectivo, transferencia, fiado, creditMode = 'fiado' }) => {
+  const showCredit = creditMode !== 'none';
+  const creditLabel = creditMode === 'separe' ? 'Plan Separe' : 'Fiado (Cartera)';
+  const effectiveFiado = showCredit ? fiado : 0;
+  const total = efectivo + transferencia + effectiveFiado;
   const radius = 56;
   const stroke = 18;
   const circumference = 2 * Math.PI * radius;
@@ -368,7 +385,9 @@ export const PaymentDonutChart: React.FC<{
   const segments = [
     { key: 'efectivo', label: 'Efectivo en caja', value: efectivo, color: '#0f6e4f' },
     { key: 'transf', label: 'Nequi / Transf.', value: transferencia, color: '#0284c7' },
-    { key: 'fiado', label: 'Fiado (Cartera)', value: fiado, color: '#d97706' },
+    ...(showCredit
+      ? [{ key: 'fiado', label: creditLabel, value: effectiveFiado, color: '#d97706' }]
+      : []),
   ];
 
   let cumulativeOffset = 0;
@@ -448,11 +467,17 @@ export const PaymentDonutChart: React.FC<{
    ========================================================= */
 export const CategorySalesChart: React.FC<{
   categories: CategoryStat[];
-}> = ({ categories }) => {
+  emptyText?: string;
+  unitLabel?: string;
+}> = ({
+  categories,
+  emptyText = 'Registra ventas para ver qué categorías mueven más tu negocio.',
+  unitLabel = 'uds',
+}) => {
   if (categories.length === 0) {
     return (
       <div className="empty-state" style={{ padding: '20px 10px' }}>
-        <p>Registra ventas para ver qué categorías mueven más tu tienda.</p>
+        <p>{emptyText}</p>
       </div>
     );
   }
@@ -475,7 +500,7 @@ export const CategorySalesChart: React.FC<{
                 <span className="cat-margin-badge">{sharePct}%</span>
               </div>
               <span className="tabular" style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
-                {cat.unidades} uds
+                {cat.unidades} {unitLabel}
               </span>
             </div>
 
@@ -493,15 +518,23 @@ export const CategorySalesChart: React.FC<{
 };
 
 /* =========================================================
-   4. Top Brands Chart (Plan Pro & Top)
+   4. Top Brands Chart (Plan Pro & Top — Tienda & Moda)
    ========================================================= */
 export const BrandSalesChart: React.FC<{
   brands: BrandStat[];
-}> = ({ brands }) => {
+  emptyText?: string;
+  tipText?: string;
+  unitLabel?: string;
+}> = ({
+  brands,
+  emptyText = 'Registra ventas para descubrir qué marcas prefieren tus clientes.',
+  tipText = 'Tip: usa este Top Marcas para negociar mejores precios o bonificaciones con tus proveedores.',
+  unitLabel = 'uds',
+}) => {
   if (brands.length === 0) {
     return (
       <div className="empty-state" style={{ padding: '20px 10px' }}>
-        <p>Registra ventas para descubrir qué marcas prefieren tus vecinos.</p>
+        <p>{emptyText}</p>
       </div>
     );
   }
@@ -527,7 +560,7 @@ export const BrandSalesChart: React.FC<{
                 <span className="brand-share-pill">{sharePct}%</span>
               </div>
               <span className="tabular" style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)', whiteSpace: 'nowrap' }}>
-                {b.unidades} uds
+                {b.unidades} {unitLabel}
               </span>
             </div>
 
@@ -544,22 +577,205 @@ export const BrandSalesChart: React.FC<{
       })}
       <p style={{ margin: '4px 0 0', fontSize: '0.76rem', color: 'var(--ink-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
         <Tag size={13} />
-        Tip: usa este Top Marcas para negociar mejores precios o bonificaciones con tus proveedores.
+        {tipText}
       </p>
     </div>
   );
 };
 
 /* =========================================================
-   5. Semáforo Ventas vs. Inventario (Plan Pro & Top)
-      - Mayor Venta / Menor Inventario (Urgente surtir!)
-      - Mayor Inventario / Menor Venta (Plata quieta!)
+   4B. Service Channels Chart (Comidas Rápidas & Restaurante)
+       Mesa / En local · Para llevar · Domicilio
+   ========================================================= */
+export const ServiceChannelChart: React.FC<{
+  channels: ServiceChannelStat[];
+  vertical: BusinessVertical;
+}> = ({ channels, vertical }) => {
+  if (channels.length === 0) {
+    return (
+      <div className="empty-state" style={{ padding: '20px 10px' }}>
+        <p>Registra pedidos para ver si vendes más en local, para llevar o a domicilio.</p>
+      </div>
+    );
+  }
+
+  const maxRev = Math.max(1, ...channels.map((c) => c.ingresos));
+  const totalAll = Math.max(1, channels.reduce((acc, c) => acc + c.ingresos, 0));
+
+  return (
+    <div className="cat-profit-list">
+      {channels.map((ch, idx) => {
+        const barPct = Math.max(10, Math.round((ch.ingresos / maxRev) * 100));
+        const sharePct = Math.round((ch.ingresos / totalAll) * 100);
+        return (
+          <div key={ch.canal} className="cat-profit-row">
+            <div className="cat-profit-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                <span className={`rank-num ${idx === 0 ? 'gold' : idx < 3 ? 'top3' : ''}`}>
+                  {idx + 1}
+                </span>
+                <strong style={{ fontSize: '0.85rem' }}>{ch.canal}</strong>
+                <span className="brand-share-pill">{sharePct}%</span>
+              </div>
+              <span className="tabular" style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
+                {ch.pedidos} pedidos
+              </span>
+            </div>
+            <div className="cat-bar-line">
+              <div className="cat-bar-track" style={{ height: 11 }}>
+                <div className="cat-bar-fill rev" style={{ width: `${barPct}%` }} />
+              </div>
+              <span className="cat-bar-val tabular" style={{ color: 'var(--sky-ink)', fontWeight: 800 }}>
+                {formatCOP(ch.ingresos)}
+              </span>
+            </div>
+          </div>
+        );
+      })}
+      <p style={{ margin: '4px 0 0', fontSize: '0.76rem', color: 'var(--ink-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
+        <UtensilsCrossed size={13} />
+        {vertical === 'restaurante'
+          ? 'Tip: identifica cuánto pesa tu servicio en mesa frente a domicilios para organizar tu equipo en horas pico.'
+          : 'Tip: si crecen los domicilios o para llevar, refuerza tus empaques y combos de despacho rápido.'}
+      </p>
+    </div>
+  );
+};
+
+/* =========================================================
+   5. Semáforo Inteligente (Vertical-aware)
+      - Food: Insumos de Cocina por Surtir vs. Platos con Menos Pedidos
+      - Moda: Prendas/Tallas Estrella por Agotarse vs. Tallas Quietas
+      - Tienda: Mayor Venta / Menor Inventario vs. Mayor Inventario / Menor Venta
    ========================================================= */
 export const InventoryVelocityChart: React.FC<{
+  vertical?: BusinessVertical;
   highSalesLowStock: VelocityItem[];
   highStockLowSales: VelocityItem[];
+  kitchenLowStock?: ProductoInventario[];
+  slowDishes?: VelocityItem[];
   onGoToInventario: () => void;
-}> = ({ highSalesLowStock, highStockLowSales, onGoToInventario }) => {
+}> = ({
+  vertical = 'tienda',
+  highSalesLowStock,
+  highStockLowSales,
+  kitchenLowStock = [],
+  slowDishes = [],
+  onGoToInventario,
+}) => {
+  const vMeta = getVerticalMeta(vertical);
+
+  if (vMeta.usesKitchenIngredients) {
+    return (
+      <div className="velocity-two-col">
+        {/* LEFT: Insumos de Cocina por Surtir */}
+        <div className="velocity-box urgent">
+          <div className="velocity-box-head">
+            <div>
+              <span className="velocity-badge urgent">
+                <Flame size={12} /> INSUMOS EN ALERTA · COCINA
+              </span>
+              <h4>¡Insumos críticos por agotarse!</h4>
+              <p>Pídelos a tus proveedores antes de la hora pico para no frenar la cocina.</p>
+            </div>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onGoToInventario}>
+              Ver insumos
+            </button>
+          </div>
+
+          {kitchenLowStock.length === 0 ? (
+            <div className="velocity-empty">
+              ¡Cocina al día! Todos tus insumos críticos están por encima del mínimo.
+            </div>
+          ) : (
+            <div className="velocity-list">
+              {kitchenLowStock.slice(0, 5).map((item) => {
+                const ratio = Math.min(
+                  100,
+                  Math.round((item.stock / Math.max(1, item.stockMinimo)) * 100)
+                );
+                const faltan = Math.max(1, item.stockMinimo * 2 - item.stock);
+                return (
+                  <div key={item.id} className="velocity-item">
+                    <div className="velocity-item-top">
+                      <div style={{ minWidth: 0 }}>
+                        <strong className="velocity-name">{item.nombre}</strong>
+                        <span className="velocity-meta">
+                          {item.proveedor ? `Prov: ${item.proveedor}` : item.categoria}
+                          {item.tamano ? ` · ${item.tamano}` : ''}
+                        </span>
+                      </div>
+                      <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                        <span className="velocity-stock-tag urgent">
+                          Quedan {item.stock} / mín. {item.stockMinimo}
+                        </span>
+                        <div className="velocity-cover">Sugerido pedir +{faltan}</div>
+                      </div>
+                    </div>
+                    <div className="velocity-meter">
+                      <div className="velocity-meter-fill urgent" style={{ width: `${Math.max(8, ratio)}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* RIGHT: Platos de la carta con menor rotación */}
+        <div className="velocity-box slow">
+          <div className="velocity-box-head">
+            <div>
+              <span className="velocity-badge slow">
+                <UtensilsCrossed size={12} /> PLATOS CON MENOS PEDIDOS
+              </span>
+              <h4>Opciones de la carta para impulsar</h4>
+              <p>Ofrécelos en combo, plato recomendado del día o promoción por WhatsApp.</p>
+            </div>
+          </div>
+
+          {slowDishes.length === 0 ? (
+            <div className="velocity-empty">
+              ¡Excelente carta! Todos tus platos están rotando con buen ritmo en el período.
+            </div>
+          ) : (
+            <div className="velocity-list">
+              {slowDishes.slice(0, 5).map((item) => {
+                const maxSold = Math.max(1, ...slowDishes.map((d) => d.vendidosPeriodo || 1));
+                const pct = Math.max(14, Math.round(((item.vendidosPeriodo || 0.2) / maxSold) * 100));
+                return (
+                  <div key={item.id} className="velocity-item">
+                    <div className="velocity-item-top">
+                      <div style={{ minWidth: 0 }}>
+                        <strong className="velocity-name">{item.nombre}</strong>
+                        <span className="velocity-meta">
+                          {item.vendidosPeriodo === 0
+                            ? 'Sin pedidos en el período'
+                            : `Solo ${item.vendidosPeriodo} pedidos en el período`}
+                        </span>
+                      </div>
+                      <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                        <span className="velocity-stock-tag slow tabular">
+                          {formatCOP(item.precioVenta || 0)}
+                        </span>
+                        <div className="velocity-cover">precio carta</div>
+                      </div>
+                    </div>
+                    <div className="velocity-meter">
+                      <div className="velocity-meter-fill slow" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const isModa = vertical === 'moda';
+
   return (
     <div className="velocity-two-col">
       {/* LEFT: Mayor Venta + Menor Inventario */}
@@ -567,19 +783,30 @@ export const InventoryVelocityChart: React.FC<{
         <div className="velocity-box-head">
           <div>
             <span className="velocity-badge urgent">
-              <Flame size={12} /> MAYOR VENTA · MENOR INVENTARIO
+              <Flame size={12} />{' '}
+              {isModa ? 'TALLAS ESTRELLA · POCO STOCK' : 'MAYOR VENTA · MENOR INVENTARIO'}
             </span>
-            <h4>¡Se venden rápido y te quedan pocos!</h4>
-            <p>Súrtelos primero para no perder ventas hoy ni mañana.</p>
+            <h4>
+              {isModa
+                ? '¡Prendas y tallas que se están agotando!'
+                : '¡Se venden rápido y te quedan pocos!'}
+            </h4>
+            <p>
+              {isModa
+                ? 'Repón estas tallas con tu proveedor para no perder ventas en tu curva clave.'
+                : 'Súrtelos primero para no perder ventas hoy ni mañana.'}
+            </p>
           </div>
           <button type="button" className="btn btn-secondary btn-sm" onClick={onGoToInventario}>
-            Surtir
+            Ver conteo
           </button>
         </div>
 
         {highSalesLowStock.length === 0 ? (
           <div className="velocity-empty">
-            ¡Excelente! Tus productos más vendidos tienen buen respaldo en estante.
+            {isModa
+              ? '¡Excelente curva! Tus prendas y tallas más vendidas tienen buen stock.'
+              : '¡Excelente! Tus productos más vendidos tienen buen respaldo en inventario.'}
           </div>
         ) : (
           <div className="velocity-list">
@@ -598,9 +825,12 @@ export const InventoryVelocityChart: React.FC<{
                 <div key={item.id} className="velocity-item">
                   <div className="velocity-item-top">
                     <div style={{ minWidth: 0 }}>
-                      <strong className="velocity-name">{item.nombre}</strong>
+                      <strong className="velocity-name">
+                        {item.nombre}
+                        {item.talla ? ` · Talla ${item.talla}` : ''}
+                      </strong>
                       <span className="velocity-meta">
-                        Vendiste <strong>{item.vendidosPeriodo} uds</strong> ({formatCOP(item.ingresosPeriodo)})
+                        Vendiste <strong>{item.vendidosPeriodo} {isModa ? 'prendas' : 'uds'}</strong> ({formatCOP(item.ingresosPeriodo)})
                       </span>
                     </div>
                     <div style={{ textAlign: 'right', flexShrink: 0 }}>
@@ -623,16 +853,27 @@ export const InventoryVelocityChart: React.FC<{
         <div className="velocity-box-head">
           <div>
             <span className="velocity-badge slow">
-              <Package size={12} /> MAYOR INVENTARIO · MENOR VENTA
+              <Package size={12} />{' '}
+              {isModa ? 'TALLAS Y PRENDAS QUIETAS' : 'MAYOR INVENTARIO · MENOR VENTA'}
             </span>
-            <h4>Plata quieta en estante (salen lento)</h4>
-            <p>Ponlos a la vista en mostrador o ármales promo antes de volver a pedir.</p>
+            <h4>
+              {isModa
+                ? 'Mercancía quieta en vitrina (salen lento)'
+                : 'Plata quieta en estante (salen lento)'}
+            </h4>
+            <p>
+              {isModa
+                ? 'Ármales promo de últimas tallas o combo 2x por WhatsApp antes de pedir más.'
+                : 'Ponlos a la vista en mostrador o ármales promo antes de volver a pedir.'}
+            </p>
           </div>
         </div>
 
         {highStockLowSales.length === 0 ? (
           <div className="velocity-empty">
-            ¡Súper! Todo tu inventario está rotando bien sin mercancía represada.
+            {isModa
+              ? '¡Súper! Todas tus referencias y tallas están rotando bien sin mercancía represada.'
+              : '¡Súper! Todo tu inventario está rotando bien sin mercancía represada.'}
           </div>
         ) : (
           <div className="velocity-list">
@@ -643,9 +884,12 @@ export const InventoryVelocityChart: React.FC<{
                 <div key={item.id} className="velocity-item">
                   <div className="velocity-item-top">
                     <div style={{ minWidth: 0 }}>
-                      <strong className="velocity-name">{item.nombre}</strong>
+                      <strong className="velocity-name">
+                        {item.nombre}
+                        {item.talla ? ` · Talla ${item.talla}` : ''}
+                      </strong>
                       <span className="velocity-meta">
-                        Tienes <strong>{item.stock} uds</strong> ·{' '}
+                        Tienes <strong>{item.stock} {isModa ? 'prendas' : 'uds'}</strong> ·{' '}
                         {item.vendidosPeriodo === 0
                           ? '0 vendidas en período'
                           : `Solo ${item.vendidosPeriodo} vendidas`}
@@ -655,7 +899,7 @@ export const InventoryVelocityChart: React.FC<{
                       <span className="velocity-stock-tag slow tabular">
                         {formatCOP(item.valorEnEstante)}
                       </span>
-                      <div className="velocity-cover">en estante</div>
+                      <div className="velocity-cover">{isModa ? 'en vitrina' : 'en estante'}</div>
                     </div>
                   </div>
                   <div className="velocity-meter">
@@ -676,7 +920,8 @@ export const InventoryVelocityChart: React.FC<{
    ========================================================= */
 export const PeakHoursChart: React.FC<{
   slots: SlotStat[];
-}> = ({ slots }) => {
+  unitLabel?: string;
+}> = ({ slots, unitLabel = 'vtas' }) => {
   const maxSales = Math.max(1, ...slots.map((s) => s.ventas));
   const peakIdx = slots.reduce(
     (bestIdx, s, idx) => (s.ventas > slots[bestIdx].ventas ? idx : bestIdx),
@@ -702,7 +947,7 @@ export const PeakHoursChart: React.FC<{
             <strong className="peak-value tabular">{shortCOP(s.ventas)}</strong>
             <div className="peak-title">{title}</div>
             <div className="peak-sub">
-              {hours ? `(${hours}` : ''} · {s.tickets} vtas
+              {hours ? `(${hours}` : ''} · {s.tickets} {unitLabel}
             </div>
           </div>
         );
@@ -712,23 +957,28 @@ export const PeakHoursChart: React.FC<{
 };
 
 /* =========================================================
-   7. Plan Top Exclusive: 30-Day Sales Projection Card
+   7. Plan Top Exclusive: 30-Day Sales Projection Card (Vertical-aware)
    ========================================================= */
 export const TopProjectionCard: React.FC<{
+  vertical?: BusinessVertical;
   days: DailyPoint[];
   metaDiaria: number;
   totalVentasPeriodo: number;
   totalFiadoPeriodo: number;
+  totalTransferenciaPeriodo?: number;
   ticketPromedio: number;
   onOpenAiCoach: () => void;
 }> = ({
+  vertical = 'tienda',
   days,
   metaDiaria,
   totalVentasPeriodo,
   totalFiadoPeriodo,
+  totalTransferenciaPeriodo = 0,
   ticketPromedio,
   onOpenAiCoach,
 }) => {
+  const vMeta = getVerticalMeta(vertical);
   const activeDays = days.filter((d) => d.total > 0);
   const divisor = Math.max(1, activeDays.length);
   const avgSalesDay =
@@ -745,16 +995,29 @@ export const TopProjectionCard: React.FC<{
     totalVentasPeriodo > 0
       ? Math.round(((totalVentasPeriodo - totalFiadoPeriodo) / totalVentasPeriodo) * 100)
       : 100;
+  const digitalRatio =
+    totalVentasPeriodo > 0
+      ? Math.round((totalTransferenciaPeriodo / totalVentasPeriodo) * 100)
+      : 0;
+
+  const bizNoun =
+    vertical === 'moda'
+      ? 'tu boutique'
+      : vertical === 'comidas_rapidas'
+      ? 'tu local de comidas rápidas'
+      : vertical === 'restaurante'
+      ? 'tu restaurante'
+      : 'tu tienda';
 
   return (
     <section className="top-projection-card">
       <div className="top-proj-head">
         <div>
           <span className="top-proj-eyebrow">
-            <Crown size={13} /> PROYECCIÓN EJECUTIVA · PLAN TOP + IA
+            <Crown size={13} /> PROYECCIÓN EJECUTIVA · PLAN TOP + IA ({vMeta.nombreCorto.toUpperCase()})
           </span>
           <h3 className="top-proj-title">
-            A este ritmo, tu tienda proyecta vender{' '}
+            A este ritmo, {bizNoun} proyecta vender{' '}
             <span className="tabular">{formatCOP(proj30Sales)}</span> este mes
           </h3>
         </div>
@@ -772,18 +1035,35 @@ export const TopProjectionCard: React.FC<{
         </div>
         <div className="top-proj-box">
           <span>Volumen proyectado (30 días)</span>
-          <strong className="tabular accent">{proj30Tickets} tickets</strong>
-          <small>Ticket promedio actual: {formatCOP(ticketPromedio)}</small>
-        </div>
-        <div className="top-proj-box">
-          <span>Liquidez inmediata (Contado + Nequi)</span>
-          <strong className="tabular">{cashRatio}%</strong>
+          <strong className="tabular accent">
+            {proj30Tickets} {vMeta.usesKitchenIngredients ? 'pedidos' : 'tickets'}
+          </strong>
           <small>
-            {cashRatio >= 80
-              ? 'Caja sana: bajo riesgo de cartera'
-              : 'Atención: controla el fiado en calle'}
+            {vMeta.usesKitchenIngredients ? 'Pedido promedio' : 'Ticket promedio'}:{' '}
+            {formatCOP(ticketPromedio)}
           </small>
         </div>
+        {vMeta.creditMode === 'none' ? (
+          <div className="top-proj-box">
+            <span>Pagos digitales (Nequi / Transf.)</span>
+            <strong className="tabular">{digitalRatio}%</strong>
+            <small>Operación 100% de contado · Cero cartera vencida</small>
+          </div>
+        ) : (
+          <div className="top-proj-box">
+            <span>Liquidez inmediata (Contado + Nequi)</span>
+            <strong className="tabular">{cashRatio}%</strong>
+            <small>
+              {vMeta.creditMode === 'separe'
+                ? cashRatio >= 75
+                  ? 'Caja sana: separes bien equilibrados'
+                  : 'Atención: haz seguimiento a tus Plan Separe'
+                : cashRatio >= 80
+                ? 'Caja sana: bajo riesgo de cartera'
+                : 'Atención: controla el fiado en calle'}
+            </small>
+          </div>
+        )}
       </div>
 
       {monthlyGoal > 0 && (
@@ -804,31 +1084,43 @@ export const TopProjectionCard: React.FC<{
 };
 
 /* =========================================================
-   8. Plan Top Exclusive: Radar de Dinero en Juego + Asesoría WhatsApp
+   8. Plan Top Exclusive: Radar de Oportunidades + Asesoría WhatsApp (Vertical-aware)
    ========================================================= */
 export const TopOpportunityAndAdvisor: React.FC<{
+  vertical?: BusinessVertical;
   urgentCount: number;
   salesAtRisk: number;
   slowStockValue: number;
   slowStockCount: number;
   overdueAmount: number;
   overdueCount: number;
+  kitchenLowCount?: number;
+  peakSlotLabel?: string;
+  peakSlotSales?: number;
   onGoToInventario: () => void;
   onGoToFiados: () => void;
   onOpenAiCoach: () => void;
   onSendAdvisorWhatsapp: () => void;
 }> = ({
+  vertical = 'tienda',
   urgentCount,
   salesAtRisk,
   slowStockValue,
   slowStockCount,
   overdueAmount,
   overdueCount,
+  kitchenLowCount = 0,
+  peakSlotLabel = 'Hora pico',
+  peakSlotSales = 0,
   onGoToInventario,
   onGoToFiados,
   onOpenAiCoach,
   onSendAdvisorWhatsapp,
 }) => {
+  const vMeta = getVerticalMeta(vertical);
+  const isFood = vMeta.usesKitchenIngredients;
+  const isModa = vertical === 'moda';
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 16 }}>
       {/* Radar de Dinero en Juego */}
@@ -836,7 +1128,11 @@ export const TopOpportunityAndAdvisor: React.FC<{
         <div className="panel-header">
           <h3 className="panel-title">
             <Sparkles size={18} color="var(--amber)" />
-            Radar de Oportunidades de Hoy (Dinero en Juego)
+            {isFood
+              ? 'Radar Operativo de Cocina y Ventas Hoy'
+              : isModa
+              ? 'Radar Comercial de tu Boutique (Dinero en Juego)'
+              : 'Radar de Oportunidades de Hoy (Dinero en Juego)'}
           </h3>
           <span className="plan-pill tier-top">
             <Crown size={11} /> Exclusivo Plan Top
@@ -844,50 +1140,116 @@ export const TopOpportunityAndAdvisor: React.FC<{
         </div>
         <div className="panel-body">
           <div className="radar-grid">
-            <div className="radar-card urgent">
-              <div className="radar-card-label">
-                <AlertTriangle size={14} /> Ventas en riesgo por agotados
-              </div>
-              <strong className="radar-card-val tabular">{formatCOP(salesAtRisk)}</strong>
-              <p>
-                {urgentCount > 0
-                  ? `${urgentCount} productos estrella se están agotando. Súrtelos hoy para no perder clientes.`
-                  : 'Tus productos estrella tienen buen stock esta semana.'}
-              </p>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={onGoToInventario}>
-                Surtir urgentes
-              </button>
-            </div>
+            {isFood ? (
+              <>
+                <div className="radar-card urgent">
+                  <div className="radar-card-label">
+                    <AlertTriangle size={14} /> Insumos críticos en cocina
+                  </div>
+                  <strong className="radar-card-val tabular">
+                    {kitchenLowCount} {kitchenLowCount === 1 ? 'insumo' : 'insumos'}
+                  </strong>
+                  <p>
+                    {kitchenLowCount > 0
+                      ? 'Por debajo del mínimo en conteo. Pídelos hoy para no frenar la cocina en hora pico.'
+                      : '¡Cocina abastecida! Todos tus insumos están por encima del mínimo.'}
+                  </p>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={onGoToInventario}>
+                    Revisar insumos
+                  </button>
+                </div>
 
-            <div className="radar-card slow">
-              <div className="radar-card-label">
-                <Package size={14} /> Plata quieta para mover
-              </div>
-              <strong className="radar-card-val tabular">{formatCOP(slowStockValue)}</strong>
-              <p>
-                {slowStockCount > 0
-                  ? `${slowStockCount} referencias con mucho stock y poca venta. Arma un combo rápido con el Coach IA.`
-                  : 'Todo tu inventario tiene buena rotación.'}
-              </p>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenAiCoach}>
-                Pedir promo al Coach IA
-              </button>
-            </div>
+                <div className="radar-card slow">
+                  <div className="radar-card-label">
+                    <UtensilsCrossed size={14} /> Platos para impulsar hoy
+                  </div>
+                  <strong className="radar-card-val tabular">
+                    {slowStockCount} {slowStockCount === 1 ? 'plato' : 'platos'}
+                  </strong>
+                  <p>
+                    {slowStockCount > 0
+                      ? 'Opciones de tu carta con menos pedidos en el período. Arma un combo o promo WhatsApp con el Coach IA.'
+                      : 'Toda tu carta está rotando con muy buen ritmo.'}
+                  </p>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenAiCoach}>
+                    Crear promo con IA
+                  </button>
+                </div>
 
-            <div className="radar-card cartera">
-              <div className="radar-card-label">
-                <MessageCircle size={14} /> Cartera lista para cobrar (+7d)
-              </div>
-              <strong className="radar-card-val tabular">{formatCOP(overdueAmount)}</strong>
-              <p>
-                {overdueCount > 0
-                  ? `${overdueCount} vecinos con saldo vencido. Un mensaje amable hoy recupera efectivo.`
-                  : '¡Excelente! Sin clientes en mora mayor a 7 días.'}
-              </p>
-              <button type="button" className="btn btn-wa btn-sm" onClick={onGoToFiados}>
-                Cobrar por WhatsApp
-              </button>
-            </div>
+                <div className="radar-card cartera">
+                  <div className="radar-card-label">
+                    <Clock size={14} /> Tu franja más rentable
+                  </div>
+                  <strong className="radar-card-val tabular">{formatCOP(peakSlotSales)}</strong>
+                  <p>
+                    <strong>{peakSlotLabel}</strong> concentra tu mayor volumen. Alista insumos y envía tus promos 1 hora antes.
+                  </p>
+                  <button type="button" className="btn btn-wa btn-sm" onClick={onOpenAiCoach}>
+                    Plan de acción IA
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="radar-card urgent">
+                  <div className="radar-card-label">
+                    <AlertTriangle size={14} />{' '}
+                    {isModa ? 'Ventas en riesgo por tallas agotadas' : 'Ventas en riesgo por agotados'}
+                  </div>
+                  <strong className="radar-card-val tabular">{formatCOP(salesAtRisk)}</strong>
+                  <p>
+                    {urgentCount > 0
+                      ? isModa
+                        ? `${urgentCount} referencias/tallas estrella se están quedando sin stock. Repón tu curva hoy.`
+                        : `${urgentCount} productos estrella se están agotando. Súrtelos hoy para no perder clientes.`
+                      : isModa
+                      ? 'Tus prendas y tallas estrella tienen buen stock esta semana.'
+                      : 'Tus productos estrella tienen buen stock esta semana.'}
+                  </p>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={onGoToInventario}>
+                    {isModa ? 'Revisar tallas' : 'Ver conteo'}
+                  </button>
+                </div>
+
+                <div className="radar-card slow">
+                  <div className="radar-card-label">
+                    <Package size={14} />{' '}
+                    {isModa ? 'Mercancía quieta para liquidar' : 'Plata quieta para mover'}
+                  </div>
+                  <strong className="radar-card-val tabular">{formatCOP(slowStockValue)}</strong>
+                  <p>
+                    {slowStockCount > 0
+                      ? isModa
+                        ? `${slowStockCount} referencias/tallas con poca salida. Arma una liquidación por WhatsApp con el Coach IA.`
+                        : `${slowStockCount} referencias con mucho stock y poca venta. Arma un combo rápido con el Coach IA.`
+                      : 'Todo tu inventario tiene buena rotación.'}
+                  </p>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenAiCoach}>
+                    Pedir promo al Coach IA
+                  </button>
+                </div>
+
+                <div className="radar-card cartera">
+                  <div className="radar-card-label">
+                    <MessageCircle size={14} />{' '}
+                    {isModa ? 'Plan Separe por gestionar' : 'Cartera lista para cobrar (+7d)'}
+                  </div>
+                  <strong className="radar-card-val tabular">{formatCOP(overdueAmount)}</strong>
+                  <p>
+                    {overdueCount > 0
+                      ? isModa
+                        ? `${overdueCount} clientes con Plan Separe vencido o +7d. Un recordatorio amable hoy asegura la entrega.`
+                        : `${overdueCount} vecinos con saldo vencido. Un mensaje amable hoy recupera efectivo.`
+                      : isModa
+                      ? '¡Excelente! Todos tus Plan Separe están al día.'
+                      : '¡Excelente! Sin clientes en mora mayor a 7 días.'}
+                  </p>
+                  <button type="button" className="btn btn-wa btn-sm" onClick={onGoToFiados}>
+                    {isModa ? 'Gestionar Separes' : 'Cobrar por WhatsApp'}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </section>
@@ -896,12 +1258,15 @@ export const TopOpportunityAndAdvisor: React.FC<{
       <section className="vip-advisor-card">
         <div className="vip-advisor-text">
           <span className="vip-eyebrow">
-            <Crown size={12} /> BENEFICIO EXCLUSIVO PLAN TOP + IA
+            <Crown size={12} /> BENEFICIO EXCLUSIVO PLAN TOP + IA · {vMeta.nombreCorto.toUpperCase()}
           </span>
           <h3>Asesoría Comercial Directa por WhatsApp con tus Datos</h3>
           <p>
-            Envía en 1 toque tu radiografía real de ventas, marcas líderes, inventario crítico y cartera a
-            tu asesor experto para recibir recomendaciones prácticas pensadas para hacer crecer tu tienda.
+            {isFood
+              ? 'Envía en 1 toque tu radiografía real de pedidos, platos estrella, canales de servicio, horas pico e insumos críticos para recibir recomendaciones prácticas para tu cocina y ventas.'
+              : isModa
+              ? 'Envía en 1 toque tu radiografía real de ventas, curva de tallas, marcas líderes, stock quieto y Plan Separe para recibir recomendaciones prácticas para hacer crecer tu boutique.'
+              : 'Envía en 1 toque tu radiografía real de ventas, marcas líderes, inventario crítico y cartera a tu asesor experto para recibir recomendaciones prácticas pensadas para hacer crecer tu tienda.'}
           </p>
         </div>
         <button
@@ -935,7 +1300,8 @@ export interface ComparisonMetric {
 
 export const PeriodComparisonStrip: React.FC<{
   items: ComparisonMetric[];
-}> = ({ items }) => {
+  unitLabel?: string;
+}> = ({ items, unitLabel = 'vtas' }) => {
   return (
     <section className="panel" style={{ marginTop: 16 }}>
       <div className="panel-header">
@@ -1017,7 +1383,7 @@ export const PeriodComparisonStrip: React.FC<{
                       : 'Igual que antes'}
                   </span>
                   <span className="compare-tickets">
-                    {item.currentTickets} vs {item.previousTickets} vtas
+                    {item.currentTickets} vs {item.previousTickets} {unitLabel}
                   </span>
                 </div>
               </div>

@@ -14,6 +14,7 @@ import type {
   TiendaConfig,
   Venta,
 } from '../types';
+import { getVerticalMeta } from '../config/verticals';
 import { formatCOP, formatShortDateTime, isSameLocalDay } from '../utils/format';
 import { buildCashCloseOwnerMessage, openWhatsapp } from '../utils/whatsapp';
 
@@ -40,6 +41,11 @@ export const CierreCajaModal: React.FC<CierreCajaModalProps> = ({
   onConfirmClose,
   onClose,
 }) => {
+  const vMeta = getVerticalMeta(tienda.rubro);
+  const hasCredit = vMeta.creditMode !== 'none';
+  const isSepare = vMeta.creditMode === 'separe';
+  const isFood = vMeta.usesKitchenIngredients;
+
   const lastCloseToday = useMemo(
     () => cierres.find((c) => isSameLocalDay(c.createdAt)) || null,
     [cierres]
@@ -216,14 +222,18 @@ export const CierreCajaModal: React.FC<CierreCajaModalProps> = ({
             {/* Automatic Summary Grid */}
             <div className="cierre-summary-grid">
               <div className="cierre-stat">
-                <span>Ventas ({summary.numVentas} tickets)</span>
+                <span>
+                  Ventas ({summary.numVentas} {isFood ? 'pedidos' : 'tickets'})
+                </span>
                 <strong className="tabular">{formatCOP(summary.totalVentas)}</strong>
               </div>
               <div className="cierre-stat highlight">
                 <span>Efectivo esperado en caja</span>
                 <strong className="tabular">{formatCOP(summary.efectivoEsperado)}</strong>
                 <small>
-                  Ventas {formatCOP(summary.ventasEfectivo)} + Abonos {formatCOP(summary.abonosEfectivo)}
+                  {hasCredit
+                    ? `Ventas ${formatCOP(summary.ventasEfectivo)} + Abonos ${formatCOP(summary.abonosEfectivo)}`
+                    : `Total cobrado en efectivo`}
                 </small>
               </div>
               <div className="cierre-stat">
@@ -232,10 +242,23 @@ export const CierreCajaModal: React.FC<CierreCajaModalProps> = ({
                   {formatCOP(summary.ventasTransferencia + summary.abonosTransferencia)}
                 </strong>
               </div>
-              <div className="cierre-stat">
-                <span>Fiado anotado</span>
-                <strong className="tabular">{formatCOP(summary.ventasFiado)}</strong>
-              </div>
+              {hasCredit ? (
+                <div className="cierre-stat">
+                  <span>{isSepare ? 'Plan Separe anotado' : 'Fiado anotado'}</span>
+                  <strong className="tabular">{formatCOP(summary.ventasFiado)}</strong>
+                </div>
+              ) : (
+                <div className="cierre-stat">
+                  <span>Pedido promedio</span>
+                  <strong className="tabular">
+                    {formatCOP(
+                      summary.numVentas > 0
+                        ? Math.round(summary.totalVentas / summary.numVentas)
+                        : 0
+                    )}
+                  </strong>
+                </div>
+              )}
             </div>
 
             {/* Physical Cash Count (Arqueo) */}

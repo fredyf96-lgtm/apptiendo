@@ -8,6 +8,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import type { CierreCaja, MovimientoCartera, TiendaConfig, Venta } from '../types';
+import { getVerticalMeta } from '../config/verticals';
 import { formatCOP, formatShortDateTime, isSameLocalDay } from '../utils/format';
 import { buildCashCloseOwnerMessage, openWhatsapp } from '../utils/whatsapp';
 
@@ -37,6 +38,11 @@ export const AuditoriaPanel: React.FC<AuditoriaPanelProps> = ({
   cierres,
   onOpenCierreModal,
 }) => {
+  const vMeta = getVerticalMeta(tienda.rubro);
+  const hasCredit = vMeta.creditMode !== 'none';
+  const isSepare = vMeta.creditMode === 'separe';
+  const isFood = vMeta.usesKitchenIngredients;
+
   const todayAudit = useMemo(() => {
     const todaySales = ventas.filter((v) => isSameLocalDay(v.createdAt));
     const todayMovs = movimientos.filter((m) => isSameLocalDay(m.createdAt));
@@ -107,7 +113,7 @@ export const AuditoriaPanel: React.FC<AuditoriaPanelProps> = ({
         tipo: 'venta',
         operador: v.operadorNombre || 'Dueño',
         rol: v.operadorRol === 'cajero' ? 'cajero' : 'dueno',
-        titulo: `Venta a ${v.clienteNombre || 'Cliente mostrador'}`,
+        titulo: `${isFood ? 'Pedido' : 'Venta'} · ${v.clienteNombre || 'Cliente mostrador'}`,
         detalle: (v.items || []).map((i) => `${i.cantidad}x ${i.nombre}`).join(', '),
         monto: v.total,
         badge:
@@ -115,6 +121,8 @@ export const AuditoriaPanel: React.FC<AuditoriaPanelProps> = ({
             ? 'Efectivo'
             : v.metodoPago === 'transferencia'
             ? 'Nequi/Tr.'
+            : isSepare
+            ? 'Separe'
             : 'Fiado',
         badgeTone:
           v.metodoPago === 'fiado' ? 'warn' : v.metodoPago === 'efectivo' ? 'ok' : '',
@@ -168,7 +176,7 @@ export const AuditoriaPanel: React.FC<AuditoriaPanelProps> = ({
       todaySalesCount: todaySales.length,
       todayCierresCount: todayCierres.length,
     };
-  }, [ventas, movimientos, cierres]);
+  }, [ventas, movimientos, cierres, isFood, isSepare]);
 
   return (
     <section className="panel audit-panel" style={{ marginTop: 16 }}>
@@ -213,11 +221,17 @@ export const AuditoriaPanel: React.FC<AuditoriaPanelProps> = ({
                   </div>
                   <div style={{ fontWeight: 800, fontSize: '0.92rem' }}>{op.nombre}</div>
                   <div className="audit-op-metrics">
-                    <span>{op.tickets} ventas</span>
+                    <span>
+                      {op.tickets} {isFood ? 'pedidos' : 'ventas'}
+                    </span>
                     <span>Efectivo: {formatCOP(op.efectivo)}</span>
                     <span>Nequi: {formatCOP(op.transferencia)}</span>
-                    <span>Fiado: {formatCOP(op.fiado)}</span>
-                    {op.abonosCobrados > 0 && (
+                    {hasCredit && (
+                      <span>
+                        {isSepare ? 'Separe' : 'Fiado'}: {formatCOP(op.fiado)}
+                      </span>
+                    )}
+                    {hasCredit && op.abonosCobrados > 0 && (
                       <span style={{ color: 'var(--brand-emerald-dark)', fontWeight: 700 }}>
                         Abonos cobrados: {formatCOP(op.abonosCobrados)}
                       </span>

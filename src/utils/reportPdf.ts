@@ -1,8 +1,10 @@
-import type { TiendaConfig, Venta } from '../types';
+import type { ProductoInventario, TiendaConfig, Venta } from '../types';
+import { getVerticalMeta } from '../config/verticals';
 import type {
   BrandStat,
   CategoryStat,
   DailyPoint,
+  ServiceChannelStat,
   SlotStat,
   VelocityItem,
 } from '../components/ProCharts';
@@ -10,6 +12,13 @@ import { formatCOP, formatShortDateTime } from './format';
 import { openWhatsapp } from './whatsapp';
 
 export type ReportPeriodKey = 'hoy' | '7d' | '15d' | '30d' | 'todo' | 'custom';
+
+export interface SizeStatPdf {
+  talla: string;
+  ingresos: number;
+  unidades: number;
+  stockActual: number;
+}
 
 export interface SalesDashboardPdfPayload {
   period: ReportPeriodKey;
@@ -29,6 +38,9 @@ export interface SalesDashboardPdfPayload {
   dailyPoints: DailyPoint[];
   byCategory: CategoryStat[];
   byBrand?: BrandStat[];
+  serviceChannels?: ServiceChannelStat[];
+  sizeStats?: SizeStatPdf[];
+  kitchenLowStock?: ProductoInventario[];
   highSalesLowStock?: VelocityItem[];
   topProducts: { nombre: string; unidades: number; ingresos: number }[];
   slotCounts: SlotStat[];
@@ -50,12 +62,14 @@ function shortMoney(val: number): string {
 }
 
 function slugifyFile(name: string): string {
-  return (name || 'mi-tienda')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-zA-Z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 28) || 'MiTienda';
+  return (
+    (name || 'mi-negocio')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 28) || 'MiNegocio'
+  );
 }
 
 export async function generateSalesDashboardPdfBlob(
@@ -64,12 +78,18 @@ export async function generateSalesDashboardPdfBlob(
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
+  const vMeta = getVerticalMeta(data.tienda.rubro);
+  const isFood = vMeta.usesKitchenIngredients;
+  const isModa = vMeta.id === 'moda';
+  const hasCredit = vMeta.creditMode !== 'none';
+  const isSepare = vMeta.creditMode === 'separe';
+
   const pageW = 210;
   const pageH = 297;
   const margin = 12;
   const contentW = pageW - margin * 2;
 
-  const storeName = safeText(data.tienda.nombreNegocio || 'MI TIENDA', 40).toUpperCase();
+  const storeName = safeText(data.tienda.nombreNegocio || 'MI NEGOCIO', 40).toUpperCase();
   const city = safeText(data.tienda.ciudad || 'Colombia', 28);
   const nowStr = new Intl.DateTimeFormat('es-CO', {
     dateStyle: 'medium',
@@ -93,7 +113,11 @@ export async function generateSalesDashboardPdfBlob(
   doc.setTextColor(134, 239, 172);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
-  doc.text('APPTIENDO  |  DASHBOARD COMERCIAL DE VENTAS', margin, 10.5);
+  doc.text(
+    safeText(`APPTIENDO  |  DASHBOARD ${vMeta.nombreCorto.toUpperCase()}`, 52),
+    margin,
+    10.5
+  );
 
   doc.setTextColor(255, 255, 255);
   let titleSize = 16.5;
@@ -125,38 +149,66 @@ export async function generateSalesDashboardPdfBlob(
 
   let y = 41;
 
-  // ---------- 4 EXECUTIVE KPI CARDS ----------
+  // ---------- 4 EXECUTIVE KPI CARDS (Vertical-tailored) ----------
   const cardGap = 3.5;
   const cardW = (contentW - cardGap * 3) / 4;
   const cardH = 24;
   const cashPct =
     data.totalVentas > 0 ? Math.round((data.recaudoInmediato / data.totalVentas) * 100) : 0;
+  const efectPct =
+    data.totalVentas > 0 ? Math.round((data.efectivo / data.totalVentas) * 100) : 0;
+  const kitchenAlertsCount = (data.kitchenLowStock || []).length;
 
   const kpiCards = [
     {
       label: 'VENTAS DEL PERÍODO',
       value: formatCOP(data.totalVentas),
-      sub: `${data.numVentas} tickets · ${data.unidadesVendidas} uds`,
+      sub: isFood
+        ? `${data.numVentas} pedidos · ${data.unidadesVendidas} platos`
+        : isModa
+        ? `${data.numVentas} ventas · ${data.unidadesVendidas} prendas`
+        : `${data.numVentas} tickets · ${data.unidadesVendidas} uds`,
       accent: [15, 110, 79] as [number, number, number],
     },
+    isFood
+      ? {
+          label: 'EFECTIVO EN CAJA',
+          value: formatCOP(data.efectivo),
+          sub: `${efectPct}% Efectivo · ${100 - efectPct}% Nequi`,
+          accent: [2, 132, 199] as [number, number, number],
+        }
+      : {
+          label: 'RECAUDO INMEDIATO',
+          value: formatCOP(data.recaudoInmediato),
+          sub: `${cashPct}% Efectivo + Nequi`,
+          accent: [2, 132, 199] as [number, number, number],
+        },
     {
-      label: 'RECAUDO INMEDIATO',
-      value: formatCOP(data.recaudoInmediato),
-      sub: `${cashPct}% Efectivo + Nequi`,
-      accent: [2, 132, 199] as [number, number, number],
-    },
-    {
-      label: 'TICKET PROMEDIO',
+      label: isFood ? 'PEDIDO PROMEDIO' : 'TICKET PROMEDIO',
       value: formatCOP(data.ticketPromedio),
-      sub: 'Promedio por cliente',
+      sub: isFood ? 'Promedio por orden' : 'Promedio por cliente',
       accent: [71, 85, 105] as [number, number, number],
     },
-    {
-      label: 'CARTERA POR COBRAR',
-      value: formatCOP(data.carteraTotal),
-      sub: `${data.clientesConFiado} clientes con fiado`,
-      accent: [217, 119, 6] as [number, number, number],
-    },
+    isFood
+      ? {
+          label: 'INSUMOS EN ALERTA',
+          value: `${kitchenAlertsCount} bajos`,
+          sub: kitchenAlertsCount > 0 ? 'Revisar pedido cocina' : 'Cocina abastecida',
+          accent: (kitchenAlertsCount > 0 ? [185, 28, 28] : [15, 110, 79]) as [number, number, number],
+        }
+      : isSepare
+      ? {
+          label: 'PLAN SEPARE POR COBRAR',
+          value: formatCOP(data.carteraTotal),
+          sub: `${data.clientesConFiado} separes activos`,
+          accent: [217, 119, 6] as [number, number, number],
+        }
+      : {
+          label: 'CARTERA POR COBRAR',
+          value: formatCOP(data.carteraTotal),
+          sub: `${data.clientesConFiado} clientes con fiado`,
+          accent: [217, 119, 6] as [number, number, number],
+        },
   ];
 
   kpiCards.forEach((c, idx) => {
@@ -170,16 +222,16 @@ export async function generateSalesDashboardPdfBlob(
     doc.roundedRect(x, y, cardW, 2.2, 1, 1, 'F');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.6);
+    doc.setFontSize(6.4);
     doc.setTextColor(100, 119, 110);
     doc.text(c.label, x + 3, y + 7.2);
 
-    doc.setFontSize(12);
+    doc.setFontSize(11.8);
     doc.setTextColor(19, 37, 30);
     doc.text(c.value, x + 3, y + 15);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.8);
+    doc.setFontSize(6.7);
     doc.setTextColor(90, 108, 100);
     doc.text(safeText(c.sub, 28), x + 3, y + 20.6);
   });
@@ -236,12 +288,24 @@ export async function generateSalesDashboardPdfBlob(
     const goalY = plotY + plotH - (metaDiaria / maxVal) * plotH;
     doc.setDrawColor(2, 132, 199);
     doc.setLineWidth(0.4);
-    if (typeof (doc as unknown as { setLineDashPattern?: (a: number[], b: number) => void }).setLineDashPattern === 'function') {
-      (doc as unknown as { setLineDashPattern: (a: number[], b: number) => void }).setLineDashPattern([2, 2], 0);
+    if (
+      typeof (doc as unknown as { setLineDashPattern?: (a: number[], b: number) => void })
+        .setLineDashPattern === 'function'
+    ) {
+      (doc as unknown as { setLineDashPattern: (a: number[], b: number) => void }).setLineDashPattern(
+        [2, 2],
+        0
+      );
     }
     doc.line(plotX, goalY, plotX + plotW, goalY);
-    if (typeof (doc as unknown as { setLineDashPattern?: (a: number[], b: number) => void }).setLineDashPattern === 'function') {
-      (doc as unknown as { setLineDashPattern: (a: number[], b: number) => void }).setLineDashPattern([], 0);
+    if (
+      typeof (doc as unknown as { setLineDashPattern?: (a: number[], b: number) => void })
+        .setLineDashPattern === 'function'
+    ) {
+      (doc as unknown as { setLineDashPattern: (a: number[], b: number) => void }).setLineDashPattern(
+        [],
+        0
+      );
     }
   }
 
@@ -261,7 +325,6 @@ export async function generateSalesDashboardPdfBlob(
     }
     doc.roundedRect(cx - barW / 2, by, barW, h, 1.2, 1.2, 'F');
 
-    // Value label for <= 7 days or peak/today
     if ((days.length <= 7 || d.isToday) && d.total > 0) {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(6.2);
@@ -292,7 +355,8 @@ export async function generateSalesDashboardPdfBlob(
   doc.setTextColor(19, 37, 30);
   doc.text('¿Cómo te pagaron?', margin + 4, y + 7.2);
 
-  const payTotal = Math.max(1, data.efectivo + data.transferencia + data.fiado);
+  const effectiveFiado = hasCredit ? data.fiado : 0;
+  const payTotal = Math.max(1, data.efectivo + data.transferencia + effectiveFiado);
   const barX = margin + 4;
   const barY = y + 11;
   const barFullW = halfW - 8;
@@ -303,7 +367,7 @@ export async function generateSalesDashboardPdfBlob(
 
   const efW = (data.efectivo / payTotal) * barFullW;
   const trW = (data.transferencia / payTotal) * barFullW;
-  const fiW = (data.fiado / payTotal) * barFullW;
+  const fiW = (effectiveFiado / payTotal) * barFullW;
 
   if (efW > 0.5) {
     doc.setFillColor(15, 110, 79);
@@ -313,7 +377,7 @@ export async function generateSalesDashboardPdfBlob(
     doc.setFillColor(2, 132, 199);
     doc.rect(barX + efW, barY, trW, barH, 'F');
   }
-  if (fiW > 0.5) {
+  if (hasCredit && fiW > 0.5) {
     doc.setFillColor(217, 119, 6);
     doc.rect(barX + efW + trW, barY, fiW, barH, 'F');
   }
@@ -321,11 +385,19 @@ export async function generateSalesDashboardPdfBlob(
   const payRows = [
     { label: 'Efectivo en caja', val: data.efectivo, color: [15, 110, 79] as [number, number, number] },
     { label: 'Nequi / Transf.', val: data.transferencia, color: [2, 132, 199] as [number, number, number] },
-    { label: 'Fiado (Cartera)', val: data.fiado, color: [217, 119, 6] as [number, number, number] },
+    ...(hasCredit
+      ? [
+          {
+            label: isSepare ? 'Plan Separe' : 'Fiado (Cartera)',
+            val: effectiveFiado,
+            color: [217, 119, 6] as [number, number, number],
+          },
+        ]
+      : []),
   ];
 
   payRows.forEach((pr, idx) => {
-    const ry = y + 22.5 + idx * 6.8;
+    const ry = y + (hasCredit ? 22.5 : 24.5) + idx * (hasCredit ? 6.8 : 8.5);
     const pct = data.totalVentas > 0 ? Math.round((pr.val / data.totalVentas) * 100) : 0;
     doc.setFillColor(pr.color[0], pr.color[1], pr.color[2]);
     doc.circle(margin + 5.5, ry - 1.2, 1.5, 'F');
@@ -347,7 +419,11 @@ export async function generateSalesDashboardPdfBlob(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(19, 37, 30);
-  doc.text('Horarios de Mayor Movimiento', rightX + 4, y + 7.2);
+  doc.text(
+    isFood ? 'Horarios Pico de Cocina' : 'Horarios de Mayor Movimiento',
+    rightX + 4,
+    y + 7.2
+  );
 
   const maxSlot = Math.max(1, ...data.slotCounts.map((s) => s.ventas));
   const peakIdx = data.slotCounts.reduce(
@@ -362,7 +438,7 @@ export async function generateSalesDashboardPdfBlob(
     doc.setFont('helvetica', isPeak ? 'bold' : 'normal');
     doc.setFontSize(7.2);
     doc.setTextColor(isPeak ? 180 : 60, isPeak ? 83 : 75, isPeak ? 9 : 68);
-    const shortTitle = slot.label.split(' (')[0] + (isPeak ? ' ★' : '');
+    const shortTitle = slot.label.split(' (')[0] + (isPeak ? ' *' : '');
     doc.text(shortTitle, rightX + 4, sy);
 
     doc.setFillColor(238, 243, 240);
@@ -379,7 +455,7 @@ export async function generateSalesDashboardPdfBlob(
 
   y += midH + 5;
 
-  // ---------- LOWER TWO-COLUMN: CATEGORIES + TOP PRODUCTS ----------
+  // ---------- LOWER TWO-COLUMN: CATEGORIES + TOP PRODUCTS/DISHES ----------
   const lowH = 58;
 
   // Left: Top Categories
@@ -390,7 +466,15 @@ export async function generateSalesDashboardPdfBlob(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(19, 37, 30);
-  doc.text('Top Categorías por Ventas', margin + 4, y + 7.2);
+  doc.text(
+    isFood
+      ? 'Top Categorías de la Carta'
+      : isModa
+      ? 'Top Líneas de Ropa y Pijamas'
+      : 'Top Categorías por Ventas',
+    margin + 4,
+    y + 7.2
+  );
 
   const cats = data.byCategory.slice(0, 5);
   const maxCat = Math.max(1, ...cats.map((c) => c.ingresos));
@@ -425,7 +509,7 @@ export async function generateSalesDashboardPdfBlob(
     });
   }
 
-  // Right: Top 6 Products
+  // Right: Top 6 Products / Dishes / Garments
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(220, 230, 225);
   doc.roundedRect(rightX, y, halfW, lowH, 3, 3, 'FD');
@@ -433,14 +517,22 @@ export async function generateSalesDashboardPdfBlob(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(19, 37, 30);
-  doc.text('Productos Más Vendidos', rightX + 4, y + 7.2);
+  doc.text(
+    isFood
+      ? 'Platos Más Pedidos'
+      : isModa
+      ? 'Prendas Más Vendidas'
+      : 'Productos Más Vendidos',
+    rightX + 4,
+    y + 7.2
+  );
 
   const prods = data.topProducts.slice(0, 6);
   if (prods.length === 0) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(120, 135, 128);
-    doc.text('Sin productos vendidos en este período.', rightX + 4, y + 18);
+    doc.text('Sin registros en este período.', rightX + 4, y + 18);
   } else {
     prods.forEach((p, idx) => {
       const py = y + 14.5 + idx * 7.2;
@@ -452,7 +544,9 @@ export async function generateSalesDashboardPdfBlob(
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7);
       doc.setTextColor(100, 118, 110);
-      doc.text(`${p.unidades} uds`, rightX + halfW - 22, py, { align: 'right' });
+      doc.text(`${p.unidades} ${isFood ? 'ped' : 'uds'}`, rightX + halfW - 22, py, {
+        align: 'right',
+      });
 
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(15, 110, 79);
@@ -462,52 +556,97 @@ export async function generateSalesDashboardPdfBlob(
 
   y += lowH + 5;
 
-  // ---------- CARTERA AGING STRIP ----------
+  // ---------- BOTTOM STRIP PAGE 1: SERVICE CHANNELS (FOOD) OR CARTERA / SEPARE AGING ----------
   const agingH = 20;
   doc.setFillColor(248, 250, 249);
   doc.setDrawColor(220, 230, 225);
   doc.roundedRect(margin, y, contentW, agingH, 3, 3, 'FD');
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.2);
-  doc.setTextColor(19, 37, 30);
-  doc.text('Salud de Cartera Fiada:', margin + 4, y + 6.5);
-
-  const agingCols = [
-    { label: 'Al día (0–3 días)', val: data.carteraAging.sana, color: [15, 110, 79] as [number, number, number] },
-    { label: 'Atención (4–6 días)', val: data.carteraAging.atencion, color: [180, 83, 9] as [number, number, number] },
-    { label: 'En mora (+7 días)', val: data.carteraAging.mora, color: [185, 28, 28] as [number, number, number] },
-  ];
-  const aColW = (contentW - 8) / 3;
-  agingCols.forEach((ac, idx) => {
-    const ax = margin + 4 + idx * aColW;
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.3);
-    doc.setTextColor(90, 108, 100);
-    doc.text(ac.label, ax, y + 12.2);
+  if (isFood) {
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.5);
-    doc.setTextColor(ac.color[0], ac.color[1], ac.color[2]);
-    doc.text(formatCOP(ac.val), ax, y + 17.2);
-  });
+    doc.setFontSize(8.2);
+    doc.setTextColor(19, 37, 30);
+    doc.text('Canales de Atención del Período (Operación 100% Contado):', margin + 4, y + 6.5);
+
+    const channels = (data.serviceChannels || []).slice(0, 3);
+    const chColW = (contentW - 8) / Math.max(1, channels.length || 1);
+    if (channels.length === 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.6);
+      doc.setTextColor(90, 108, 100);
+      doc.text('Sin pedidos registrados en este período.', margin + 4, y + 14.5);
+    } else {
+      channels.forEach((ch, idx) => {
+        const ax = margin + 4 + idx * chColW;
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.3);
+        doc.setTextColor(90, 108, 100);
+        doc.text(safeText(`${ch.canal} (${ch.pedidos} pedidos)`, 32), ax, y + 12.2);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.setTextColor(15, 110, 79);
+        doc.text(formatCOP(ch.ingresos), ax, y + 17.2);
+      });
+    }
+  } else {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(19, 37, 30);
+    doc.text(
+      isSepare ? 'Salud de Plan Separe:' : 'Salud de Cartera Fiada:',
+      margin + 4,
+      y + 6.5
+    );
+
+    const agingCols = [
+      { label: 'Al día (0–3 días)', val: data.carteraAging.sana, color: [15, 110, 79] as [number, number, number] },
+      { label: 'Atención (4–6 días)', val: data.carteraAging.atencion, color: [180, 83, 9] as [number, number, number] },
+      {
+        label: isSepare ? 'Seguimiento (+7d / vencido)' : 'En mora (+7 días)',
+        val: data.carteraAging.mora,
+        color: [185, 28, 28] as [number, number, number],
+      },
+    ];
+    const aColW = (contentW - 8) / 3;
+    agingCols.forEach((ac, idx) => {
+      const ax = margin + 4 + idx * aColW;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.3);
+      doc.setTextColor(90, 108, 100);
+      doc.text(ac.label, ax, y + 12.2);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(ac.color[0], ac.color[1], ac.color[2]);
+      doc.text(formatCOP(ac.val), ax, y + 17.2);
+    });
+  }
 
   // Page 1 footer
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7);
   doc.setTextColor(135, 150, 142);
   doc.text(
-    `APPTIENDO · Reporte comercial de ${storeName} · Página 1`,
+    `APPTIENDO · Reporte ${vMeta.nombreCorto} de ${storeName} · Página 1`,
     pageW / 2,
     pageH - 7,
     { align: 'center' }
   );
 
-  // ---------- PAGE 2: TOP MARCAS, URGENTES POR SURTIR Y ÚLTIMAS 10 VENTAS ----------
+  // ---------- PAGE 2: VERTICAL-SPECIFIC DETAIL + ÚLTIMAS 10 VENTAS ----------
   const last10 = data.recentSales.slice(0, 10);
   const topBrands = (data.byBrand || []).slice(0, 5);
+  const topSizes = (data.sizeStats || []).slice(0, 5);
+  const kitchenAlerts = (data.kitchenLowStock || []).slice(0, 5);
   const urgentStock = (data.highSalesLowStock || []).slice(0, 5);
+  const channels = (data.serviceChannels || []).slice(0, 5);
 
-  if (last10.length > 0 || topBrands.length > 0 || urgentStock.length > 0) {
+  const hasDetailBoxes = isFood
+    ? channels.length > 0 || kitchenAlerts.length > 0
+    : isModa
+    ? topSizes.length > 0 || topBrands.length > 0 || urgentStock.length > 0
+    : topBrands.length > 0 || urgentStock.length > 0;
+
+  if (last10.length > 0 || hasDetailBoxes) {
     doc.addPage();
     doc.setFillColor(15, 61, 46);
     doc.rect(0, 0, pageW, 20, 'F');
@@ -522,57 +661,128 @@ export async function generateSalesDashboardPdfBlob(
 
     let ty = 26;
 
-    if (topBrands.length > 0 || urgentStock.length > 0) {
+    if (hasDetailBoxes) {
       const boxH = 48;
-      // Left: Top Marcas
+      // LEFT BOX (Food: Canales de Servicio | Moda: Curva por Talla | Tienda: Top Marcas)
       doc.setFillColor(255, 255, 255);
       doc.setDrawColor(220, 230, 225);
       doc.roundedRect(margin, ty, halfW, boxH, 3, 3, 'FD');
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.8);
       doc.setTextColor(19, 37, 30);
-      doc.text('Top Marcas Más Vendidas', margin + 4, ty + 6.8);
 
-      const maxB = Math.max(1, ...topBrands.map((b) => b.ingresos));
-      topBrands.forEach((b, idx) => {
-        const by = ty + 13.5 + idx * 6.8;
-        const bw = Math.max(4, (b.ingresos / maxB) * (halfW - 44));
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.2);
-        doc.setTextColor(19, 37, 30);
-        doc.text(safeText(`${idx + 1}. ${b.marca}`, 18), margin + 4, by);
+      if (isFood) {
+        doc.text('Canales de Pedido', margin + 4, ty + 6.8);
+        const maxC = Math.max(1, ...channels.map((c) => c.ingresos));
+        channels.forEach((c, idx) => {
+          const by = ty + 13.5 + idx * 6.8;
+          const bw = Math.max(4, (c.ingresos / maxC) * (halfW - 44));
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.2);
+          doc.setTextColor(19, 37, 30);
+          doc.text(safeText(`${idx + 1}. ${c.canal}`, 18), margin + 4, by);
+          doc.setFillColor(232, 242, 248);
+          doc.roundedRect(margin + 36, by - 2.4, halfW - 60, 2.8, 1.2, 1.2, 'F');
+          doc.setFillColor(2, 132, 199);
+          doc.roundedRect(margin + 36, by - 2.4, Math.min(halfW - 60, bw), 2.8, 1.2, 1.2, 'F');
+          doc.setFont('helvetica', 'bold');
+          doc.setTextColor(3, 105, 161);
+          doc.text(formatCOP(c.ingresos), margin + halfW - 4, by, { align: 'right' });
+        });
+      } else if (isModa && topSizes.length > 0) {
+        doc.text('Ventas y Conteo por Talla', margin + 4, ty + 6.8);
+        const maxS = Math.max(1, ...topSizes.map((s) => s.unidades || s.stockActual));
+        topSizes.forEach((s, idx) => {
+          const by = ty + 13.5 + idx * 6.8;
+          const bw = Math.max(4, ((s.unidades || s.stockActual) / maxS) * (halfW - 52));
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.2);
+          doc.setTextColor(19, 37, 30);
+          doc.text(`Talla ${s.talla}`, margin + 4, by);
+          doc.setFillColor(232, 242, 248);
+          doc.roundedRect(margin + 24, by - 2.4, halfW - 54, 2.8, 1.2, 1.2, 'F');
+          doc.setFillColor(15, 110, 79);
+          doc.roundedRect(margin + 24, by - 2.4, Math.min(halfW - 54, bw), 2.8, 1.2, 1.2, 'F');
+          doc.setFont('helvetica', 'bold');
+          doc.setTextColor(15, 110, 79);
+          doc.text(`${s.unidades} vend · Stock ${s.stockActual}`, margin + halfW - 4, by, {
+            align: 'right',
+          });
+        });
+      } else {
+        doc.text(isModa ? 'Top Marcas de Moda' : 'Top Marcas Más Vendidas', margin + 4, ty + 6.8);
+        const maxB = Math.max(1, ...topBrands.map((b) => b.ingresos));
+        topBrands.forEach((b, idx) => {
+          const by = ty + 13.5 + idx * 6.8;
+          const bw = Math.max(4, (b.ingresos / maxB) * (halfW - 44));
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.2);
+          doc.setTextColor(19, 37, 30);
+          doc.text(safeText(`${idx + 1}. ${b.marca}`, 18), margin + 4, by);
+          doc.setFillColor(232, 242, 248);
+          doc.roundedRect(margin + 36, by - 2.4, halfW - 60, 2.8, 1.2, 1.2, 'F');
+          doc.setFillColor(2, 132, 199);
+          doc.roundedRect(margin + 36, by - 2.4, Math.min(halfW - 60, bw), 2.8, 1.2, 1.2, 'F');
+          doc.setFont('helvetica', 'bold');
+          doc.setTextColor(3, 105, 161);
+          doc.text(formatCOP(b.ingresos), margin + halfW - 4, by, { align: 'right' });
+        });
+      }
 
-        doc.setFillColor(232, 242, 248);
-        doc.roundedRect(margin + 36, by - 2.4, halfW - 60, 2.8, 1.2, 1.2, 'F');
-        doc.setFillColor(2, 132, 199);
-        doc.roundedRect(margin + 36, by - 2.4, Math.min(halfW - 60, bw), 2.8, 1.2, 1.2, 'F');
-
-        doc.setFont('helvetica', 'bold');
-        doc.setTextColor(3, 105, 161);
-        doc.text(formatCOP(b.ingresos), margin + halfW - 4, by, { align: 'right' });
-      });
-
-      // Right: Mayor Venta / Menor Inventario
+      // RIGHT BOX (Food: Insumos por Surtir | Moda: Tallas por Reponer | Tienda: Urgentes por Surtir)
       doc.setFillColor(255, 248, 248);
       doc.setDrawColor(252, 210, 210);
       doc.roundedRect(rightX, ty, halfW, boxH, 3, 3, 'FD');
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.8);
       doc.setTextColor(153, 27, 27);
-      doc.text('Mayor Venta / Menor Inventario (Surtir)', rightX + 4, ty + 6.8);
+      doc.text(
+        isFood
+          ? 'Insumos de Cocina en Alerta (Surtir)'
+          : isModa
+          ? 'Tallas Estrella por Reponer'
+          : 'Mayor Venta / Menor Inventario (Surtir)',
+        rightX + 4,
+        ty + 6.8
+      );
 
-      if (urgentStock.length === 0) {
+      if (isFood) {
+        if (kitchenAlerts.length === 0) {
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7.6);
+          doc.setTextColor(90, 108, 100);
+          doc.text('Cocina al día: todos los insumos están sobre el mínimo.', rightX + 4, ty + 16);
+        } else {
+          kitchenAlerts.forEach((ins, idx) => {
+            const uy = ty + 13.5 + idx * 6.8;
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(7.2);
+            doc.setTextColor(19, 37, 30);
+            doc.text(safeText(ins.nombre, 27), rightX + 4, uy);
+            doc.setFont('helvetica', 'bold');
+            doc.setTextColor(185, 28, 28);
+            doc.text(`Quedan ${ins.stock} / mín. ${ins.stockMinimo}`, rightX + halfW - 4, uy, {
+              align: 'right',
+            });
+          });
+        }
+      } else if (urgentStock.length === 0) {
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(7.6);
         doc.setTextColor(90, 108, 100);
-        doc.text('Tus productos estrella tienen buen stock.', rightX + 4, ty + 16);
+        doc.text(
+          isModa ? 'Tus prendas y tallas estrella tienen buen stock.' : 'Tus productos estrella tienen buen stock.',
+          rightX + 4,
+          ty + 16
+        );
       } else {
         urgentStock.forEach((u, idx) => {
           const uy = ty + 13.5 + idx * 6.8;
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(7.2);
           doc.setTextColor(19, 37, 30);
-          doc.text(safeText(u.nombre, 27), rightX + 4, uy);
+          const label = u.talla ? `${u.nombre} (${u.talla})` : u.nombre;
+          doc.text(safeText(label, 27), rightX + 4, uy);
           doc.setFont('helvetica', 'bold');
           doc.setTextColor(185, 28, 28);
           doc.text(
@@ -590,7 +800,11 @@ export async function generateSalesDashboardPdfBlob(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
     doc.setTextColor(19, 37, 30);
-    doc.text('Últimas 10 Ventas del Período', margin, ty);
+    doc.text(
+      isFood ? 'Últimos 10 Pedidos del Período' : 'Últimas 10 Ventas del Período',
+      margin,
+      ty
+    );
     ty += 4;
 
     // Table Header
@@ -601,7 +815,7 @@ export async function generateSalesDashboardPdfBlob(
     doc.setTextColor(60, 78, 70);
     doc.text('FECHA', margin + 3, ty + 5.2);
     doc.text('CLIENTE', margin + 31, ty + 5.2);
-    doc.text('PRODUCTOS', margin + 68, ty + 5.2);
+    doc.text(isFood ? 'PLATOS / PEDIDO' : isModa ? 'PRENDAS' : 'PRODUCTOS', margin + 68, ty + 5.2);
     doc.text('PAGO', margin + 144, ty + 5.2);
     doc.text('TOTAL', pageW - margin - 3, ty + 5.2, { align: 'right' });
 
@@ -637,6 +851,8 @@ export async function generateSalesDashboardPdfBlob(
           ? 'Efectivo'
           : v.metodoPago === 'transferencia'
           ? 'Nequi/Tr.'
+          : isSepare
+          ? 'Separe'
           : 'Fiado';
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(
@@ -661,7 +877,7 @@ export async function generateSalesDashboardPdfBlob(
     doc.setFontSize(8.5);
     doc.setTextColor(255, 255, 255);
     doc.text(
-      `Total del período (${data.periodLabel}): ${data.numVentas} ventas`,
+      `Total del período (${data.periodLabel}): ${data.numVentas} ${isFood ? 'pedidos' : 'ventas'}`,
       margin + 4,
       ty + 7
     );
@@ -673,7 +889,7 @@ export async function generateSalesDashboardPdfBlob(
     doc.setFontSize(7);
     doc.setTextColor(135, 150, 142);
     doc.text(
-      `APPTIENDO · Reporte comercial de ${storeName} · Página 2`,
+      `APPTIENDO · Reporte ${vMeta.nombreCorto} de ${storeName} · Página 2`,
       pageW / 2,
       pageH - 7,
       { align: 'center' }
@@ -724,15 +940,26 @@ export async function shareSalesDashboardPdf(
   const { blob, filename } = await generateSalesDashboardPdfBlob(data);
   const file = new File([blob], filename, { type: 'application/pdf' });
 
-  const storeName = (data.tienda.nombreNegocio || 'MI TIENDA').toUpperCase();
+  const vMeta = getVerticalMeta(data.tienda.rubro);
+  const hasCredit = vMeta.creditMode !== 'none';
+  const isSepare = vMeta.creditMode === 'separe';
+  const isFood = vMeta.usesKitchenIngredients;
+
+  const storeName = (data.tienda.nombreNegocio || 'MI NEGOCIO').toUpperCase();
   const summaryText = [
     `📊 *REPORTE DE VENTAS (${data.periodLabel.toUpperCase()}) · ${storeName}*`,
     '',
-    `• Ventas totales: *${formatCOP(data.totalVentas)}* (${data.numVentas} tickets)`,
+    `• Ventas totales: *${formatCOP(data.totalVentas)}* (${data.numVentas} ${isFood ? 'pedidos' : 'tickets'})`,
     `• Efectivo: ${formatCOP(data.efectivo)}`,
     `• Nequi / Transf.: ${formatCOP(data.transferencia)}`,
-    `• Fiado en período: ${formatCOP(data.fiado)}`,
-    `• Cartera total por cobrar: *${formatCOP(data.carteraTotal)}*`,
+    ...(hasCredit
+      ? [
+          `• ${isSepare ? 'Plan Separe en período' : 'Fiado en período'}: ${formatCOP(data.fiado)}`,
+          `• ${isSepare ? 'Saldo total Plan Separe' : 'Cartera total por cobrar'}: *${formatCOP(data.carteraTotal)}*`,
+        ]
+      : [
+          `• Insumos en alerta de cocina: ${(data.kitchenLowStock || []).length}`,
+        ]),
     '',
     'Adjunto el dashboard completo en PDF.',
   ].join('\n');
@@ -753,14 +980,12 @@ export async function shareSalesDashboardPdf(
         return 'shared_native';
       }
     } catch (err: unknown) {
-      // If user canceled native share sheet, don't force download
       if ((err as { name?: string })?.name === 'AbortError') {
         return 'shared_native';
       }
     }
   }
 
-  // Fallback for desktop browsers: download the PDF immediately and open WhatsApp summary
   triggerDownload(blob, filename);
   openWhatsapp(data.tienda.whatsappTienda, summaryText);
   return 'downloaded_and_whatsapp';

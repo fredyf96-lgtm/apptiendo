@@ -1,11 +1,11 @@
 import {
   collection,
-  deleteDoc,
   doc,
   getDocs,
   query,
   where,
   writeBatch,
+  type DocumentReference,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type { BusinessVertical, InventoryItemType, MetodoPago, VentaItem } from '../types';
@@ -411,6 +411,24 @@ function buildVerticalSpec(vertical: BusinessVertical): VerticalDemoSpec {
   };
 }
 
+async function commitInChunks<T>(
+  items: T[],
+  chunkSize: number,
+  applyOp: (batch: ReturnType<typeof writeBatch>, item: T) => void
+): Promise<void> {
+  if (items.length === 0) return;
+  const promises: Promise<void>[] = [];
+  for (let i = 0; i < items.length; i += chunkSize) {
+    const batch = writeBatch(db);
+    const slice = items.slice(i, i + chunkSize);
+    for (const item of slice) {
+      applyOp(batch, item);
+    }
+    promises.push(batch.commit());
+  }
+  await Promise.all(promises);
+}
+
 export async function clearAdminDemoStore(uid: string): Promise<void> {
   const collections = [
     'inventario',
@@ -420,14 +438,21 @@ export async function clearAdminDemoStore(uid: string): Promise<void> {
     'cierres_caja',
   ] as const;
   try {
-    for (const colName of collections) {
-      const snap = await getDocs(
-        query(collection(db, colName), where('ownerId', '==', uid))
-      );
+    const snaps = await Promise.all(
+      collections.map((colName) =>
+        getDocs(query(collection(db, colName), where('ownerId', '==', uid)))
+      )
+    );
+    const allRefs: DocumentReference[] = [];
+    for (const snap of snaps) {
       for (const d of snap.docs) {
-        await deleteDoc(d.ref);
+        allRefs.push(d.ref);
       }
     }
+    // Delete up to 400 docs per batch in parallel (~40x faster than sequential deleteDoc)
+    await commitInChunks(allRefs, 400, (batch, ref) => {
+      batch.delete(ref);
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, 'demo_reset');
   }
@@ -561,118 +586,134 @@ export async function seedAdminDemoStore(
     }
   }
 
-  const batch = writeBatch(db);
-
-  batch.set(doc(db, 'tiendas', uid), {
-    ownerId: uid,
-    rubro: vertical,
-    nombreNegocio: spec.storeName,
-    nombrePropietario: spec.ownerName,
-    whatsappTienda: '573132739519',
-    whatsappDueno: '573132739519',
-    pinDueno: '',
-    cajeros: [
-      { id: 'caj-1', nombre: 'María (Turno Mañana)', activo: true },
-      { id: 'caj-2', nombre: 'Jhon (Turno Tarde)', activo: true },
-    ],
-    ciudad: spec.city,
-    metaDiaria: spec.metaDiaria,
-    mensajePieRecibo: spec.receiptFooter,
-    updatedAt: now,
-  });
-
-  for (const p of invRefs) {
-    batch.set(p.ref, {
-      ownerId: uid,
-      codigo: p.codigo,
-      nombre: p.nombre,
-      marca: p.marca,
-      proveedor: p.proveedor,
-      tipoItem: p.tipoItem,
-      ...(p.talla ? { talla: p.talla } : {}),
-      ...(p.color ? { color: p.color } : {}),
-      categoria: p.categoria,
-      tamano: p.tamano,
-      precioVenta: p.precioVenta,
-      precioCosto: p.precioCosto,
-      stock: p.stock,
-      stockMinimo: p.stockMinimo,
-      ventasTotales: p.ventasTotales,
-      updatedAt: now,
-    });
-  }
-
-  for (const c of clientRefs) {
-    batch.set(c.ref, {
-      ownerId: uid,
-      nombre: c.nombre,
-      whatsapp: c.whatsapp,
-      apodoDireccion: c.apodoDireccion,
-      limiteFiado: c.limiteFiado,
-      saldoDeuda: c.saldoDeuda,
-      ultimoFiadoAt: c.ultimoFiadoAt,
-      ultimoAbonoAt: c.ultimoAbonoAt,
-      ultimoCobroWhatsappAt: c.ultimoCobroWhatsappAt,
-      aceptaPromos: true,
-      ...(c.separeProducto ? { separeProducto: c.separeProducto } : {}),
-      ...(typeof c.separeTotal === 'number' ? { separeTotal: c.separeTotal } : {}),
-      ...(typeof c.separeAbonado === 'number' ? { separeAbonado: c.separeAbonado } : {}),
-      ...(c.separeFechaCompromiso ? { separeFechaCompromiso: c.separeFechaCompromiso } : {}),
-      updatedAt: now,
-    });
-  }
-
-  for (let idx = 0; idx < builtSales.length; idx++) {
-    const s = builtSales[idx];
-    const cli = s.clientIdx !== null ? clientRefs[s.clientIdx] : null;
-    const isAfternoonShift = s.hour >= 14;
-    const opNombre =
-      idx % 5 === 0
-        ? spec.ownerName
-        : isAfternoonShift
-        ? 'Jhon (Turno Tarde)'
-        : 'María (Turno Mañana)';
-    const opRol = idx % 5 === 0 ? 'dueno' : 'cajero';
-
-    batch.set(s.ref, {
-      ownerId: uid,
-      items: s.items,
-      total: s.total,
-      utilidadEstimada: s.utilidadEstimada,
-      metodoPago: s.metodoPago,
-      clienteId: cli ? cli.ref.id : '',
-      clienteNombre: cli ? cli.nombre : 'Cliente mostrador',
-      clienteWhatsapp: cli ? cli.whatsapp : '',
-      whatsappEnviado: Boolean(cli),
-      nota: s.nota,
-      operadorNombre: opNombre,
-      operadorRol: opRol,
-      createdAt: isoDaysAgo(s.daysAgo, s.hour, s.minute),
-    });
-  }
-
-  for (const m of spec.movs) {
-    const cli = clientRefs[m.clientIdx];
-    if (!cli) continue;
-    batch.set(doc(collection(db, 'movimientos_cartera')), {
-      ownerId: uid,
-      clienteId: cli.ref.id,
-      clienteNombre: cli.nombre,
-      clienteWhatsapp: cli.whatsapp,
-      tipo: m.tipo,
-      monto: m.monto,
-      saldoResultante: m.saldoResultante,
-      metodo: m.metodo,
-      detalle: m.detalle,
-      ventaId: '',
-      operadorNombre: spec.ownerName,
-      operadorRol: 'dueno',
-      createdAt: isoDaysAgo(m.daysAgo, m.hour, 15),
-    });
-  }
-
   try {
-    await batch.commit();
+    // Phase 1: Commit store config, inventory, and clients first (0 cross-doc rule lookups)
+    const baseBatch = writeBatch(db);
+
+    baseBatch.set(doc(db, 'tiendas', uid), {
+      ownerId: uid,
+      rubro: vertical,
+      nombreNegocio: spec.storeName,
+      nombrePropietario: spec.ownerName,
+      whatsappTienda: '573132739519',
+      whatsappDueno: '573132739519',
+      pinDueno: '',
+      cajeros: [
+        { id: 'caj-1', nombre: 'María (Turno Mañana)', activo: true },
+        { id: 'caj-2', nombre: 'Jhon (Turno Tarde)', activo: true },
+      ],
+      ciudad: spec.city,
+      metaDiaria: spec.metaDiaria,
+      mensajePieRecibo: spec.receiptFooter,
+      updatedAt: now,
+    });
+
+    for (const p of invRefs) {
+      baseBatch.set(p.ref, {
+        ownerId: uid,
+        codigo: p.codigo,
+        nombre: p.nombre,
+        marca: p.marca,
+        proveedor: p.proveedor,
+        tipoItem: p.tipoItem,
+        ...(p.talla ? { talla: p.talla } : {}),
+        ...(p.color ? { color: p.color } : {}),
+        categoria: p.categoria,
+        tamano: p.tamano,
+        precioVenta: p.precioVenta,
+        precioCosto: p.precioCosto,
+        stock: p.stock,
+        stockMinimo: p.stockMinimo,
+        ventasTotales: p.ventasTotales,
+        updatedAt: now,
+      });
+    }
+
+    for (const c of clientRefs) {
+      baseBatch.set(c.ref, {
+        ownerId: uid,
+        nombre: c.nombre,
+        whatsapp: c.whatsapp,
+        apodoDireccion: c.apodoDireccion,
+        limiteFiado: c.limiteFiado,
+        saldoDeuda: c.saldoDeuda,
+        ultimoFiadoAt: c.ultimoFiadoAt,
+        ultimoAbonoAt: c.ultimoAbonoAt,
+        ultimoCobroWhatsappAt: c.ultimoCobroWhatsappAt,
+        aceptaPromos: true,
+        ...(c.separeProducto ? { separeProducto: c.separeProducto } : {}),
+        ...(typeof c.separeTotal === 'number' ? { separeTotal: c.separeTotal } : {}),
+        ...(typeof c.separeAbonado === 'number' ? { separeAbonado: c.separeAbonado } : {}),
+        ...(c.separeFechaCompromiso ? { separeFechaCompromiso: c.separeFechaCompromiso } : {}),
+        updatedAt: now,
+      });
+    }
+
+    await baseBatch.commit();
+
+    // Phase 2: Commit sales + credit/separe movements in small parallel batches
+    // so Firestore security-rules lookup limit (20 existsAfter/getAfter per batch) is never exceeded.
+    type PendingWrite = { ref: DocumentReference; data: Record<string, unknown> };
+    const dependentWrites: PendingWrite[] = [];
+
+    for (let idx = 0; idx < builtSales.length; idx++) {
+      const s = builtSales[idx];
+      const cli = s.clientIdx !== null ? clientRefs[s.clientIdx] : null;
+      const isAfternoonShift = s.hour >= 14;
+      const opNombre =
+        idx % 5 === 0
+          ? spec.ownerName
+          : isAfternoonShift
+          ? 'Jhon (Turno Tarde)'
+          : 'María (Turno Mañana)';
+      const opRol = idx % 5 === 0 ? 'dueno' : 'cajero';
+
+      dependentWrites.push({
+        ref: s.ref,
+        data: {
+          ownerId: uid,
+          items: s.items,
+          total: s.total,
+          utilidadEstimada: s.utilidadEstimada,
+          metodoPago: s.metodoPago,
+          clienteId: cli ? cli.ref.id : '',
+          clienteNombre: cli ? cli.nombre : 'Cliente mostrador',
+          clienteWhatsapp: cli ? cli.whatsapp : '',
+          whatsappEnviado: Boolean(cli),
+          nota: s.nota,
+          operadorNombre: opNombre,
+          operadorRol: opRol,
+          createdAt: isoDaysAgo(s.daysAgo, s.hour, s.minute),
+        },
+      });
+    }
+
+    for (const m of spec.movs) {
+      const cli = clientRefs[m.clientIdx];
+      if (!cli) continue;
+      dependentWrites.push({
+        ref: doc(collection(db, 'movimientos_cartera')),
+        data: {
+          ownerId: uid,
+          clienteId: cli.ref.id,
+          clienteNombre: cli.nombre,
+          clienteWhatsapp: cli.whatsapp,
+          tipo: m.tipo,
+          monto: m.monto,
+          saldoResultante: m.saldoResultante,
+          metodo: m.metodo,
+          detalle: m.detalle,
+          ventaId: '',
+          operadorNombre: spec.ownerName,
+          operadorRol: 'dueno',
+          createdAt: isoDaysAgo(m.daysAgo, m.hour, 15),
+        },
+      });
+    }
+
+    await commitInChunks(dependentWrites, 12, (batch, w) => {
+      batch.set(w.ref, w.data);
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'demo_seed');
   }

@@ -1010,10 +1010,11 @@ export function App() {
     try {
       await seedAdminDemoStore(user.uid, targetVertical);
       showToast(
-        `¡Demo de 15 días cargada para ${vMeta.emoji} ${vMeta.nombre}! Productos, ventas y clientes listos.`
+        `¡Demo de 15 días cargada para ${vMeta.emoji} ${vMeta.nombre}! Catálogo, ventas y clientes listos.`
       );
-    } catch {
-      showToast('No se pudo cargar la tienda demo.');
+    } catch (err) {
+      console.error('Error cargando demo:', err);
+      showToast(`No se pudo cargar la demo de ${vMeta.nombreCorto}. Intenta nuevamente.`);
     } finally {
       setLoadingDemo(false);
     }
@@ -1024,9 +1025,10 @@ export function App() {
     setLoadingDemo(true);
     try {
       await clearAdminDemoStore(user.uid);
-      showToast('Datos de demostración limpiados.');
-    } catch {
-      showToast('No se pudo limpiar la demo.');
+      showToast('Datos de demostración limpiados en segundos.');
+    } catch (err) {
+      console.error('Error limpiando demo:', err);
+      showToast('No se pudo limpiar la demo. Intenta nuevamente.');
     } finally {
       setLoadingDemo(false);
     }
