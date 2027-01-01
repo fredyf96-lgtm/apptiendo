@@ -59,7 +59,7 @@ export const PitchModal: React.FC<PitchModalProps> = ({
                   ¿Vas a mostrar la app a un tendero ahora?
                 </strong>
                 <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
-                  Carga en 1 segundo una tienda de ejemplo con 15 días de ventas reales, Top 9, inventario y fiados listos para mostrar.
+                  Carga en 1 segundo una tienda de ejemplo con 15 días de ventas reales, Top 6, conteo e historial listos para mostrar.
                 </div>
               </div>
               <button

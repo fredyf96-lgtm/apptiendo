@@ -22,7 +22,6 @@ import {
   ShieldCheck,
   ShoppingBag,
   Sparkles,
-  Store,
   UserCheck,
   Users,
 } from 'lucide-react';
@@ -74,12 +73,15 @@ import {
   registerManualFiado,
   registerSale,
   saveCliente,
+  saveInventoryBatch,
   saveInventoryItem,
   savePerfilAcceso,
   saveTiendaConfig,
   toggleClientePromos,
   togglePerfilActivo,
   updatePerfilPlan,
+  type InventoryItemInput,
+  type RegisterSepareInput,
 } from './services/storeService';
 import { formatCOP, isSameLocalDay } from './utils/format';
 import { openWhatsapp } from './utils/whatsapp';
@@ -673,6 +675,7 @@ export function App() {
     customerNameInput: string;
     sendWhatsapp: boolean;
     nota?: string;
+    separeInfo?: RegisterSepareInput;
   }) {
     const u = await ensureSignedIn();
     if (!u) return { ok: false };
@@ -690,12 +693,15 @@ export function App() {
         customerNameInput: payload.customerNameInput,
         whatsappEnviado: payload.sendWhatsapp,
         nota: payload.nota || '',
+        separeInfo: payload.separeInfo,
         operadorNombre: operador.nombre,
         operadorRol: isCashierAccount ? 'cajero' : operador.rol,
       });
       showToast(
         payload.metodoPago === 'fiado'
-          ? `Fiado anotado por ${formatCOP(result.total)}`
+          ? payload.separeInfo
+            ? `Plan Separe registrado por ${formatCOP(result.total)}`
+            : `Fiado anotado por ${formatCOP(result.total)}`
           : `Venta registrada por ${formatCOP(result.total)}`
       );
       return {
@@ -739,6 +745,7 @@ export function App() {
     cliente: Cliente;
     monto: number;
     detalle: string;
+    separeInfo?: RegisterSepareInput;
   }) {
     const u = await ensureSignedIn();
     if (!u) return false;
@@ -750,10 +757,14 @@ export function App() {
         operadorNombre: operador.nombre,
         operadorRol: isCashierAccount ? 'cajero' : operador.rol,
       });
-      showToast(`Fiado de ${formatCOP(params.monto)} sumado a ${params.cliente.nombre}`);
+      showToast(
+        params.separeInfo
+          ? `Plan Separe de ${formatCOP(params.monto)} registrado para ${params.cliente.nombre}`
+          : `Fiado de ${formatCOP(params.monto)} sumado a ${params.cliente.nombre}`
+      );
       return true;
     } catch {
-      showToast('Error al anotar el fiado.');
+      showToast('Error al guardar el registro.');
       return false;
     }
   }
@@ -796,27 +807,30 @@ export function App() {
     }
   }
 
-  async function handleSaveInventoryItem(item: {
-    id?: string;
-    codigo: string;
-    nombre: string;
-    marca: string;
-    categoria: string;
-    tamano: string;
-    precioVenta: number;
-    precioCosto: number;
-    stock: number;
-    stockMinimo: number;
-  }) {
+  async function handleSaveInventoryItem(item: InventoryItemInput) {
     const u = await ensureSignedIn();
     if (!u) return false;
     const storeId = activeStoreUid || u.uid;
     try {
       await saveInventoryItem(storeId, item);
-      showToast(item.id ? 'Producto actualizado' : 'Producto agregado a tu inventario');
+      showToast(item.id ? 'Conteo actualizado' : 'Agregado a tu conteo');
       return true;
     } catch {
-      showToast('No se pudo guardar el producto.');
+      showToast('No se pudo guardar el registro.');
+      return false;
+    }
+  }
+
+  async function handleSaveInventoryBatch(items: InventoryItemInput[]) {
+    const u = await ensureSignedIn();
+    if (!u) return false;
+    const storeId = activeStoreUid || u.uid;
+    try {
+      await saveInventoryBatch(storeId, items);
+      showToast(`Estilo guardado con ${items.length} tallas en tu conteo`);
+      return true;
+    } catch {
+      showToast('No se pudo guardar el estilo con tallas.');
       return false;
     }
   }
@@ -1031,25 +1045,37 @@ export function App() {
   }
 
   const canUseAiCoach = hasPlanAccess(effectivePlan, 'top') && isOwnerMode;
+  const showCreditOrClientsTab = verticalMeta.creditMode !== 'none' || isOwnerMode;
 
-  const mobileNavColsClass = isOwnerMode
-    ? isAdmin
-      ? 'cols-5'
-      : 'cols-4'
-    : 'cols-3';
+  const mobileTabCount =
+    2 + // Vender + Conteo/Insumos
+    (showCreditOrClientsTab ? 1 : 0) +
+    (isOwnerMode ? 1 : 0) + // Reportes
+    (isAdmin && isOwnerMode ? 1 : 0); // Admin
+  const mobileNavColsClass = `cols-${mobileTabCount}`;
 
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div className="topbar-inner">
-          <div className="brand-group">
-            <div className="brand-mark" aria-hidden="true">
-              <Store size={20} />
+        {/* Proud Store Identity Stage (Full-width prominence on Mobile & Desktop) */}
+        <div className="store-hero-bar">
+          <div className="store-hero-inner">
+            <div className="store-hero-identity">
+              <div className="brand-mark store-hero-emblem" aria-hidden="true">
+                <span className="store-hero-emoji">{verticalMeta.emoji}</span>
+              </div>
+              <div className="store-hero-text">
+                <div className="store-hero-kicker">
+                  <span>{verticalMeta.nombreCorto}</span>
+                  {resolvedTienda.ciudad && <span>· {resolvedTienda.ciudad}</span>}
+                </div>
+                <h1 className="store-hero-title">
+                  {resolvedTienda.nombreNegocio || 'APPTIENDO'}
+                </h1>
+              </div>
             </div>
-            <div className="brand-text">
-              <h1 className="brand-title" title={resolvedTienda.nombreNegocio || 'APPTIENDO'}>
-                {resolvedTienda.nombreNegocio || 'APPTIENDO'}
-              </h1>
+
+            <div className="store-hero-controls">
               <div className="brand-meta-row">
                 <span className={`plan-pill tier-${effectivePlan}`}>
                   {effectivePlan === 'top' && <Crown size={10} />}
@@ -1085,9 +1111,82 @@ export function App() {
                   )
                 )}
               </div>
+
+              <div className="topbar-actions">
+                {user && !isLicensePaused && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm topbar-cierre-btn"
+                    onClick={() => setShowCierreModal(true)}
+                    title="Confirmar Cierre de Caja y enviar informe al dueño por WhatsApp"
+                  >
+                    <Lock size={13} />
+                    <span className="cierre-label-full">Cierre</span>
+                  </button>
+                )}
+                {canUseAiCoach && !isLicensePaused && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm topbar-ai-btn"
+                    onClick={() => setShowAiModal(true)}
+                    title="Abrir Coach IA APPTIENDO"
+                  >
+                    <Sparkles size={14} />
+                    <span className="ai-label-full">Coach IA</span>
+                    <span className="ai-label-short">IA</span>
+                  </button>
+                )}
+                {isOwnerMode && (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    title="Configurar mi negocio, cajeros y caja registradora"
+                    aria-label="Configurar mi negocio, cajeros y caja registradora"
+                    onClick={() => setShowTiendaModal(true)}
+                  >
+                    <Settings size={17} />
+                  </button>
+                )}
+                {user ? (
+                  <button
+                    type="button"
+                    className="auth-btn signed-in"
+                    onClick={() => logoutUser()}
+                    title="Cerrar sesión"
+                  >
+                    {user.photoURL && (
+                      <img
+                        src={user.photoURL}
+                        alt={user.displayName || 'Cuenta'}
+                        className="auth-avatar"
+                        referrerPolicy="no-referrer"
+                      />
+                    )}
+                    <span className="hide-xs">
+                      {user.displayName?.split(' ')[0] ||
+                        myAccessProfile?.nombrePropietario?.split(' ')[0] ||
+                        myAccessProfile?.usuario ||
+                        'Mi negocio'}
+                    </span>
+                    <LogOut size={14} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="auth-btn"
+                    onClick={() => setShowAuthModal(true)}
+                  >
+                    <LogIn size={15} />
+                    <span>Entrar</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
+        </div>
 
+        {/* Dedicated Desktop Navigation Strip (Never squeezes the store name!) */}
+        <div className="desktop-nav-bar">
           <nav className="desktop-nav" aria-label="Navegación principal">
             <button
               type="button"
@@ -1097,17 +1196,23 @@ export function App() {
               <ShoppingBag size={16} />
               {verticalMeta.labels.tabVender}
             </button>
-            <button
-              type="button"
-              className={`nav-tab ${activeTab === 'fiados' ? 'active' : ''}`}
-              onClick={() => setActiveTab('fiados')}
-            >
-              <BookOpenCheck size={16} />
-              {verticalMeta.labels.tabFiados}
-              {quickStats.deudoresCount > 0 && (
-                <span className="nav-badge">{quickStats.deudoresCount}</span>
-              )}
-            </button>
+            {showCreditOrClientsTab && (
+              <button
+                type="button"
+                className={`nav-tab ${activeTab === 'fiados' ? 'active' : ''}`}
+                onClick={() => setActiveTab('fiados')}
+              >
+                {verticalMeta.creditMode === 'none' ? (
+                  <Users size={16} />
+                ) : (
+                  <BookOpenCheck size={16} />
+                )}
+                {verticalMeta.labels.tabFiados}
+                {verticalMeta.creditMode !== 'none' && quickStats.deudoresCount > 0 && (
+                  <span className="nav-badge">{quickStats.deudoresCount}</span>
+                )}
+              </button>
+            )}
             <button
               type="button"
               className={`nav-tab ${activeTab === 'inventario' ? 'active' : ''}`}
@@ -1142,76 +1247,6 @@ export function App() {
               </button>
             )}
           </nav>
-
-          <div className="topbar-actions">
-            {user && !isLicensePaused && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm topbar-cierre-btn"
-                onClick={() => setShowCierreModal(true)}
-                title="Confirmar Cierre de Caja y enviar informe al dueño por WhatsApp"
-              >
-                <Lock size={13} />
-                <span className="cierre-label-full">Cierre</span>
-              </button>
-            )}
-            {canUseAiCoach && !isLicensePaused && (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm topbar-ai-btn"
-                onClick={() => setShowAiModal(true)}
-                title="Abrir Coach IA APPTIENDO"
-              >
-                <Sparkles size={14} />
-                <span className="ai-label-full">Coach IA</span>
-                <span className="ai-label-short">IA</span>
-              </button>
-            )}
-            {isOwnerMode && (
-              <button
-                type="button"
-                className="icon-btn"
-                title="Configurar mi tienda, cajeros y PIN"
-                aria-label="Configurar mi tienda, cajeros y PIN"
-                onClick={() => setShowTiendaModal(true)}
-              >
-                <Settings size={17} />
-              </button>
-            )}
-            {user ? (
-              <button
-                type="button"
-                className="auth-btn signed-in"
-                onClick={() => logoutUser()}
-                title="Cerrar sesión"
-              >
-                {user.photoURL && (
-                  <img
-                    src={user.photoURL}
-                    alt={user.displayName || 'Cuenta'}
-                    className="auth-avatar"
-                    referrerPolicy="no-referrer"
-                  />
-                )}
-                <span className="hide-xs">
-                  {user.displayName?.split(' ')[0] ||
-                    myAccessProfile?.nombrePropietario?.split(' ')[0] ||
-                    myAccessProfile?.usuario ||
-                    'Mi tienda'}
-                </span>
-                <LogOut size={14} />
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="auth-btn"
-                onClick={() => setShowAuthModal(true)}
-              >
-                <LogIn size={15} />
-                <span>Entrar</span>
-              </button>
-            )}
-          </div>
         </div>
 
         {/* Fixed Top Navigation Tabs for Mobile & Tablet */}
@@ -1227,17 +1262,25 @@ export function App() {
             <ShoppingBag size={15} />
             <span>{verticalMeta.labels.tabVender}</span>
           </button>
-          <button
-            type="button"
-            className={`mobile-top-tab ${activeTab === 'fiados' ? 'active' : ''}`}
-            onClick={() => setActiveTab('fiados')}
-          >
-            <BookOpenCheck size={15} />
-            <span>
-              {verticalMeta.labels.tabFiadosMobile}
-              {quickStats.deudoresCount > 0 ? ` (${quickStats.deudoresCount})` : ''}
-            </span>
-          </button>
+          {showCreditOrClientsTab && (
+            <button
+              type="button"
+              className={`mobile-top-tab ${activeTab === 'fiados' ? 'active' : ''}`}
+              onClick={() => setActiveTab('fiados')}
+            >
+              {verticalMeta.creditMode === 'none' ? (
+                <Users size={15} />
+              ) : (
+                <BookOpenCheck size={15} />
+              )}
+              <span>
+                {verticalMeta.labels.tabFiadosMobile}
+                {verticalMeta.creditMode !== 'none' && quickStats.deudoresCount > 0
+                  ? ` (${quickStats.deudoresCount})`
+                  : ''}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             className={`mobile-top-tab ${activeTab === 'inventario' ? 'active' : ''}`}
@@ -1453,43 +1496,7 @@ export function App() {
 
             {activeTab === 'fiados' && (
               <div>
-                {isOwnerMode && (
-                  <div className="clientes-subnav" role="tablist" aria-label="Cartera y Base de Clientes">
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={fiadosSubTab === 'libreta'}
-                      className={`clientes-subnav-btn ${fiadosSubTab === 'libreta' ? 'active' : ''}`}
-                      onClick={() => setFiadosSubTab('libreta')}
-                    >
-                      <BookOpenCheck size={16} />
-                      Libreta de {verticalMeta.labels.tabFiados} ({quickStats.deudoresCount})
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={fiadosSubTab === 'clientes'}
-                      className={`clientes-subnav-btn ${fiadosSubTab === 'clientes' ? 'active' : ''}`}
-                      onClick={() => setFiadosSubTab('clientes')}
-                    >
-                      <Users size={16} />
-                      Base de Clientes y Promos ({clientes.length})
-                    </button>
-                  </div>
-                )}
-
-                {!isOwnerMode || fiadosSubTab === 'libreta' ? (
-                  <FiadosView
-                    vertical={effectiveVertical}
-                    tienda={resolvedTienda}
-                    clientes={clientes}
-                    movimientos={movimientos}
-                    onRegisterAbono={handleRegisterAbono}
-                    onRegisterManualFiado={handleRegisterManualFiado}
-                    onCreateCliente={handleCreateCliente}
-                    onMarkReminderSent={handleMarkReminder}
-                  />
-                ) : (
+                {verticalMeta.creditMode === 'none' ? (
                   <ClientesPromosView
                     plan={effectivePlan}
                     tienda={resolvedTienda}
@@ -1498,6 +1505,55 @@ export function App() {
                     inventario={inventario}
                     onToggleAceptaPromos={handleToggleClientePromos}
                   />
+                ) : (
+                  <>
+                    {isOwnerMode && (
+                      <div className="clientes-subnav" role="tablist" aria-label="Cartera y Base de Clientes">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={fiadosSubTab === 'libreta'}
+                          className={`clientes-subnav-btn ${fiadosSubTab === 'libreta' ? 'active' : ''}`}
+                          onClick={() => setFiadosSubTab('libreta')}
+                        >
+                          <BookOpenCheck size={16} />
+                          Libreta de {verticalMeta.labels.tabFiados} ({quickStats.deudoresCount})
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={fiadosSubTab === 'clientes'}
+                          className={`clientes-subnav-btn ${fiadosSubTab === 'clientes' ? 'active' : ''}`}
+                          onClick={() => setFiadosSubTab('clientes')}
+                        >
+                          <Users size={16} />
+                          Base de Clientes y Promos ({clientes.length})
+                        </button>
+                      </div>
+                    )}
+
+                    {!isOwnerMode || fiadosSubTab === 'libreta' ? (
+                      <FiadosView
+                        vertical={effectiveVertical}
+                        tienda={resolvedTienda}
+                        clientes={clientes}
+                        movimientos={movimientos}
+                        onRegisterAbono={handleRegisterAbono}
+                        onRegisterManualFiado={handleRegisterManualFiado}
+                        onCreateCliente={handleCreateCliente}
+                        onMarkReminderSent={handleMarkReminder}
+                      />
+                    ) : (
+                      <ClientesPromosView
+                        plan={effectivePlan}
+                        tienda={resolvedTienda}
+                        clientes={clientes}
+                        ventas={ventas}
+                        inventario={inventario}
+                        onToggleAceptaPromos={handleToggleClientePromos}
+                      />
+                    )}
+                  </>
                 )}
               </div>
             )}
@@ -1508,6 +1564,7 @@ export function App() {
                 inventario={inventario}
                 catalogStats={catalogStats}
                 onSaveItem={handleSaveInventoryItem}
+                onSaveBatch={handleSaveInventoryBatch}
                 onAdjustStock={handleAdjustStock}
                 onDeleteItem={handleDeleteInventoryItem}
                 canDelete={isOwnerMode}
@@ -1516,6 +1573,7 @@ export function App() {
 
             {activeTab === 'indicadores' && isOwnerMode && (
               <IndicadoresView
+                vertical={effectiveVertical}
                 plan={effectivePlan}
                 tienda={resolvedTienda}
                 ventas={ventas}

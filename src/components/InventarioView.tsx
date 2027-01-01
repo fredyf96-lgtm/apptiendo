@@ -3,15 +3,27 @@ import {
   AlertCircle,
   Boxes,
   Check,
+  ChefHat,
+  ClipboardCheck,
   Package,
   PackagePlus,
   Search,
-  Tag,
+  Shirt,
+  ShoppingCart,
   Trash2,
+  Truck,
+  UtensilsCrossed,
   X,
 } from 'lucide-react';
-import type { BusinessVertical, CatalogProduct, CatalogStats, ProductoInventario } from '../types';
+import type {
+  BusinessVertical,
+  CatalogProduct,
+  CatalogStats,
+  InventoryItemType,
+  ProductoInventario,
+} from '../types';
 import { getVerticalMeta } from '../config/verticals';
+import type { InventoryItemInput } from '../services/storeService';
 import { formatCOP } from '../utils/format';
 import { CatalogDrilldown, type DrilldownSelection } from './CatalogDrilldown';
 
@@ -19,73 +31,109 @@ interface InventarioViewProps {
   vertical?: BusinessVertical;
   inventario: ProductoInventario[];
   catalogStats: CatalogStats | null;
-  onSaveItem: (item: {
-    id?: string;
-    codigo: string;
-    nombre: string;
-    marca: string;
-    categoria: string;
-    tamano: string;
-    precioVenta: number;
-    precioCosto: number;
-    stock: number;
-    stockMinimo: number;
-  }) => Promise<boolean>;
+  onSaveItem: (item: InventoryItemInput) => Promise<boolean>;
+  onSaveBatch?: (items: InventoryItemInput[]) => Promise<boolean>;
   onAdjustStock: (item: ProductoInventario, delta: number) => Promise<void>;
   onDeleteItem: (itemId: string) => Promise<void>;
   canDelete?: boolean;
 }
 
-const QUICK_ADD_PACKS = [0, 1, 6, 12, 24, 30];
+const QUICK_COUNT_PACKS = [0, 1, 6, 12, 24, 30];
+
+const SIZE_SCALES: Record<'letras' | 'jeans' | 'calzado', { label: string; sizes: string[] }> = {
+  letras: { label: 'Ropa / Pijamas (XS - XXL)', sizes: ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'Única'] },
+  jeans: { label: 'Pantalones / Jeans (6 - 16)', sizes: ['6', '8', '10', '12', '14', '16'] },
+  calzado: { label: 'Calzado (35 - 41)', sizes: ['35', '36', '37', '38', '39', '40', '41'] },
+};
+
+function extractSizeFromItem(item: ProductoInventario): string {
+  if (item.talla && item.talla.trim()) return item.talla.trim();
+  const match = (item.tamano || '').match(/talla\s+([A-Za-z0-9/ÁÉÍÓÚáéíóú]+)/i);
+  if (match) return match[1].toUpperCase();
+  return item.tamano || 'Única';
+}
+
+function extractColorFromItem(item: ProductoInventario): string {
+  if (item.color && item.color.trim()) return item.color.trim();
+  const parts = (item.tamano || '').split('·').map((s) => s.trim());
+  if (parts.length > 1) return parts[1];
+  return '';
+}
 
 export const InventarioView: React.FC<InventarioViewProps> = ({
   vertical = 'tienda',
   inventario,
   catalogStats,
   onSaveItem,
+  onSaveBatch,
   onAdjustStock,
   onDeleteItem,
   canDelete = true,
 }) => {
   const vMeta = getVerticalMeta(vertical);
 
-  // Unified agile text search (same fast experience as Facturar)
+  // For food verticals: separate raw kitchen ingredients (Insumos) from sellable Menu (Platos)
+  const [foodSubTab, setFoodSubTab] = useState<'insumo' | 'plato'>('insumo');
+
+  // Search
   const [searchText, setSearchText] = useState('');
   const [resultLimit, setResultLimit] = useState(24);
   const [catalogResults, setCatalogResults] = useState<CatalogProduct[]>([]);
   const [catalogTotalMatches, setCatalogTotalMatches] = useState(0);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
 
-  // Stock table filter
+  // Filters
   const [onlyLowStock, setOnlyLowStock] = useState(false);
 
-  // Quick Restock + Price Confirmation Modal (triggered by tapping any search/drilldown card or row)
-  const [restockTarget, setRestockTarget] = useState<DrilldownSelection | null>(null);
-  const [unitsToAdd, setUnitsToAdd] = useState<string>('12');
+  // Quick Count + Price + Supplier Modal
+  const [countTarget, setCountTarget] = useState<
+    (DrilldownSelection & { proveedor?: string; tipoItem?: InventoryItemType; talla?: string; color?: string }) | null
+  >(null);
+  const [countMode, setCountMode] = useState<'exact' | 'add'>('exact');
+  const [countQty, setCountQty] = useState<string>('0');
   const [confirmPrice, setConfirmPrice] = useState<string>('');
+  const [confirmProvider, setConfirmProvider] = useState<string>('');
+  const [confirmBrand, setConfirmBrand] = useState<string>('');
   const [confirmMinStock, setConfirmMinStock] = useState<string>('3');
-  const [savingRestock, setSavingRestock] = useState(false);
+  const [savingCount, setSavingCount] = useState(false);
 
-  // Manual Create Product Modal
+  // Manual Create Modal (supports Style+Size Matrix for Moda, Insumo vs Plato for Food, Product for Tienda)
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [codigo, setCodigo] = useState('');
   const [nombre, setNombre] = useState('');
   const [marca, setMarca] = useState('');
+  const [proveedor, setProveedor] = useState('');
   const [categoria, setCategoria] = useState(vMeta.categories[0] || 'ABARROTES');
   const [tamano, setTamano] = useState('');
   const [colorInput, setColorInput] = useState('');
-  const [selectedSizeChip, setSelectedSizeChip] = useState('');
+  const [sizeScale, setSizeScale] = useState<'letras' | 'jeans' | 'calzado'>('letras');
+  const [sizeCounts, setSizeCounts] = useState<Record<string, string>>({
+    S: '4',
+    M: '6',
+    L: '4',
+    XL: '2',
+  });
   const [precioVenta, setPrecioVenta] = useState('');
-  const [stock, setStock] = useState('12');
+  const [stock, setStock] = useState('10');
   const [stockMinimo, setStockMinimo] = useState('3');
+  const [savingManual, setSavingManual] = useState(false);
 
   const isSearching = searchText.trim().length > 0;
+  const activeFoodMode = vMeta.usesKitchenIngredients ? foodSubTab : null;
 
   useEffect(() => {
     setResultLimit(24);
   }, [searchText]);
 
-  // Direct text search over the 20,000-item grocery catalog (only for Tienda de Barrio)
+  // Reset food subtab to 'insumo' when switching into food verticals
+  useEffect(() => {
+    if (vMeta.usesKitchenIngredients) {
+      setFoodSubTab('insumo');
+    }
+    setOnlyLowStock(false);
+  }, [vertical, vMeta.usesKitchenIngredients]);
+
+  // Direct text search over the 20,000-item grocery catalog (ONLY for Tienda de Barrio)
   useEffect(() => {
     if (!isSearching || !vMeta.usesMasterCatalog) {
       setCatalogResults([]);
@@ -122,13 +170,31 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
     };
   }, [isSearching, searchText, resultLimit, vMeta.usesMasterCatalog]);
 
+  // Scope inventory by food subtab when in Comidas Rápidas / Restaurante
+  const scopedInventario = useMemo(() => {
+    if (!vMeta.usesKitchenIngredients) return inventario;
+    if (foodSubTab === 'insumo') {
+      return inventario.filter((i) => i.tipoItem === 'insumo');
+    }
+    return inventario.filter((i) => i.tipoItem !== 'insumo');
+  }, [inventario, vMeta.usesKitchenIngredients, foodSubTab]);
+
+  const insumosCount = useMemo(
+    () => inventario.filter((i) => i.tipoItem === 'insumo').length,
+    [inventario]
+  );
+  const platosCount = useMemo(
+    () => inventario.filter((i) => i.tipoItem !== 'insumo').length,
+    [inventario]
+  );
+
   const invByCode = useMemo(
     () => new Map(inventario.map((i) => [i.codigo, i])),
     [inventario]
   );
 
-  // Combined search results (store inventory first, then master catalog)
-  const textSearchItems = useMemo<DrilldownSelection[]>(() => {
+  // Combined search results (store inventory first, then master catalog for tienda)
+  const textSearchItems = useMemo(() => {
     if (!isSearching) return [];
     const q = searchText
       .normalize('NFD')
@@ -136,9 +202,9 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
       .toLowerCase()
       .trim();
 
-    const matchedInv: DrilldownSelection[] = inventario
+    const matchedInv = scopedInventario
       .filter((item) => {
-        const hay = `${item.nombre} ${item.marca} ${item.codigo} ${item.categoria}`
+        const hay = `${item.nombre} ${item.marca} ${item.proveedor || ''} ${item.codigo} ${item.categoria} ${item.tamano} ${item.talla || ''} ${item.color || ''}`
           .normalize('NFD')
           .replace(/[\u0300-\u036f]/g, '')
           .toLowerCase();
@@ -150,6 +216,10 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
         codigo: inv.codigo,
         nombre: inv.nombre,
         marca: inv.marca,
+        proveedor: inv.proveedor || '',
+        tipoItem: inv.tipoItem,
+        talla: inv.talla,
+        color: inv.color,
         categoria: inv.categoria,
         tamano: inv.tamano,
         precio: inv.precioVenta,
@@ -159,8 +229,10 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
         inventarioId: inv.id,
       }));
 
+    if (!vMeta.usesMasterCatalog) return matchedInv;
+
     const seen = new Set(matchedInv.map((m) => m.codigo));
-    const matchedCat: DrilldownSelection[] = catalogResults
+    const matchedCat = catalogResults
       .filter((p) => !seen.has(p.id))
       .map((p) => {
         const inv = invByCode.get(p.id);
@@ -169,6 +241,10 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
           codigo: p.id,
           nombre: p.nombre,
           marca: p.marca,
+          proveedor: inv?.proveedor || '',
+          tipoItem: inv?.tipoItem,
+          talla: inv?.talla,
+          color: inv?.color,
           categoria: p.categoria,
           tamano: p.tamano,
           precio: inv ? inv.precioVenta : p.precio || 0,
@@ -180,36 +256,124 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
       });
 
     return [...matchedInv, ...matchedCat];
-  }, [isSearching, searchText, inventario, catalogResults, invByCode]);
+  }, [isSearching, searchText, scopedInventario, vMeta.usesMasterCatalog, catalogResults, invByCode]);
 
   const filteredStockList = useMemo(() => {
-    return inventario
+    return scopedInventario
       .filter((i) => (!onlyLowStock ? true : i.stock <= i.stockMinimo))
       .sort((a, b) => a.stock - b.stock);
-  }, [inventario, onlyLowStock]);
+  }, [scopedInventario, onlyLowStock]);
+
+  // Grouped style cards for Moda (Estilo + Color + Marca -> array of size SKUs)
+  const modaStyleGroups = useMemo(() => {
+    if (!vMeta.hasSizeColorVariants) return [];
+    const map = new Map<
+      string,
+      {
+        groupKey: string;
+        nombre: string;
+        marca: string;
+        proveedor: string;
+        categoria: string;
+        color: string;
+        precioVenta: number;
+        totalStock: number;
+        hasLow: boolean;
+        variants: { size: string; item: ProductoInventario }[];
+      }
+    >();
+
+    for (const item of filteredStockList) {
+      const color = extractColorFromItem(item);
+      const size = extractSizeFromItem(item);
+      const groupKey = `${item.nombre.toLowerCase()}||${color.toLowerCase()}||${item.marca.toLowerCase()}`;
+      const existing = map.get(groupKey);
+      if (existing) {
+        existing.totalStock += item.stock;
+        if (item.stock <= item.stockMinimo) existing.hasLow = true;
+        if (!existing.proveedor && item.proveedor) existing.proveedor = item.proveedor;
+        existing.variants.push({ size, item });
+      } else {
+        map.set(groupKey, {
+          groupKey,
+          nombre: item.nombre,
+          marca: item.marca || 'Propia',
+          proveedor: item.proveedor || '',
+          categoria: item.categoria,
+          color,
+          precioVenta: item.precioVenta,
+          totalStock: item.stock,
+          hasLow: item.stock <= item.stockMinimo,
+          variants: [{ size, item }],
+        });
+      }
+    }
+
+    const sizeOrder = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'ÚNICA', '6', '8', '10', '12', '14', '16', '35', '36', '37', '38', '39', '40', '41'];
+    return Array.from(map.values())
+      .map((g) => ({
+        ...g,
+        variants: g.variants.sort((a, b) => {
+          const ia = sizeOrder.indexOf(a.size.toUpperCase());
+          const ib = sizeOrder.indexOf(b.size.toUpperCase());
+          if (ia >= 0 && ib >= 0) return ia - ib;
+          return a.size.localeCompare(b.size);
+        }),
+      }))
+      .sort((a, b) => Number(b.hasLow) - Number(a.hasLow) || a.totalStock - b.totalStock);
+  }, [vMeta.hasSizeColorVariants, filteredStockList]);
+
+  // Suggestions to restock ("Sugerencia de surtido") ONLY derived from low stock / high sales
+  const restockSuggestions = useMemo(() => {
+    const source = vMeta.usesKitchenIngredients
+      ? inventario.filter((i) => i.tipoItem === 'insumo')
+      : inventario;
+    return source
+      .filter((i) => i.stock <= i.stockMinimo)
+      .sort((a, b) => (b.ventasTotales || 0) - (a.ventasTotales || 0) || a.stock - b.stock);
+  }, [inventario, vMeta.usesKitchenIngredients]);
 
   const lowStockCount = useMemo(
-    () => inventario.filter((i) => i.stock <= i.stockMinimo).length,
-    [inventario]
+    () => scopedInventario.filter((i) => i.stock <= i.stockMinimo).length,
+    [scopedInventario]
   );
 
-  const inventoryValue = useMemo(
-    () => inventario.reduce((acc, i) => acc + i.stock * i.precioVenta, 0),
-    [inventario]
+  const totalUnitsCounted = useMemo(
+    () => scopedInventario.reduce((acc, i) => acc + i.stock, 0),
+    [scopedInventario]
   );
 
-  function openQuickRestock(item: DrilldownSelection) {
-    // Always resolve latest inventory state in case the item is already in the store
+  const uniqueProvidersCount = useMemo(() => {
+    const set = new Set(
+      scopedInventario
+        .map((i) => (i.proveedor || '').trim())
+        .filter((p) => p && p !== 'Cocina Interna')
+    );
+    return set.size;
+  }, [scopedInventario]);
+
+  function openQuickCount(
+    item: DrilldownSelection & {
+      proveedor?: string;
+      tipoItem?: InventoryItemType;
+      talla?: string;
+      color?: string;
+    }
+  ) {
     const liveInv =
       (item.inventarioId && inventario.find((i) => i.id === item.inventarioId)) ||
       invByCode.get(item.codigo);
 
-    const resolved: DrilldownSelection = liveInv
+    const resolved = liveInv
       ? {
           key: `inv:${liveInv.id}`,
           codigo: liveInv.codigo,
           nombre: liveInv.nombre,
           marca: liveInv.marca,
+          proveedor: liveInv.proveedor || '',
+          tipoItem: liveInv.tipoItem,
+          talla: liveInv.talla,
+          color: liveInv.color,
           categoria: liveInv.categoria,
           tamano: liveInv.tamano,
           precio: liveInv.precioVenta,
@@ -220,133 +384,300 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
         }
       : item;
 
-    setRestockTarget(resolved);
-    setUnitsToAdd(liveInv ? '6' : '12');
+    setCountTarget(resolved);
+    setCountMode(liveInv ? 'exact' : 'add');
+    setCountQty(String(liveInv ? liveInv.stock : 12));
     setConfirmPrice(String(resolved.precio || 0));
+    setConfirmBrand(resolved.marca || '');
+    setConfirmProvider(resolved.proveedor || '');
     setConfirmMinStock(String(resolved.stockMinimo ?? 3));
   }
 
   function adjustConfirmPrice(delta: number) {
     const current = Math.max(0, Math.round(Number(confirmPrice) || 0));
-    const next = Math.max(0, current + delta);
-    setConfirmPrice(String(next));
+    setConfirmPrice(String(Math.max(0, current + delta)));
   }
 
-  async function handleConfirmRestock(e: React.FormEvent) {
+  async function handleConfirmCount(e: React.FormEvent) {
     e.preventDefault();
-    if (!restockTarget || savingRestock) return;
-    setSavingRestock(true);
+    if (!countTarget || savingCount) return;
+    setSavingCount(true);
     try {
-      const addQty = Math.max(0, Math.round(Number(unitsToAdd) || 0));
-      const baseStock = typeof restockTarget.stock === 'number' ? restockTarget.stock : 0;
-      const nextStock = baseStock + addQty;
-      const nextPrice = Math.max(0, Math.round(Number(confirmPrice) || 0));
+      const qtyVal = Math.max(0, Math.round(Number(countQty) || 0));
+      const baseStock = typeof countTarget.stock === 'number' ? countTarget.stock : 0;
+      const nextStock = countMode === 'exact' ? qtyVal : baseStock + qtyVal;
+      const nextPrice =
+        countTarget.tipoItem === 'insumo'
+          ? 0
+          : Math.max(0, Math.round(Number(confirmPrice) || 0));
       const nextMin = Math.max(0, Math.round(Number(confirmMinStock) || 3));
 
       const ok = await onSaveItem({
-        id: restockTarget.inventarioId,
-        codigo: restockTarget.codigo,
-        nombre: restockTarget.nombre,
-        marca: restockTarget.marca || 'Genérica',
-        categoria: restockTarget.categoria || 'ABARROTES',
-        tamano: restockTarget.tamano || '',
+        id: countTarget.inventarioId,
+        codigo: countTarget.codigo,
+        nombre: countTarget.nombre,
+        marca: confirmBrand.trim() || countTarget.marca || 'Genérica',
+        proveedor: confirmProvider.trim(),
+        tipoItem:
+          countTarget.tipoItem ||
+          (vMeta.usesKitchenIngredients ? foodSubTab : 'producto'),
+        ...(countTarget.talla ? { talla: countTarget.talla } : {}),
+        ...(countTarget.color ? { color: countTarget.color } : {}),
+        categoria: countTarget.categoria || 'ABARROTES',
+        tamano: countTarget.tamano || '',
         precioVenta: nextPrice,
-        precioCosto: restockTarget.costo || 0,
+        precioCosto: countTarget.costo || 0,
         stock: nextStock,
         stockMinimo: nextMin,
       });
 
       if (ok) {
-        setRestockTarget(null);
+        setCountTarget(null);
       }
     } finally {
-      setSavingRestock(false);
+      setSavingCount(false);
     }
   }
 
   function openNewManual() {
+    const defaultCats =
+      vMeta.usesKitchenIngredients && foodSubTab === 'insumo'
+        ? vMeta.ingredientCategories || vMeta.categories
+        : vMeta.categories;
     setCodigo('');
     setNombre('');
     setMarca('');
-    setCategoria(vMeta.categories[0] || 'ABARROTES');
+    setProveedor('');
+    setCategoria(defaultCats[0] || 'ABARROTES');
     setTamano('');
     setColorInput('');
-    setSelectedSizeChip('');
+    setSizeScale('letras');
+    setSizeCounts({ S: '4', M: '6', L: '4', XL: '2' });
     setPrecioVenta('');
-    setStock('12');
+    setStock('10');
     setStockMinimo('3');
     setManualModalOpen(true);
   }
 
   async function handleSaveManual(e: React.FormEvent) {
     e.preventDefault();
-    if (!nombre.trim()) return;
-    let finalTamano = tamano.trim();
-    if (vMeta.hasSizeColorVariants && !finalTamano) {
-      const parts: string[] = [];
-      if (selectedSizeChip) parts.push(`Talla ${selectedSizeChip}`);
-      if (colorInput.trim()) parts.push(colorInput.trim());
-      finalTamano = parts.join(' · ');
-    }
-    const ok = await onSaveItem({
-      codigo: codigo.trim(),
-      nombre: nombre.trim(),
-      marca: marca.trim() || (vMeta.hasKitchenOrders ? 'Cocina' : 'Propia'),
-      categoria: categoria.trim() || vMeta.categories[0] || 'GENERAL',
-      tamano: finalTamano,
-      precioVenta: Math.round(Number(precioVenta) || 0),
-      precioCosto: 0,
-      stock: Math.round(Number(stock) || 0),
-      stockMinimo: Math.round(Number(stockMinimo) || 3),
-    });
-    if (ok) {
-      setManualModalOpen(false);
+    if (!nombre.trim() || savingManual) return;
+    setSavingManual(true);
+    try {
+      const isInsumo = vMeta.usesKitchenIngredients && foodSubTab === 'insumo';
+      const itemType: InventoryItemType = vMeta.usesKitchenIngredients
+        ? foodSubTab
+        : 'producto';
+
+      // MODA: Save ALL entered sizes under the same style in 1 atomic batch!
+      if (vMeta.hasSizeColorVariants) {
+        const activeSizes = SIZE_SCALES[sizeScale].sizes
+          .map((sz) => ({
+            size: sz,
+            qty: Math.max(0, Math.round(Number(sizeCounts[sz]) || 0)),
+          }))
+          .filter((entry) => entry.qty > 0);
+
+        const sizesToCreate =
+          activeSizes.length > 0 ? activeSizes : [{ size: 'Única', qty: Math.max(0, Math.round(Number(stock) || 1)) }];
+
+        const cleanColor = colorInput.trim();
+        const codeBase = (
+          codigo.trim() ||
+          `M-${nombre.trim().replace(/[^A-Za-z0-9]/g, '').slice(0, 5).toUpperCase() || 'EST'}-${Date.now().toString().slice(-3)}`
+        ).slice(0, 28);
+
+        const batchItems: InventoryItemInput[] = sizesToCreate.map(({ size, qty }) => {
+          const labelTamano = cleanColor ? `Talla ${size} · ${cleanColor}` : `Talla ${size}`;
+          return {
+            codigo: `${codeBase}-${size.replace(/\s+/g, '')}`.slice(0, 40),
+            nombre: nombre.trim(),
+            marca: marca.trim() || 'Propia',
+            proveedor: proveedor.trim(),
+            tipoItem: 'producto',
+            talla: size,
+            color: cleanColor,
+            categoria: categoria.trim() || 'PIJAMAS',
+            tamano: labelTamano,
+            precioVenta: Math.max(0, Math.round(Number(precioVenta) || 0)),
+            precioCosto: 0,
+            stock: qty,
+            stockMinimo: Math.max(0, Math.round(Number(stockMinimo) || 2)),
+          };
+        });
+
+        let ok = false;
+        if (onSaveBatch && batchItems.length > 1) {
+          ok = await onSaveBatch(batchItems);
+        } else {
+          ok = true;
+          for (const bi of batchItems) {
+            const singleOk = await onSaveItem(bi);
+            if (!singleOk) ok = false;
+          }
+        }
+        if (ok) {
+          setManualModalOpen(false);
+        }
+        return;
+      }
+
+      const ok = await onSaveItem({
+        codigo: codigo.trim(),
+        nombre: nombre.trim(),
+        marca: marca.trim() || (isInsumo ? 'Estándar' : 'Cocina'),
+        proveedor: proveedor.trim(),
+        tipoItem: itemType,
+        categoria: categoria.trim() || vMeta.categories[0] || 'ABARROTES',
+        tamano: tamano.trim(),
+        precioVenta: isInsumo ? 0 : Math.max(0, Math.round(Number(precioVenta) || 0)),
+        precioCosto: 0,
+        stock: Math.max(0, Math.round(Number(stock) || 0)),
+        stockMinimo: Math.max(0, Math.round(Number(stockMinimo) || 3)),
+      });
+      if (ok) {
+        setManualModalOpen(false);
+      }
+    } finally {
+      setSavingManual(false);
     }
   }
 
-  const parsedAddQty = Math.max(0, Math.round(Number(unitsToAdd) || 0));
+  const parsedCountQty = Math.max(0, Math.round(Number(countQty) || 0));
   const parsedCurrentStock =
-    restockTarget && typeof restockTarget.stock === 'number' ? restockTarget.stock : 0;
-  const resultingStock = parsedCurrentStock + parsedAddQty;
+    countTarget && typeof countTarget.stock === 'number' ? countTarget.stock : 0;
+  const resultingStock =
+    countMode === 'exact' ? parsedCountQty : parsedCurrentStock + parsedCountQty;
   const parsedConfirmPrice = Math.max(0, Math.round(Number(confirmPrice) || 0));
+
+  const manualCategories =
+    vMeta.usesKitchenIngredients && foodSubTab === 'insumo'
+      ? vMeta.ingredientCategories || vMeta.categories
+      : vMeta.categories;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* Food verticals: Clean switcher between Insumos de Cocina (Conteo) and Carta/Platos */}
+      {vMeta.usesKitchenIngredients && (
+        <div className="clientes-subnav" role="tablist" aria-label="Insumos de cocina y Carta de platos">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={foodSubTab === 'insumo'}
+            className={`clientes-subnav-btn ${foodSubTab === 'insumo' ? 'active' : ''}`}
+            onClick={() => {
+              setFoodSubTab('insumo');
+              setOnlyLowStock(false);
+            }}
+          >
+            <ChefHat size={16} />
+            Conteo de Insumos ({insumosCount})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={foodSubTab === 'plato'}
+            className={`clientes-subnav-btn ${foodSubTab === 'plato' ? 'active' : ''}`}
+            onClick={() => {
+              setFoodSubTab('plato');
+              setOnlyLowStock(false);
+            }}
+          >
+            <UtensilsCrossed size={16} />
+            Carta / Platos a la Venta ({platosCount})
+          </button>
+        </div>
+      )}
+
       {/* Compact KPI Strip */}
       <div className="daily-strip" style={{ marginBottom: 0 }}>
         <div className="strip-card">
-          <div className="strip-label">{vMeta.labels.tabInventario} activos</div>
-          <div className="strip-value tabular">{inventario.length}</div>
-          <div className="strip-sub">Se descuentan al vender</div>
+          <div className="strip-label">
+            {activeFoodMode === 'insumo'
+              ? 'Insumos en conteo'
+              : activeFoodMode === 'plato'
+              ? 'Platos en carta'
+              : vMeta.hasSizeColorVariants
+              ? 'Referencias / Tallas'
+              : 'Productos en conteo'}
+          </div>
+          <div className="strip-value tabular">{scopedInventario.length}</div>
+          <div className="strip-sub">
+            {activeFoodMode === 'insumo'
+              ? 'Queso, carne, pan, arroz y materia prima'
+              : vMeta.hasSizeColorVariants
+              ? `${modaStyleGroups.length} estilos registrados`
+              : 'Se descuentan automáticamente al vender'}
+          </div>
         </div>
         <div className="strip-card">
-          <div className="strip-label">Alertas de stock bajo</div>
+          <div className="strip-label">Unidades contadas</div>
+          <div className="strip-value emerald tabular">{totalUnitsCounted.toLocaleString('es-CO')}</div>
+          <div className="strip-sub">Existencias totales actuales</div>
+        </div>
+        <div className="strip-card">
+          <div className="strip-label">Sugeridos para surtir</div>
           <div className={`strip-value tabular ${lowStockCount > 0 ? 'crimson' : 'emerald'}`}>
             {lowStockCount}
           </div>
-          <div className="strip-sub">Por debajo del mínimo</div>
-        </div>
-        <div className="strip-card">
-          <div className="strip-label">Valor inventario (venta)</div>
-          <div className="strip-value emerald tabular">{formatCOP(inventoryValue)}</div>
-          <div className="strip-sub">Mercancía disponible en estante</div>
+          <div className="strip-sub">Por debajo del mínimo definido</div>
         </div>
         <div className="strip-card">
           <div className="strip-label">
-            {vMeta.usesMasterCatalog ? 'Catálogo maestro listo' : 'Perfil de negocio'}
+            {vMeta.usesMasterCatalog ? 'Proveedores / Catálogo' : 'Proveedores registrados'}
           </div>
-          <div className="strip-value tabular" style={vMeta.usesMasterCatalog ? undefined : { fontSize: '1.05rem' }}>
-            {vMeta.usesMasterCatalog
+          <div className="strip-value tabular">
+            {uniqueProvidersCount > 0
+              ? uniqueProvidersCount
+              : vMeta.usesMasterCatalog
               ? (catalogStats?.total || 20000).toLocaleString('es-CO')
-              : `${vMeta.emoji} ${vMeta.nombreCorto}`}
+              : '0'}
           </div>
           <div className="strip-sub">
-            {vMeta.usesMasterCatalog ? 'Búsqueda ágil para surtir' : `${vMeta.categories.length} categorías listas`}
+            {uniqueProvidersCount > 0
+              ? 'Vinculados para sugerencia de surtido'
+              : 'Agrega proveedor al contar o crear'}
           </div>
         </div>
       </div>
 
-      {/* 1. AGILE SEARCH BAR (Identical speed to Facturar, but adds stock & confirms price) */}
+      {/* Suggestion to restock banner (Surtir ONLY appears as an automated suggestion!) */}
+      {restockSuggestions.length > 0 && activeFoodMode !== 'plato' && (
+        <div className="restock-suggestion-banner">
+          <div className="restock-suggestion-head">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <ShoppingCart size={17} color="var(--crimson-ink)" />
+              <div>
+                <strong>
+                  Sugerencia de surtido ({restockSuggestions.length}{' '}
+                  {activeFoodMode === 'insumo' ? 'insumos' : 'productos'} bajos)
+                </strong>
+                <span>
+                  Basada en tu último conteo físico y ritmo de ventas.
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className={`chip ${onlyLowStock ? 'active' : ''}`}
+              onClick={() => setOnlyLowStock((v) => !v)}
+            >
+              {onlyLowStock ? 'Ver todo el conteo' : 'Ver lista a surtir'}
+            </button>
+          </div>
+          <div className="restock-suggestion-pills">
+            {restockSuggestions.slice(0, 6).map((item) => (
+              <span key={item.id} className="suggestion-pill">
+                <strong>{item.nombre}</strong>
+                {item.talla ? ` (${item.talla})` : ''} · Quedan {item.stock}
+                {item.proveedor ? ` · Prov: ${item.proveedor}` : ''}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 1. AGILE SEARCH BAR FOR COUNTING */}
       <div className="register-search-card">
         <div className="register-search-row">
           <div className="search-wrap" style={{ flex: 1 }}>
@@ -354,10 +685,14 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
             <input
               type="search"
               className="search-input register-search-input"
-              placeholder={vMeta.labels.stockSearchPlaceholder}
+              placeholder={
+                activeFoodMode === 'plato'
+                  ? 'Buscar plato o bebida de la carta para ajustar precio...'
+                  : vMeta.labels.stockSearchPlaceholder
+              }
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
-              aria-label="Buscar producto para surtir inventario"
+              aria-label="Buscar para contar inventario"
             />
             {searchText && (
               <button
@@ -374,19 +709,38 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
             type="button"
             className="btn btn-primary register-free-btn"
             onClick={openNewManual}
-            title="Crear un producto nuevo"
           >
             <PackagePlus size={16} />
-            Crear producto
+            {vMeta.hasSizeColorVariants
+              ? 'Nuevo estilo'
+              : activeFoodMode === 'insumo'
+              ? 'Nuevo insumo'
+              : activeFoodMode === 'plato'
+              ? 'Nuevo plato'
+              : 'Crear producto'}
           </button>
         </div>
         <p style={{ margin: '8px 2px 0', fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
-          Toca cualquier producto para <strong>sumar unidades al inventario</strong> y{' '}
-          <strong>confirmar su precio de venta</strong> en segundos.
+          {activeFoodMode === 'insumo' ? (
+            <>
+              Registra el <strong>conteo físico de tus insumos de cocina</strong> (queso, pan, arroz,
+              carnes) con su <strong>marca y proveedor</strong>.
+            </>
+          ) : vMeta.hasSizeColorVariants ? (
+            <>
+              Agrupa cada <strong>estilo con sus tallas (S, M, L, XL...)</strong>, marca y proveedor
+              para llevar conteo real y analizar qué tallas rotan más.
+            </>
+          ) : (
+            <>
+              Toca cualquier producto para <strong>contar unidades</strong>, registrar su{' '}
+              <strong>marca y proveedor</strong> y confirmar su precio de venta.
+            </>
+          )}
         </p>
       </div>
 
-      {/* 2. SEARCH RESULTS OR 3-CLICK VISUAL CARD DRILL-DOWN (Grocery only) */}
+      {/* 2. SEARCH RESULTS OR 3-CLICK VISUAL CARD DRILL-DOWN (Tienda only) */}
       {isSearching ? (
         <section>
           <div className="register-section-head">
@@ -404,7 +758,8 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
           {textSearchItems.length === 0 && !loadingCatalog ? (
             <div className="panel" style={{ padding: 26, textAlign: 'center' }}>
               <p style={{ margin: '0 0 12px', color: 'var(--ink-secondary)' }}>
-                No encontramos “{searchText.trim()}” en tu inventario{vMeta.usesMasterCatalog ? ' ni en el catálogo' : ''}.
+                No encontramos “{searchText.trim()}” en tu conteo
+                {vMeta.usesMasterCatalog ? ' ni en el catálogo' : ''}.
               </p>
               <button
                 type="button"
@@ -415,7 +770,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                 }}
               >
                 <PackagePlus size={15} />
-                Crear “{searchText.trim()}” manualmente
+                Crear “{searchText.trim()}”
               </button>
             </div>
           ) : (
@@ -432,26 +787,32 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                       key={item.key}
                       type="button"
                       className="register-tile"
-                      onClick={() => openQuickRestock(item)}
+                      onClick={() => openQuickCount(item)}
                     >
                       <div className="register-tile-top">
                         <span className="register-brand-tag">{item.marca}</span>
                         {hasStock ? (
                           <span className={`stock-pill ${isLow ? 'low' : ''}`}>
-                            Stock: {item.stock}
+                            Conteo: {item.stock}
                           </span>
                         ) : (
                           <span className="register-rank">Catálogo</span>
                         )}
                       </div>
                       <div className="register-tile-name">{item.nombre}</div>
-                      {item.tamano && <div className="register-tile-sub">{item.tamano}</div>}
+                      {(item.tamano || item.proveedor) && (
+                        <div className="register-tile-sub">
+                          {[item.tamano, item.proveedor ? `Prov: ${item.proveedor}` : '']
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      )}
                       <div className="register-tile-foot">
                         <span className="register-tile-price tabular">
-                          {formatCOP(item.precio)}
+                          {item.tipoItem === 'insumo' ? item.tamano || 'Insumo' : formatCOP(item.precio)}
                         </span>
                         <span className="register-add-btn" aria-hidden="true">
-                          <Package size={16} />
+                          <ClipboardCheck size={16} />
                         </span>
                       </div>
                     </button>
@@ -478,16 +839,35 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
           mode="inventory"
           catalogStats={catalogStats}
           inventario={inventario}
-          onSelectProduct={openQuickRestock}
+          onSelectProduct={openQuickCount}
         />
       ) : null}
 
-      {/* 3. COMPACT CURRENT STORE STOCK TABLE */}
+      {/* 3. CURRENT COUNT LIST (Grouped Style+Size Matrix for Moda, Table for others) */}
       <div className="panel">
         <div className="panel-header">
           <h3 className="panel-title">
-            <Boxes size={18} />
-            Mi Stock Actual ({inventario.length})
+            {vMeta.hasSizeColorVariants ? (
+              <>
+                <Shirt size={18} />
+                Conteo por Estilo y Talla ({modaStyleGroups.length} estilos · {scopedInventario.length} tallas)
+              </>
+            ) : activeFoodMode === 'insumo' ? (
+              <>
+                <ChefHat size={18} />
+                Conteo de Insumos de Cocina ({scopedInventario.length})
+              </>
+            ) : activeFoodMode === 'plato' ? (
+              <>
+                <UtensilsCrossed size={18} />
+                Carta / Platos a la Venta ({scopedInventario.length})
+              </>
+            ) : (
+              <>
+                <Boxes size={18} />
+                Mi Conteo Actual ({scopedInventario.length})
+              </>
+            )}
           </h3>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <button
@@ -496,7 +876,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
               onClick={() => setOnlyLowStock((v) => !v)}
             >
               <AlertCircle size={13} style={{ marginRight: 5, verticalAlign: '-2px' }} />
-              Solo stock bajo ({lowStockCount})
+              Sugeridos surtir ({lowStockCount})
             </button>
             <button
               type="button"
@@ -504,7 +884,13 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
               onClick={openNewManual}
             >
               <PackagePlus size={14} />
-              Crear producto
+              {vMeta.hasSizeColorVariants
+                ? 'Nuevo estilo'
+                : activeFoodMode === 'insumo'
+                ? 'Nuevo insumo'
+                : activeFoodMode === 'plato'
+                ? 'Nuevo plato'
+                : 'Crear producto'}
             </button>
           </div>
         </div>
@@ -515,23 +901,126 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
               <Boxes size={30} />
               <h3>
                 {onlyLowStock
-                  ? '¡Excelente! No tienes productos con stock bajo.'
-                  : 'Aún no has surtido productos en tu inventario'}
+                  ? '¡Excelente! Todo tiene buen nivel en tu conteo.'
+                  : activeFoodMode === 'insumo'
+                  ? 'Aún no has registrado insumos de cocina'
+                  : 'Aún no has contado productos en tu inventario'}
               </h3>
               <p>
-                Usa el buscador de arriba o las tarjetas de categorías para sumar tus primeros
-                productos y confirmar sus precios.
+                {activeFoodMode === 'insumo'
+                  ? 'Toca "Nuevo insumo" para registrar queso, carne, pan, arroz y demás ingredientes.'
+                  : 'Usa el buscador de arriba o crea tu primer registro para llevar conteo exacto.'}
               </p>
+            </div>
+          ) : vMeta.hasSizeColorVariants ? (
+            /* MODA: Style Cards with interactive size count matrix! */
+            <div className="moda-style-list">
+              {modaStyleGroups.map((group) => (
+                <div key={group.groupKey} className="moda-style-card">
+                  <div className="moda-style-head">
+                    <div style={{ minWidth: 0 }}>
+                      <div className="moda-style-meta">
+                        <span className="register-brand-tag">{group.marca}</span>
+                        <span>{group.categoria}</span>
+                        {group.color && <span>· Color: {group.color}</span>}
+                        {group.proveedor && (
+                          <span className="provider-chip">
+                            <Truck size={11} />
+                            {group.proveedor}
+                          </span>
+                        )}
+                      </div>
+                      <h4 className="moda-style-name">{group.nombre}</h4>
+                    </div>
+                    <div className="moda-style-right">
+                      <strong className="tabular">{formatCOP(group.precioVenta)}</strong>
+                      <span className={`stock-pill ${group.hasLow ? 'low' : ''}`}>
+                        Total: {group.totalStock} uds
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="moda-sizes-row">
+                    {group.variants.map(({ size, item }) => {
+                      const isLow = item.stock <= item.stockMinimo;
+                      return (
+                        <div
+                          key={item.id}
+                          className={`moda-size-box ${isLow ? 'low' : ''}`}
+                        >
+                          <button
+                            type="button"
+                            className="moda-size-info"
+                            onClick={() =>
+                              openQuickCount({
+                                key: `inv:${item.id}`,
+                                codigo: item.codigo,
+                                nombre: item.nombre,
+                                marca: item.marca,
+                                proveedor: item.proveedor,
+                                tipoItem: item.tipoItem,
+                                talla: size,
+                                color: group.color,
+                                categoria: item.categoria,
+                                tamano: item.tamano,
+                                precio: item.precioVenta,
+                                costo: item.precioCosto,
+                                stock: item.stock,
+                                stockMinimo: item.stockMinimo,
+                                inventarioId: item.id,
+                              })
+                            }
+                            title="Tocar para contar o editar precio"
+                          >
+                            <span className="moda-size-label">Talla {size}</span>
+                            <strong className="tabular">
+                              {item.stock} {isLow ? '⚠️' : 'uds'}
+                            </strong>
+                          </button>
+                          <div className="moda-size-steppers">
+                            <button
+                              type="button"
+                              aria-label={`Restar 1 a talla ${size}`}
+                              onClick={() => onAdjustStock(item, -1)}
+                              disabled={item.stock <= 0}
+                            >
+                              −
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Sumar 1 a talla ${size}`}
+                              onClick={() => onAdjustStock(item, 1)}
+                            >
+                              +
+                            </button>
+                            {canDelete && (
+                              <button
+                                type="button"
+                                className="danger"
+                                aria-label={`Eliminar talla ${size}`}
+                                onClick={() => onDeleteItem(item.id)}
+                                title="Eliminar talla"
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           ) : (
             <div className="table-wrap">
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Producto</th>
-                    <th>Precio Venta</th>
-                    <th>Stock</th>
-                    <th>Surtir / Precio</th>
+                    <th>{activeFoodMode === 'insumo' ? 'Insumo / Unidad' : 'Producto / Marca y Proveedor'}</th>
+                    {activeFoodMode !== 'insumo' && <th>Precio Venta</th>}
+                    <th>Conteo Actual</th>
+                    <th>Contar</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -542,16 +1031,23 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                       <tr key={item.id}>
                         <td>
                           <div style={{ fontWeight: 700 }}>{item.nombre}</div>
-                          <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-                            {item.marca} · {item.categoria}
+                          <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+                            <span>Marca: <strong>{item.marca || 'Genérica'}</strong></span>
+                            {item.proveedor && (
+                              <span>· Prov: <strong>{item.proveedor}</strong></span>
+                            )}
+                            {item.tamano && <span>· {item.tamano}</span>}
                           </div>
                         </td>
-                        <td className="tabular" style={{ fontWeight: 800 }}>
-                          {formatCOP(item.precioVenta)}
-                        </td>
+                        {activeFoodMode !== 'insumo' && (
+                          <td className="tabular" style={{ fontWeight: 800 }}>
+                            {formatCOP(item.precioVenta)}
+                          </td>
+                        )}
                         <td>
                           <span className={`stock-pill ${isLow ? 'low' : ''}`}>
-                            {item.stock} uds {isLow ? '(Bajo)' : ''}
+                            {item.stock} {activeFoodMode === 'insumo' ? (item.tamano || 'uds') : 'uds'}{' '}
+                            {isLow ? '(Sugerir surtir)' : ''}
                           </span>
                         </td>
                         <td>
@@ -560,11 +1056,13 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                               type="button"
                               className="btn btn-primary btn-sm"
                               onClick={() =>
-                                openQuickRestock({
+                                openQuickCount({
                                   key: `inv:${item.id}`,
                                   codigo: item.codigo,
                                   nombre: item.nombre,
                                   marca: item.marca,
+                                  proveedor: item.proveedor,
+                                  tipoItem: item.tipoItem,
                                   categoria: item.categoria,
                                   tamano: item.tamano,
                                   precio: item.precioVenta,
@@ -575,8 +1073,16 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                                 })
                               }
                             >
-                              <Tag size={13} />
-                              Surtir / Precio
+                              <ClipboardCheck size={13} />
+                              Contar
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => onAdjustStock(item, -1)}
+                              disabled={item.stock <= 0}
+                            >
+                              -1
                             </button>
                             <button
                               type="button"
@@ -584,13 +1090,6 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                               onClick={() => onAdjustStock(item, 1)}
                             >
                               +1
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => onAdjustStock(item, 6)}
-                            >
-                              +6
                             </button>
                           </div>
                         </td>
@@ -616,106 +1115,124 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
         </div>
       </div>
 
-      {/* SUPER-FAST MODAL: Surtir Unidades + Confirmar Precio */}
-      {restockTarget && (
-        <div className="modal-backdrop" onClick={() => setRestockTarget(null)}>
+      {/* SUPER-FAST MODAL: Contar Unidades + Marca/Proveedor + Confirmar Precio */}
+      {countTarget && (
+        <div className="modal-backdrop" onClick={() => setCountTarget(null)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div>
                 <h3 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                  <Package size={18} color="var(--brand-emerald)" />
-                  Surtir y Confirmar Precio
+                  <ClipboardCheck size={18} color="var(--brand-emerald)" />
+                  {countTarget.tipoItem === 'insumo'
+                    ? 'Contar Insumo de Cocina'
+                    : 'Contar y Confirmar Precio'}
                 </h3>
               </div>
               <button
                 type="button"
                 className="icon-btn"
-                onClick={() => setRestockTarget(null)}
+                onClick={() => setCountTarget(null)}
                 aria-label="Cerrar"
               >
                 <X size={16} />
               </button>
             </div>
 
-            <form onSubmit={handleConfirmRestock}>
+            <form onSubmit={handleConfirmCount}>
               <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                {/* Product summary banner */}
                 <div className="restock-product-banner">
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: '0.73rem', fontWeight: 800, color: 'var(--brand-emerald-dark)', textTransform: 'uppercase' }}>
-                      {restockTarget.marca} · {restockTarget.categoria}
+                      {countTarget.marca} · {countTarget.categoria}
                     </div>
                     <div style={{ fontWeight: 800, fontSize: '1rem', marginTop: 2 }}>
-                      {restockTarget.nombre}
+                      {countTarget.nombre}
                     </div>
-                    {restockTarget.tamano && (
+                    {countTarget.tamano && (
                       <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
-                        {restockTarget.tamano}
+                        {countTarget.tamano}
                       </div>
                     )}
                   </div>
                   <span className="stock-pill">
-                    {typeof restockTarget.stock === 'number'
-                      ? `Tienes: ${restockTarget.stock} uds`
-                      : 'Nuevo en tienda'}
+                    {typeof countTarget.stock === 'number'
+                      ? `Conteo actual: ${countTarget.stock}`
+                      : 'Nuevo en conteo'}
                   </span>
                 </div>
 
-                {/* Step 1: Units to add */}
+                {/* Step 1: Exact physical count OR add units */}
                 <div>
-                  <label
-                    htmlFor="restock-qty"
-                    style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, marginBottom: 8 }}
-                  >
-                    1. ¿Cuántas unidades agregas al inventario?
-                  </label>
-                  <div className="restock-pack-grid">
-                    {QUICK_ADD_PACKS.map((pack) => {
-                      const active = String(pack) === unitsToAdd;
-                      return (
+                  <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
+                    <button
+                      type="button"
+                      className={`chip ${countMode === 'exact' ? 'active' : ''}`}
+                      onClick={() => {
+                        setCountMode('exact');
+                        setCountQty(String(parsedCurrentStock));
+                      }}
+                    >
+                      Fijar conteo exacto (=)
+                    </button>
+                    <button
+                      type="button"
+                      className={`chip ${countMode === 'add' ? 'active' : ''}`}
+                      onClick={() => {
+                        setCountMode('add');
+                        setCountQty('6');
+                      }}
+                    >
+                      Sumar unidades (+)
+                    </button>
+                  </div>
+
+                  {countMode === 'add' && (
+                    <div className="restock-pack-grid">
+                      {QUICK_COUNT_PACKS.map((pack) => (
                         <button
                           key={pack}
                           type="button"
-                          className={`restock-pack-btn ${active ? 'active' : ''}`}
-                          onClick={() => setUnitsToAdd(String(pack))}
+                          className={`restock-pack-btn ${String(pack) === countQty ? 'active' : ''}`}
+                          onClick={() => setCountQty(String(pack))}
                         >
-                          {pack === 0 ? 'Solo precio' : `+${pack}`}
+                          {pack === 0 ? 'Sin cambio' : `+${pack}`}
                         </button>
-                      );
-                    })}
-                  </div>
+                      ))}
+                    </div>
+                  )}
+
                   <div className="restock-stock-calc">
                     <div style={{ flex: 1 }}>
                       <span style={{ fontSize: '0.73rem', color: 'var(--ink-muted)', display: 'block' }}>
-                        Otra cantidad
+                        {countMode === 'exact' ? '¿Cuántas unidades contaste?' : 'Unidades a sumar'}
                       </span>
                       <input
                         id="restock-qty"
                         type="number"
                         className="input"
                         style={{ marginTop: 4, fontWeight: 800, fontSize: '1rem' }}
-                        value={unitsToAdd}
-                        onChange={(e) => setUnitsToAdd(e.target.value)}
+                        value={countQty}
+                        onChange={(e) => setCountQty(e.target.value)}
                         min={0}
                         required
                       />
                     </div>
                     <div className="restock-result-box">
-                      <span>Stock quedará en</span>
-                      <strong className="tabular">{resultingStock} uds</strong>
+                      <span>Conteo quedará en</span>
+                      <strong className="tabular">{resultingStock}</strong>
                     </div>
                   </div>
                 </div>
 
-                {/* Step 2: Confirm sale price */}
-                <div>
-                  <label
-                    htmlFor="restock-price"
-                    style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, marginBottom: 6 }}
-                  >
-                    2. Confirmar Precio de Venta (COP)
-                  </label>
-                  <div className="restock-price-row">
+                {/* Step 2: Confirm sale price (hidden for raw kitchen insumos) */}
+                {countTarget.tipoItem !== 'insumo' && (
+                  <div>
+                    <label
+                      htmlFor="restock-price"
+                      style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, marginBottom: 6 }}
+                    >
+                      Precio de Venta (COP)
+                    </label>
                     <input
                       id="restock-price"
                       type="number"
@@ -726,24 +1243,51 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                       step={50}
                       required
                     />
+                    <div className="restock-price-nudge" style={{ marginTop: 6 }}>
+                      {[-500, -100, 100, 500].map((delta) => (
+                        <button
+                          key={delta}
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => adjustConfirmPrice(delta)}
+                        >
+                          {delta > 0 ? `+$${delta}` : `-$${Math.abs(delta)}`}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="restock-price-nudge">
-                    {[-500, -100, 100, 500].map((delta) => (
-                      <button
-                        key={delta}
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => adjustConfirmPrice(delta)}
-                      >
-                        {delta > 0 ? `+$${delta}` : `-$${Math.abs(delta)}`}
-                      </button>
-                    ))}
+                )}
+
+                {/* Step 3: Brand & Supplier for analytics */}
+                <div className="form-grid-2">
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label htmlFor="count-brand">Marca</label>
+                    <input
+                      id="count-brand"
+                      type="text"
+                      className="input"
+                      value={confirmBrand}
+                      onChange={(e) => setConfirmBrand(e.target.value)}
+                      maxLength={80}
+                    />
+                  </div>
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label htmlFor="count-provider">Proveedor</label>
+                    <input
+                      id="count-provider"
+                      type="text"
+                      className="input"
+                      placeholder={vMeta.labels.providerPlaceholder}
+                      value={confirmProvider}
+                      onChange={(e) => setConfirmProvider(e.target.value)}
+                      maxLength={80}
+                    />
                   </div>
                 </div>
 
                 {/* Min stock alert */}
                 <div className="field" style={{ marginBottom: 0 }}>
-                  <label htmlFor="restock-min">Avisar cuando queden menos de (uds)</label>
+                  <label htmlFor="restock-min">Sugerir surtir cuando baje de:</label>
                   <input
                     id="restock-min"
                     type="number"
@@ -759,17 +1303,17 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => setRestockTarget(null)}
+                  onClick={() => setCountTarget(null)}
                 >
                   Cancelar
                 </button>
-                <button type="submit" className="btn btn-primary" disabled={savingRestock}>
+                <button type="submit" className="btn btn-primary" disabled={savingCount}>
                   <Check size={16} />
-                  {savingRestock
+                  {savingCount
                     ? 'Guardando...'
-                    : parsedAddQty > 0
-                    ? `Confirmar Precio y Sumar +${parsedAddQty}`
-                    : `Confirmar Precio (${formatCOP(parsedConfirmPrice)})`}
+                    : countTarget.tipoItem === 'insumo'
+                    ? `Guardar Conteo (${resultingStock})`
+                    : `Guardar Conteo (${resultingStock}) · ${formatCOP(parsedConfirmPrice)}`}
                 </button>
               </div>
             </form>
@@ -777,16 +1321,18 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
         </div>
       )}
 
-      {/* Manual Create Product Modal */}
+      {/* Manual Create Modal (with Style + Multi-Size Matrix for Moda!) */}
       {manualModalOpen && (
         <div className="modal-backdrop" onClick={() => setManualModalOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3 className="modal-title">
                 {vMeta.hasSizeColorVariants
-                  ? 'Crear Prenda / Referencia Nueva'
-                  : vMeta.hasKitchenOrders
-                  ? 'Crear Plato o Bebida del Menú'
+                  ? 'Crear Estilo Nuevo con Tallas'
+                  : activeFoodMode === 'insumo'
+                  ? 'Registrar Insumo de Cocina'
+                  : activeFoodMode === 'plato'
+                  ? 'Crear Plato o Bebida de la Carta'
                   : 'Crear Producto Nuevo'}
               </h3>
               <button
@@ -803,8 +1349,10 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                 <div className="field">
                   <label htmlFor="inv-name">
                     {vMeta.hasSizeColorVariants
-                      ? 'Nombre de la prenda'
-                      : vMeta.hasKitchenOrders
+                      ? 'Nombre del estilo / prenda'
+                      : activeFoodMode === 'insumo'
+                      ? 'Nombre del insumo (queso, pan, arroz, carne...)'
+                      : activeFoodMode === 'plato'
                       ? 'Nombre del plato o bebida'
                       : 'Nombre del producto'}
                   </label>
@@ -812,104 +1360,118 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                     id="inv-name"
                     type="text"
                     className="input"
-                    placeholder={vMeta.labels.createProductPlaceholder}
+                    placeholder={
+                      activeFoodMode === 'plato'
+                        ? 'Ej: Hamburguesa Doble, Bandeja Paisa, Limonada'
+                        : vMeta.labels.createProductPlaceholder
+                    }
                     value={nombre}
                     onChange={(e) => setNombre(e.target.value)}
                     maxLength={160}
                     required
                   />
                 </div>
+
                 <div className="form-grid-2">
                   <div className="field">
-                    <label htmlFor="inv-brand">
-                      {vMeta.hasKitchenOrders ? 'Área / Marca' : 'Marca / Colección'}
-                    </label>
+                    <label htmlFor="inv-brand">Marca</label>
                     <input
                       id="inv-brand"
                       type="text"
                       className="input"
-                      placeholder={vMeta.hasKitchenOrders ? 'Ej: Cocina, Parrilla, Barra' : 'Ej: Propia, Nike, Diana'}
+                      placeholder={
+                        vMeta.hasSizeColorVariants
+                          ? 'Ej: Dulce Sueño, Urban Fit'
+                          : activeFoodMode === 'insumo'
+                          ? 'Ej: Alpina, Diana, Bimbo'
+                          : 'Ej: Diana, Colanta, Propia'
+                      }
                       value={marca}
                       onChange={(e) => setMarca(e.target.value)}
                       maxLength={80}
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="inv-cat">Categoría</label>
-                    <select
-                      id="inv-cat"
-                      className="select"
-                      value={categoria}
-                      onChange={(e) => setCategoria(e.target.value)}
-                    >
-                      {vMeta.categories.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
-                    </select>
+                    <label htmlFor="inv-provider">Proveedor</label>
+                    <input
+                      id="inv-provider"
+                      type="text"
+                      className="input"
+                      placeholder={vMeta.labels.providerPlaceholder}
+                      value={proveedor}
+                      onChange={(e) => setProveedor(e.target.value)}
+                      maxLength={80}
+                    />
                   </div>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="inv-cat">Categoría</label>
+                  <select
+                    id="inv-cat"
+                    className="select"
+                    value={categoria}
+                    onChange={(e) => setCategoria(e.target.value)}
+                  >
+                    {manualCategories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 {vMeta.hasSizeColorVariants ? (
                   <div className="team-config-box" style={{ marginBottom: 12 }}>
-                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, marginBottom: 6 }}>
-                      Talla rápida (1 toque)
-                    </label>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 8 }}>
-                      {(vMeta.labels.quickSizeOptions || ['XS', 'S', 'M', 'L', 'XL', 'Única']).map(
-                        (sz) => (
-                          <button
-                            key={sz}
-                            type="button"
-                            className={`chip ${selectedSizeChip === sz ? 'active' : ''}`}
-                            style={{ padding: '4px 10px', fontSize: '0.76rem' }}
-                            onClick={() => {
-                              const nextSz = selectedSizeChip === sz ? '' : sz;
-                              setSelectedSizeChip(nextSz);
-                              const parts: string[] = [];
-                              if (nextSz) parts.push(`Talla ${nextSz}`);
-                              if (colorInput.trim()) parts.push(colorInput.trim());
-                              setTamano(parts.join(' · '));
-                            }}
-                          >
-                            {sz}
-                          </button>
-                        )
-                      )}
+                    <div className="field" style={{ marginBottom: 10 }}>
+                      <label htmlFor="inv-color">Color / Estampado del estilo</label>
+                      <input
+                        id="inv-color"
+                        type="text"
+                        className="input"
+                        placeholder="Ej: Rosado, Negro, Azul Cielo, Flores"
+                        value={colorInput}
+                        onChange={(e) => setColorInput(e.target.value)}
+                        maxLength={32}
+                      />
                     </div>
-                    <div className="form-grid-2">
-                      <div className="field" style={{ marginBottom: 0 }}>
-                        <label htmlFor="inv-color">Color / Estampado</label>
-                        <input
-                          id="inv-color"
-                          type="text"
-                          className="input"
-                          placeholder="Ej: Rosado, Negro, Flores"
-                          value={colorInput}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setColorInput(val);
-                            const parts: string[] = [];
-                            if (selectedSizeChip) parts.push(`Talla ${selectedSizeChip}`);
-                            if (val.trim()) parts.push(val.trim());
-                            setTamano(parts.join(' · '));
+
+                    <div style={{ fontSize: '0.78rem', fontWeight: 800, marginBottom: 6 }}>
+                      Curva de tallas (escribe cuántas unidades cuentas en cada talla):
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 10 }}>
+                      {(Object.keys(SIZE_SCALES) as ('letras' | 'jeans' | 'calzado')[]).map((sk) => (
+                        <button
+                          key={sk}
+                          type="button"
+                          className={`chip ${sizeScale === sk ? 'active' : ''}`}
+                          style={{ padding: '4px 9px', fontSize: '0.74rem' }}
+                          onClick={() => {
+                            setSizeScale(sk);
+                            setSizeCounts({});
                           }}
-                          maxLength={35}
-                        />
-                      </div>
-                      <div className="field" style={{ marginBottom: 0 }}>
-                        <label htmlFor="inv-size">Etiqueta final</label>
-                        <input
-                          id="inv-size"
-                          type="text"
-                          className="input"
-                          placeholder={vMeta.labels.sizePlaceholder}
-                          value={tamano}
-                          onChange={(e) => setTamano(e.target.value)}
-                          maxLength={60}
-                        />
-                      </div>
+                        >
+                          {SIZE_SCALES[sk].label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="size-matrix-grid">
+                      {SIZE_SCALES[sizeScale].sizes.map((sz) => (
+                        <label key={sz} className="size-matrix-cell">
+                          <span>Talla {sz}</span>
+                          <input
+                            type="number"
+                            className="input tabular"
+                            min={0}
+                            placeholder="0"
+                            value={sizeCounts[sz] || ''}
+                            onChange={(e) =>
+                              setSizeCounts((prev) => ({ ...prev, [sz]: e.target.value }))
+                            }
+                          />
+                        </label>
+                      ))}
                     </div>
                   </div>
                 ) : (
@@ -927,36 +1489,43 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                   </div>
                 )}
 
-                <div className="field">
-                  <label htmlFor="inv-pv">Precio de venta (COP)</label>
-                  <input
-                    id="inv-pv"
-                    type="number"
-                    className="input"
-                    value={precioVenta}
-                    onChange={(e) => setPrecioVenta(e.target.value)}
-                    min={0}
-                    step={50}
-                    required
-                  />
-                </div>
-                <div className="form-grid-2">
+                {activeFoodMode !== 'insumo' && (
                   <div className="field">
-                    <label htmlFor="inv-stock">
-                      {vMeta.hasKitchenOrders ? 'Porciones disponibles' : 'Stock actual'}
-                    </label>
+                    <label htmlFor="inv-pv">Precio de venta (COP)</label>
                     <input
-                      id="inv-stock"
+                      id="inv-pv"
                       type="number"
                       className="input"
-                      value={stock}
-                      onChange={(e) => setStock(e.target.value)}
+                      value={precioVenta}
+                      onChange={(e) => setPrecioVenta(e.target.value)}
                       min={0}
+                      step={50}
                       required
                     />
                   </div>
+                )}
+
+                <div className="form-grid-2">
+                  {!vMeta.hasSizeColorVariants && (
+                    <div className="field">
+                      <label htmlFor="inv-stock">
+                        {activeFoodMode === 'insumo'
+                          ? 'Conteo actual disponible'
+                          : 'Conteo actual (uds)'}
+                      </label>
+                      <input
+                        id="inv-stock"
+                        type="number"
+                        className="input"
+                        value={stock}
+                        onChange={(e) => setStock(e.target.value)}
+                        min={0}
+                        required
+                      />
+                    </div>
+                  )}
                   <div className="field">
-                    <label htmlFor="inv-min">Alerta stock mínimo</label>
+                    <label htmlFor="inv-min">Sugerir surtir si baja de</label>
                     <input
                       id="inv-min"
                       type="number"
@@ -977,8 +1546,13 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                 >
                   Cancelar
                 </button>
-                <button type="submit" className="btn btn-primary">
-                  Guardar en {vMeta.labels.tabInventario}
+                <button type="submit" className="btn btn-primary" disabled={savingManual}>
+                  <Package size={15} />
+                  {savingManual
+                    ? 'Guardando...'
+                    : vMeta.hasSizeColorVariants
+                    ? 'Guardar Estilo y Tallas'
+                    : 'Guardar en Conteo'}
                 </button>
               </div>
             </form>

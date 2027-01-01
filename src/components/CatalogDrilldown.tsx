@@ -222,7 +222,7 @@ export const CatalogDrilldown: React.FC<CatalogDrilldownProps> = ({
       ? 'Paso 3: Elige la marca'
       : mode === 'pos'
       ? 'Toca la presentación para facturar'
-      : 'Toca la presentación para surtir y confirmar precio';
+      : 'Toca la presentación para contar unidades y confirmar precio';
 
   const catDisplay = selectedCat ? CAT_LABELS[selectedCat]?.label || selectedCat : '';
 

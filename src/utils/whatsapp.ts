@@ -45,6 +45,12 @@ export function buildSaleReceiptMessage(params: {
   total: number;
   metodoPago: MetodoPago;
   saldoFiadoActual?: number;
+  separeInfo?: {
+    producto: string;
+    abonoInicial: number;
+    saldoRestante: number;
+    fechaCompromiso?: string;
+  };
   fechaIso: string;
   operadorNombre?: string;
   includePdfNote?: boolean;
@@ -56,6 +62,7 @@ export function buildSaleReceiptMessage(params: {
     total,
     metodoPago,
     saldoFiadoActual,
+    separeInfo,
     fechaIso,
     operadorNombre,
     includePdfNote = true,
@@ -65,11 +72,13 @@ export function buildSaleReceiptMessage(params: {
 
   const lines: string[] = [
     `*${storeName.toUpperCase()}*`,
-    `Comprobante de compra · ${formatShortDate(fechaIso)}`,
+    `${separeInfo ? 'Comprobante Plan Separe' : 'Comprobante de compra'} · ${formatShortDate(fechaIso)}`,
     ...(operadorNombre ? [`Atendido por: ${operadorNombre}`] : []),
     '',
     greeting,
-    'Aquí tienes el resumen de tu compra:',
+    separeInfo
+      ? 'Aquí tienes el detalle de tu *Plan Separe*:'
+      : 'Aquí tienes el resumen de tu compra:',
     '',
   ];
 
@@ -78,11 +87,19 @@ export function buildSaleReceiptMessage(params: {
   }
 
   lines.push('');
-  lines.push(`*Total:* ${formatCOP(total)}`);
-  lines.push(`*Forma de pago:* ${labelMetodo(metodoPago)}`);
-
-  if (metodoPago === 'fiado' && typeof saldoFiadoActual === 'number') {
-    lines.push(`*Saldo pendiente total:* ${formatCOP(saldoFiadoActual)}`);
+  if (separeInfo) {
+    lines.push(`*Valor total prendas:* ${formatCOP(total)}`);
+    lines.push(`*Separado hoy con:* ${formatCOP(separeInfo.abonoInicial)}`);
+    lines.push(`*Saldo pendiente:* ${formatCOP(separeInfo.saldoRestante)}`);
+    if (separeInfo.fechaCompromiso) {
+      lines.push(`*Fecha compromiso de pago:* ${formatShortDate(separeInfo.fechaCompromiso)}`);
+    }
+  } else {
+    lines.push(`*Total:* ${formatCOP(total)}`);
+    lines.push(`*Forma de pago:* ${labelMetodo(metodoPago)}`);
+    if (metodoPago === 'fiado' && typeof saldoFiadoActual === 'number') {
+      lines.push(`*Saldo pendiente total:* ${formatCOP(saldoFiadoActual)}`);
+    }
   }
 
   if (includePdfNote) {

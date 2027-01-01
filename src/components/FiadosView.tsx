@@ -29,6 +29,7 @@ import {
 import {
   daysSince,
   formatCOP,
+  formatShortDate,
   formatShortDateTime,
   formatWhatsappDisplay,
   isSameLocalDay,
@@ -39,6 +40,23 @@ import {
   openWhatsapp,
   type ReminderTone,
 } from '../utils/whatsapp';
+import type { RegisterSepareInput } from '../services/storeService';
+
+function defaultSepareDate(days = 15): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function daysUntilDate(ymd?: string): number | null {
+  if (!ymd) return null;
+  const target = new Date(`${ymd.slice(0, 10)}T12:00:00`);
+  if (Number.isNaN(target.getTime())) return null;
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  return Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+}
 
 interface FiadosViewProps {
   vertical?: BusinessVertical;
@@ -55,6 +73,7 @@ interface FiadosViewProps {
     cliente: Cliente;
     monto: number;
     detalle: string;
+    separeInfo?: RegisterSepareInput;
   }) => Promise<boolean>;
   onCreateCliente: (data: {
     nombre: string;
@@ -76,6 +95,7 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
   onMarkReminderSent,
 }) => {
   const vMeta = getVerticalMeta(vertical);
+  const isSepareMode = vMeta.creditMode === 'separe';
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'deudores' | 'mora' | 'todos'>('deudores');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -99,15 +119,22 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
   const [fiadoCliente, setFiadoCliente] = useState<Cliente | null>(null);
   const [fiadoMonto, setFiadoMonto] = useState('');
   const [fiadoDetalle, setFiadoDetalle] = useState('');
+  const [separeAbonoInicial, setSepareAbonoInicial] = useState('');
+  const [separeMetodoInicial, setSepareMetodoInicial] = useState<'efectivo' | 'transferencia'>('efectivo');
+  const [separeFecha, setSepareFecha] = useState(() => defaultSepareDate(15));
   const [lastTicketPdf, setLastTicketPdf] = useState<PreparedTicketPdf | null>(null);
   const canSharePdf = canNativeSharePdfFiles();
 
   const stats = useMemo(() => {
     const totalPorCobrar = clientes.reduce((acc, c) => acc + c.saldoDeuda, 0);
     const conSaldo = clientes.filter((c) => c.saldoDeuda > 0);
-    const enMora = conSaldo.filter(
-      (c) => daysSince(c.ultimoFiadoAt || c.updatedAt) >= 7
-    );
+    const enMora = conSaldo.filter((c) => {
+      if (isSepareMode && c.separeFechaCompromiso) {
+        const left = daysUntilDate(c.separeFechaCompromiso);
+        return left !== null && left < 0;
+      }
+      return daysSince(c.ultimoFiadoAt || c.updatedAt) >= 7;
+    });
     const recaudadoHoy = movimientos
       .filter((m) => m.tipo === 'abono' && isSameLocalDay(m.createdAt))
       .reduce((acc, m) => acc + m.monto, 0);
@@ -118,28 +145,32 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
       enMoraCount: enMora.length,
       recaudadoHoy,
     };
-  }, [clientes, movimientos]);
+  }, [clientes, movimientos, isSepareMode]);
 
   const filteredClientes = useMemo(() => {
     const q = search.trim().toLowerCase();
     return clientes
       .filter((c) => {
         if (filterMode === 'deudores' && c.saldoDeuda <= 0) return false;
-        if (
-          filterMode === 'mora' &&
-          (c.saldoDeuda <= 0 || daysSince(c.ultimoFiadoAt || c.updatedAt) < 7)
-        ) {
-          return false;
+        if (filterMode === 'mora') {
+          if (c.saldoDeuda <= 0) return false;
+          if (isSepareMode && c.separeFechaCompromiso) {
+            const left = daysUntilDate(c.separeFechaCompromiso);
+            if (left === null || left >= 0) return false;
+          } else if (daysSince(c.ultimoFiadoAt || c.updatedAt) < 7) {
+            return false;
+          }
         }
         if (!q) return true;
         return (
           c.nombre.toLowerCase().includes(q) ||
           c.whatsapp.includes(q) ||
-          (c.apodoDireccion || '').toLowerCase().includes(q)
+          (c.apodoDireccion || '').toLowerCase().includes(q) ||
+          (c.separeProducto || '').toLowerCase().includes(q)
         );
       })
       .sort((a, b) => b.saldoDeuda - a.saldoDeuda);
-  }, [clientes, filterMode, search]);
+  }, [clientes, filterMode, search, isSepareMode]);
 
   const movimientosByCliente = useMemo(() => {
     const map = new Map<string, MovimientoCartera[]>();
@@ -189,6 +220,8 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
             metodo: abonoMetodo,
             saldoAnterior,
             saldoRestante,
+            separeProducto: abonoCliente.separeProducto,
+            separeFechaCompromiso: abonoCliente.separeFechaCompromiso,
             fechaIso: abonoDateIso,
           });
           const delivered = await deliverTicketPdfAndWhatsapp({
@@ -235,12 +268,24 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
     const ok = await onRegisterManualFiado({
       cliente: fiadoCliente,
       monto,
-      detalle: fiadoDetalle.trim() || 'Fiado anotado en libreta',
+      detalle:
+        fiadoDetalle.trim() ||
+        (isSepareMode ? 'Prenda en Plan Separe' : 'Fiado anotado en libreta'),
+      separeInfo: isSepareMode
+        ? {
+            productoResumen: fiadoDetalle.trim() || 'Prenda en Plan Separe',
+            abonoInicial: Math.min(monto, Math.max(0, Math.round(Number(separeAbonoInicial) || 0))),
+            metodoAbono: separeMetodoInicial,
+            fechaCompromiso: separeFecha,
+          }
+        : undefined,
     });
     if (ok) {
       setFiadoCliente(null);
       setFiadoMonto('');
       setFiadoDetalle('');
+      setSepareAbonoInicial('');
+      setSepareFecha(defaultSepareDate(15));
     }
   }
 
@@ -429,7 +474,14 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
             const dias = c.saldoDeuda > 0 ? daysSince(c.ultimoFiadoAt || c.updatedAt) : 0;
             const movs = movimientosByCliente.get(c.id) || [];
             const isExpanded = expandedId === c.id;
-            const overLimit = c.limiteFiado > 0 && c.saldoDeuda >= c.limiteFiado;
+            const overLimit = !isSepareMode && c.limiteFiado > 0 && c.saldoDeuda >= c.limiteFiado;
+            const separeDaysLeft = c.separeFechaCompromiso
+              ? daysUntilDate(c.separeFechaCompromiso)
+              : null;
+            const separePct =
+              c.separeTotal && c.separeTotal > 0
+                ? Math.min(100, Math.round(((c.separeAbonado || 0) / c.separeTotal) * 100))
+                : 0;
 
             return (
               <article key={c.id} className="debtor-card">
@@ -453,8 +505,22 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
                     <div style={{ textAlign: 'right', marginTop: 4 }}>
                       {c.saldoDeuda === 0 ? (
                         <span className="mora-badge ok">
-                          <CheckCircle2 size={12} /> Al día
+                          <CheckCircle2 size={12} /> {isSepareMode ? 'Entregado' : 'Al día'}
                         </span>
+                      ) : isSepareMode && separeDaysLeft !== null ? (
+                        separeDaysLeft < 0 ? (
+                          <span className="mora-badge late">
+                            <AlertTriangle size={12} /> Vencido hace {Math.abs(separeDaysLeft)} d
+                          </span>
+                        ) : separeDaysLeft === 0 ? (
+                          <span className="mora-badge warn">
+                            <Clock size={12} /> Compromiso hoy
+                          </span>
+                        ) : (
+                          <span className="mora-badge ok">
+                            <Clock size={12} /> Faltan {separeDaysLeft} días
+                          </span>
+                        )
                       ) : dias >= 7 ? (
                         <span className="mora-badge late">
                           <AlertTriangle size={12} /> {dias} días pendiente
@@ -467,6 +533,45 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {/* Structured Plan Separe Card Details (Moda) */}
+                {c.separeProducto && (
+                  <div className="separe-card-box">
+                    <div className="separe-card-prod">
+                      <span>Prenda(s) separada(s):</span>
+                      <strong>{c.separeProducto}</strong>
+                    </div>
+                    <div className="separe-card-metrics">
+                      <div>
+                        <span>Valor total</span>
+                        <strong className="tabular">{formatCOP(c.separeTotal || c.saldoDeuda)}</strong>
+                      </div>
+                      <div>
+                        <span>Separó / Abonó</span>
+                        <strong className="tabular" style={{ color: 'var(--brand-emerald-dark)' }}>
+                          {formatCOP(c.separeAbonado || 0)}
+                        </strong>
+                      </div>
+                      <div>
+                        <span>Saldo falta</span>
+                        <strong className="tabular" style={{ color: c.saldoDeuda > 0 ? 'var(--amber-ink)' : 'var(--brand-emerald-dark)' }}>
+                          {formatCOP(c.saldoDeuda)}
+                        </strong>
+                      </div>
+                    </div>
+                    {typeof c.separeTotal === 'number' && c.separeTotal > 0 && (
+                      <div className="separe-progress-track" aria-label={`${separePct}% pagado`}>
+                        <div className="separe-progress-fill" style={{ width: `${separePct}%` }} />
+                      </div>
+                    )}
+                    {c.separeFechaCompromiso && (
+                      <div className="separe-card-date">
+                        <span>Compromiso pago total:</span>
+                        <strong>{formatShortDate(c.separeFechaCompromiso)}</strong>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {overLimit && (
                   <div
@@ -870,12 +975,16 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
         </div>
       )}
 
-      {/* Modal: Sumar Fiado Rápido */}
+      {/* Modal: Sumar Fiado / Registrar Plan Separe */}
       {fiadoCliente && (
         <div className="modal-backdrop" onClick={() => setFiadoCliente(null)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3 className="modal-title">Sumar Fiado · {fiadoCliente.nombre}</h3>
+              <h3 className="modal-title">
+                {isSepareMode
+                  ? `Nuevo Plan Separe · ${fiadoCliente.nombre}`
+                  : `Sumar Fiado · ${fiadoCliente.nombre}`}
+              </h3>
               <button
                 type="button"
                 className="icon-btn"
@@ -888,11 +997,32 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
             <form onSubmit={submitManualFiado}>
               <div className="modal-body">
                 <div className="field">
-                  <label htmlFor="fiado-monto">Monto (COP)</label>
+                  <label htmlFor="fiado-det">
+                    {isSepareMode ? '¿Qué prenda(s) va a separar?' : 'Detalle'}
+                  </label>
+                  <input
+                    id="fiado-det"
+                    type="text"
+                    className="input"
+                    placeholder={
+                      isSepareMode
+                        ? 'Ej: Pijama Satín Corta (Talla M · Rosado)'
+                        : 'Ej: 1 pan tajado y 1 leche'
+                    }
+                    value={fiadoDetalle}
+                    onChange={(e) => setFiadoDetalle(e.target.value)}
+                    maxLength={250}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="fiado-monto">
+                    {isSepareMode ? 'Valor total de la prenda (COP)' : 'Monto (COP)'}
+                  </label>
                   <input
                     id="fiado-monto"
                     type="number"
-                    className="input"
+                    className="input tabular"
                     value={fiadoMonto}
                     onChange={(e) => setFiadoMonto(e.target.value)}
                     min={100}
@@ -900,19 +1030,51 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
                     required
                   />
                 </div>
-                <div className="field">
-                  <label htmlFor="fiado-det">Detalle</label>
-                  <input
-                    id="fiado-det"
-                    type="text"
-                    className="input"
-                    placeholder="Ej: 1 pan tajado y 1 leche"
-                    value={fiadoDetalle}
-                    onChange={(e) => setFiadoDetalle(e.target.value)}
-                    maxLength={250}
-                    required
-                  />
-                </div>
+                {isSepareMode && (
+                  <>
+                    <div className="form-grid-2">
+                      <div className="field">
+                        <label htmlFor="separe-manual-abono">¿Con cuánto separa hoy? (COP)</label>
+                        <input
+                          id="separe-manual-abono"
+                          type="number"
+                          className="input tabular"
+                          placeholder="Ej: 20000"
+                          value={separeAbonoInicial}
+                          onChange={(e) => setSepareAbonoInicial(e.target.value)}
+                          min={0}
+                          max={Number(fiadoMonto) || undefined}
+                          step={1000}
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="separe-manual-metodo">Medio del abono</label>
+                        <select
+                          id="separe-manual-metodo"
+                          className="select"
+                          value={separeMetodoInicial}
+                          onChange={(e) =>
+                            setSepareMetodoInicial(e.target.value as 'efectivo' | 'transferencia')
+                          }
+                        >
+                          <option value="efectivo">Efectivo</option>
+                          <option value="transferencia">Nequi / Transf.</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="separe-manual-fecha">Fecha compromiso pago total</label>
+                      <input
+                        id="separe-manual-fecha"
+                        type="date"
+                        className="input"
+                        value={separeFecha}
+                        onChange={(e) => setSepareFecha(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </>
+                )}
               </div>
               <div className="modal-footer">
                 <button
@@ -923,7 +1085,7 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
                   Cancelar
                 </button>
                 <button type="submit" className="btn btn-amber">
-                  Anotar Fiado
+                  {isSepareMode ? 'Guardar Plan Separe' : 'Anotar Fiado'}
                 </button>
               </div>
             </form>

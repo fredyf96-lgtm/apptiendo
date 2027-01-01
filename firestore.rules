@@ -184,7 +184,7 @@ service cloud.firestore {
     }
 
     function isValidRubro(val) {
-      return val in ['tienda', 'moda', 'comidas_rapidas', 'restaurante', 'general'];
+      return val in ['tienda', 'moda', 'comidas_rapidas', 'restaurante'];
     }
 
     function isValidPerfilAcceso(data, storeUid, requireParentExists) {
@@ -308,7 +308,8 @@ service cloud.firestore {
           'ventasTotales', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'codigo', 'nombre', 'marca', 'categoria', 'tamano',
+          'ownerId', 'codigo', 'nombre', 'marca', 'proveedor', 'tipoItem',
+          'talla', 'color', 'categoria', 'tamano',
           'precioVenta', 'precioCosto', 'stock', 'stockMinimo',
           'ventasTotales', 'updatedAt'
         ])
@@ -316,6 +317,10 @@ service cloud.firestore {
         && isBoundedString(data.codigo, 1, 40)
         && isBoundedString(data.nombre, 1, 160)
         && isBoundedString(data.marca, 0, 80)
+        && (!('proveedor' in data) || isBoundedString(data.proveedor, 0, 80))
+        && (!('tipoItem' in data) || data.tipoItem in ['producto', 'insumo', 'plato'])
+        && (!('talla' in data) || isBoundedString(data.talla, 0, 24))
+        && (!('color' in data) || isBoundedString(data.color, 0, 32))
         && isBoundedString(data.categoria, 0, 60)
         && isBoundedString(data.tamano, 0, 60)
         && isBoundedNumber(data.precioVenta, 0, 100000000)
@@ -335,7 +340,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'nombre', 'whatsapp', 'apodoDireccion', 'limiteFiado',
           'saldoDeuda', 'ultimoFiadoAt', 'ultimoAbonoAt',
-          'ultimoCobroWhatsappAt', 'aceptaPromos', 'updatedAt'
+          'ultimoCobroWhatsappAt', 'aceptaPromos',
+          'separeProducto', 'separeTotal', 'separeAbonado', 'separeFechaCompromiso',
+          'updatedAt'
         ])
         && isBoundedString(data.ownerId, 1, 128)
         && isBoundedString(data.nombre, 1, 100)
@@ -350,6 +357,10 @@ service cloud.firestore {
         && isBoundedString(data.ultimoAbonoAt, 0, 40)
         && isBoundedString(data.ultimoCobroWhatsappAt, 0, 40)
         && (!('aceptaPromos' in data) || data.aceptaPromos is bool)
+        && (!('separeProducto' in data) || isBoundedString(data.separeProducto, 0, 200))
+        && (!('separeTotal' in data) || isBoundedNumber(data.separeTotal, 0, 100000000))
+        && (!('separeAbonado' in data) || isBoundedNumber(data.separeAbonado, 0, 100000000))
+        && (!('separeFechaCompromiso' in data) || isBoundedString(data.separeFechaCompromiso, 0, 40))
         && isBoundedString(data.updatedAt, 0, 40);
     }
 
@@ -359,10 +370,14 @@ service cloud.firestore {
           'codigo', 'nombre', 'cantidad', 'precioUnitario', 'costoUnitario', 'subtotal'
         ])
         && item.keys().hasOnly([
-          'codigo', 'nombre', 'cantidad', 'precioUnitario', 'costoUnitario', 'subtotal', 'inventarioId'
+          'codigo', 'nombre', 'marca', 'proveedor', 'talla',
+          'cantidad', 'precioUnitario', 'costoUnitario', 'subtotal', 'inventarioId'
         ])
         && isBoundedString(item.codigo, 1, 40)
         && isBoundedString(item.nombre, 1, 160)
+        && (!('marca' in item) || isBoundedString(item.marca, 0, 80))
+        && (!('proveedor' in item) || isBoundedString(item.proveedor, 0, 80))
+        && (!('talla' in item) || isBoundedString(item.talla, 0, 24))
         && isBoundedNumber(item.cantidad, 1, 10000)
         && isBoundedNumber(item.precioUnitario, 0, 100000000)
         && isBoundedNumber(item.costoUnitario, 0, 100000000)
@@ -544,7 +559,11 @@ service cloud.firestore {
         && areImmutableFieldsUnchanged(['ownerId'])
         && (isActiveOwnerOf(resource.data.ownerId)
           || request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['saldoDeuda', 'ultimoFiadoAt', 'ultimoAbonoAt', 'ultimoCobroWhatsappAt', 'updatedAt']))
+            .hasOnly([
+              'saldoDeuda', 'ultimoFiadoAt', 'ultimoAbonoAt', 'ultimoCobroWhatsappAt',
+              'separeProducto', 'separeTotal', 'separeAbonado', 'separeFechaCompromiso',
+              'updatedAt'
+            ]))
         && isValidCliente(request.resource.data);
       allow delete: if isActiveOwnerOf(resource.data.ownerId);
     }

@@ -53,7 +53,15 @@ import {
   triggerTicketPdfDownload,
   type PreparedTicketPdf,
 } from '../utils/ticketPdf';
+import type { RegisterSepareInput } from '../services/storeService';
 import { CatalogDrilldown, type DrilldownSelection } from './CatalogDrilldown';
+
+function defaultDateOffset(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
 
 interface PosViewProps {
   vertical?: BusinessVertical;
@@ -74,11 +82,15 @@ interface PosViewProps {
     customerNameInput: string;
     sendWhatsapp: boolean;
     nota?: string;
+    separeInfo?: RegisterSepareInput;
   }) => Promise<{ ok: boolean; saldoFiadoActual?: number; createdAt?: string }>;
 }
 
 interface SellableItem extends DrilldownSelection {
   vendidos: number;
+  proveedor?: string;
+  talla?: string;
+  color?: string;
   stockMinimo?: number;
   isFromSales?: boolean;
 }
@@ -177,6 +189,9 @@ export const PosView: React.FC<PosViewProps> = ({
   const [serviceType, setServiceType] = useState<OrderServiceType>('local');
   const [kitchenNote, setKitchenNote] = useState('');
   const [includeTip, setIncludeTip] = useState(false);
+  const [separeAbono, setSepareAbono] = useState('');
+  const [separeMetodoAbono, setSepareMetodoAbono] = useState<'efectivo' | 'transferencia'>('efectivo');
+  const [separeFechaCompromiso, setSepareFechaCompromiso] = useState(() => defaultDateOffset(15));
   const [formError, setFormError] = useState('');
 
   // Quick manual sale item ("Valor libre")
@@ -188,6 +203,13 @@ export const PosView: React.FC<PosViewProps> = ({
   const canUseWebSerial = isWebSerialSupported();
   const canSharePdf = canNativeSharePdfFiles();
   const isSearching = searchText.trim().length > 0;
+
+  // Never allow fiado/separe in Food / Restaurant verticals
+  useEffect(() => {
+    if (vMeta.creditMode === 'none' && metodoPago === 'fiado') {
+      setMetodoPago('efectivo');
+    }
+  }, [vMeta.creditMode, metodoPago]);
 
   // Restore active table cart when switching to restaurante or changing table
   useEffect(() => {
@@ -273,8 +295,14 @@ export const PosView: React.FC<PosViewProps> = ({
     };
   }, [isSearching, searchText, resultLimit, vMeta.usesMasterCatalog]);
 
-  // Dynamic Top 9
-  const top9Items = useMemo<SellableItem[]>(() => {
+  // Exclude raw kitchen insumos from POS register (only sellable productos & platos)
+  const sellableInventario = useMemo(
+    () => inventario.filter((inv) => inv.tipoItem !== 'insumo'),
+    [inventario]
+  );
+
+  // Dynamic Top 6 (strictly 6 across ALL business verticals)
+  const top6Items = useMemo<SellableItem[]>(() => {
     const unitsByCode = new Map<string, number>();
     for (const v of ventas) {
       for (const it of v.items || []) {
@@ -282,7 +310,7 @@ export const PosView: React.FC<PosViewProps> = ({
       }
     }
 
-    const fromInv: SellableItem[] = inventario
+    const fromInv: SellableItem[] = sellableInventario
       .map((inv) => {
         const sold = Math.max(inv.ventasTotales || 0, unitsByCode.get(inv.codigo) || 0);
         return {
@@ -290,6 +318,9 @@ export const PosView: React.FC<PosViewProps> = ({
           codigo: inv.codigo,
           nombre: inv.nombre,
           marca: inv.marca,
+          proveedor: inv.proveedor,
+          talla: inv.talla,
+          color: inv.color,
           categoria: inv.categoria,
           tamano: inv.tamano,
           precio: inv.precioVenta,
@@ -304,14 +335,14 @@ export const PosView: React.FC<PosViewProps> = ({
       .sort((a, b) => b.vendidos - a.vendidos || a.nombre.localeCompare(b.nombre));
 
     if (!vMeta.usesMasterCatalog) {
-      return fromInv.slice(0, 9);
+      return fromInv.slice(0, 6);
     }
 
     const usedCodes = new Set(fromInv.map((i) => i.codigo));
     const combined: SellableItem[] = [...fromInv];
 
     for (const st of staples) {
-      if (combined.length >= 9) break;
+      if (combined.length >= 6) break;
       if (usedCodes.has(st.id)) continue;
       usedCodes.add(st.id);
       combined.push({
@@ -328,13 +359,13 @@ export const PosView: React.FC<PosViewProps> = ({
       });
     }
 
-    return combined.slice(0, 9);
-  }, [inventario, ventas, staples, vMeta.usesMasterCatalog]);
+    return combined.slice(0, 6);
+  }, [sellableInventario, ventas, staples, vMeta.usesMasterCatalog]);
 
-  // Own-business catalog categories & filtered items (for Moda, Comidas Rápidas, Restaurante, General)
+  // Own-business catalog categories & filtered items (Moda, Comidas Rápidas, Restaurante)
   const ownCatalogCategories = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const inv of inventario) {
+    for (const inv of sellableInventario) {
       const cat = (inv.categoria || 'OTROS').toUpperCase();
       counts.set(cat, (counts.get(cat) || 0) + 1);
     }
@@ -350,10 +381,10 @@ export const PosView: React.FC<PosViewProps> = ({
       ordered.push({ name, count });
     }
     return ordered;
-  }, [inventario, vMeta.categories]);
+  }, [sellableInventario, vMeta.categories]);
 
   const ownCatalogItems = useMemo<SellableItem[]>(() => {
-    return inventario
+    return sellableInventario
       .filter((inv) =>
         selectedOwnCat === 'TODAS'
           ? true
@@ -365,6 +396,9 @@ export const PosView: React.FC<PosViewProps> = ({
         codigo: inv.codigo,
         nombre: inv.nombre,
         marca: inv.marca,
+        proveedor: inv.proveedor,
+        talla: inv.talla,
+        color: inv.color,
         categoria: inv.categoria,
         tamano: inv.tamano,
         precio: inv.precioVenta,
@@ -375,9 +409,63 @@ export const PosView: React.FC<PosViewProps> = ({
         inventarioId: inv.id,
         isFromSales: (inv.ventasTotales || 0) > 0,
       }));
-  }, [inventario, selectedOwnCat]);
+  }, [sellableInventario, selectedOwnCat]);
 
-  // Text search combined results (includes tamano so Moda sizes/colors search cleanly)
+  // Grouped styles with 1-tap size chips for Moda POS
+  const modaPosStyleGroups = useMemo(() => {
+    if (!vMeta.hasSizeColorVariants) return [];
+    const map = new Map<
+      string,
+      {
+        groupKey: string;
+        nombre: string;
+        marca: string;
+        proveedor: string;
+        color: string;
+        categoria: string;
+        precio: number;
+        variants: { size: string; item: SellableItem }[];
+      }
+    >();
+    const sizeOrder = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'ÚNICA', '6', '8', '10', '12', '14', '16', '35', '36', '37', '38', '39', '40', '41'];
+    for (const item of ownCatalogItems) {
+      const size =
+        item.talla?.trim() ||
+        item.tamano.match(/talla\s+([A-Za-z0-9/]+)/i)?.[1]?.toUpperCase() ||
+        item.tamano ||
+        'Única';
+      const color =
+        item.color?.trim() ||
+        (item.tamano.includes('·') ? item.tamano.split('·')[1].trim() : '');
+      const groupKey = `${item.nombre.toLowerCase()}||${color.toLowerCase()}||${item.marca.toLowerCase()}`;
+      const existing = map.get(groupKey);
+      if (existing) {
+        existing.variants.push({ size, item });
+      } else {
+        map.set(groupKey, {
+          groupKey,
+          nombre: item.nombre,
+          marca: item.marca || 'Propia',
+          proveedor: item.proveedor || '',
+          color,
+          categoria: item.categoria,
+          precio: item.precio,
+          variants: [{ size, item }],
+        });
+      }
+    }
+    return Array.from(map.values()).map((g) => ({
+      ...g,
+      variants: g.variants.sort((a, b) => {
+        const ia = sizeOrder.indexOf(a.size.toUpperCase());
+        const ib = sizeOrder.indexOf(b.size.toUpperCase());
+        if (ia >= 0 && ib >= 0) return ia - ib;
+        return a.size.localeCompare(b.size);
+      }),
+    }));
+  }, [vMeta.hasSizeColorVariants, ownCatalogItems]);
+
+  // Text search combined results (includes proveedor, talla, color, marca)
   const textSearchItems = useMemo<SellableItem[]>(() => {
     if (!isSearching) return [];
     const q = searchText
@@ -386,9 +474,9 @@ export const PosView: React.FC<PosViewProps> = ({
       .toLowerCase()
       .trim();
 
-    const matchedInv: SellableItem[] = inventario
+    const matchedInv: SellableItem[] = sellableInventario
       .filter((item) => {
-        const hay = `${item.nombre} ${item.marca} ${item.codigo} ${item.categoria} ${item.tamano}`
+        const hay = `${item.nombre} ${item.marca} ${item.proveedor || ''} ${item.codigo} ${item.categoria} ${item.tamano} ${item.talla || ''} ${item.color || ''}`
           .normalize('NFD')
           .replace(/[\u0300-\u036f]/g, '')
           .toLowerCase();
@@ -400,6 +488,9 @@ export const PosView: React.FC<PosViewProps> = ({
         codigo: inv.codigo,
         nombre: inv.nombre,
         marca: inv.marca,
+        proveedor: inv.proveedor,
+        talla: inv.talla,
+        color: inv.color,
         categoria: inv.categoria,
         tamano: inv.tamano,
         precio: inv.precioVenta,
@@ -429,7 +520,7 @@ export const PosView: React.FC<PosViewProps> = ({
       }));
 
     return [...matchedInv, ...matchedCat];
-  }, [isSearching, searchText, inventario, catalogResults, vMeta.usesMasterCatalog]);
+  }, [isSearching, searchText, sellableInventario, catalogResults, vMeta.usesMasterCatalog]);
 
   const cartQtyByKey = useMemo(() => {
     const map = new Map<string, number>();
@@ -482,7 +573,9 @@ export const PosView: React.FC<PosViewProps> = ({
     });
   }
 
-  function addItemToCart(item: DrilldownSelection) {
+  function addItemToCart(
+    item: DrilldownSelection & { proveedor?: string; talla?: string; color?: string }
+  ) {
     setFormError('');
     const displayName =
       vMeta.hasSizeColorVariants && item.tamano && !item.nombre.includes(item.tamano)
@@ -503,6 +596,9 @@ export const PosView: React.FC<PosViewProps> = ({
           codigo: item.codigo,
           nombre: displayName,
           marca: item.marca,
+          proveedor: item.proveedor,
+          talla: item.talla,
+          color: item.color,
           categoria: item.categoria,
           tamano: item.tamano,
           precioUnitario: item.precio,
@@ -640,10 +736,22 @@ export const PosView: React.FC<PosViewProps> = ({
       setFormError('Revisa que todos los productos tengan un precio mayor a $0.');
       return;
     }
-    if (metodoPago === 'fiado' && normalizedPhone.length < 7) {
+    const effectiveMetodo: MetodoPago =
+      vMeta.creditMode === 'none' && metodoPago === 'fiado' ? 'efectivo' : metodoPago;
+
+    if (effectiveMetodo === 'fiado' && normalizedPhone.length < 7) {
       setFormError(
-        `Para registrar un ${vMeta.labels.fiadoSingular}, escribe el WhatsApp del cliente.`
+        `Para registrar un ${vMeta.labels.fiadoSingular || 'crédito'}, escribe el WhatsApp del cliente.`
       );
+      return;
+    }
+
+    const isStructuredSepare = effectiveMetodo === 'fiado' && vMeta.creditMode === 'separe';
+    const parsedSepareAbono = isStructuredSepare
+      ? Math.min(cartTotal, Math.max(0, Math.round(Number(separeAbono) || 0)))
+      : 0;
+    if (isStructuredSepare && !separeFechaCompromiso) {
+      setFormError('Indica la fecha compromiso para pagar el total del Plan Separe.');
       return;
     }
 
@@ -681,43 +789,70 @@ export const PosView: React.FC<PosViewProps> = ({
       );
       if (kitchenNote.trim()) noteParts.push(kitchenNote.trim());
     }
+    if (isStructuredSepare) {
+      noteParts.push(
+        `Plan Separe · Separó ${formatCOP(parsedSepareAbono)} · Compromiso ${separeFechaCompromiso}`
+      );
+    }
     const saleNote = noteParts.join(' · ').slice(0, 200);
+    const productoResumen = finalCart
+      .map((c) => `${c.cantidad}x ${c.nombre}`)
+      .join(', ')
+      .slice(0, 200);
+
+    const separePayload: RegisterSepareInput | undefined = isStructuredSepare
+      ? {
+          productoResumen,
+          abonoInicial: parsedSepareAbono,
+          metodoAbono: separeMetodoAbono,
+          fechaCompromiso: separeFechaCompromiso,
+        }
+      : undefined;
 
     const res = await onCompleteSale({
       cart: finalCart,
-      metodoPago,
+      metodoPago: effectiveMetodo,
       existingCustomer: matchedCustomer,
       whatsappInput,
       customerNameInput,
       sendWhatsapp: sendWhatsapp && normalizedPhone.length >= 7,
       nota: saleNote,
+      separeInfo: separePayload,
     });
 
     if (res.ok) {
-      // 1. Auto-kick PC Cash Drawer ONLY when payment is Efectivo
+      // 1. Auto-kick PC Cash Drawer when payment is Efectivo (or Separe initial deposit in Efectivo)
       const hw = loadCashDrawerSettings();
-      if (metodoPago === 'efectivo' && hw.autoOpenOnCash && canUseWebSerial) {
+      const receivesCashNow =
+        effectiveMetodo === 'efectivo' ||
+        (isStructuredSepare && parsedSepareAbono > 0 && separeMetodoAbono === 'efectivo');
+      if (receivesCashNow && hw.autoOpenOnCash && canUseWebSerial) {
         triggerCashDrawerKick().then((kick) => {
           if (kick.ok) {
-            onNotify?.('💵 Venta en efectivo registrada · Cajón abierto');
+            onNotify?.('💵 Cobro en efectivo registrado · Cajón abierto');
           }
         });
       }
 
-      // 2. Optional 58/80mm thermal receipt print (also opens drawer via Windows driver if configured)
+      const saleItems = finalCart.map((c) => ({
+        codigo: c.codigo,
+        nombre: c.nombre,
+        marca: c.marca,
+        proveedor: c.proveedor,
+        talla: c.talla,
+        cantidad: c.cantidad,
+        precioUnitario: c.precioUnitario,
+        costoUnitario: c.costoUnitario,
+        subtotal: c.precioUnitario * c.cantidad,
+      }));
+
+      // 2. Optional 58/80mm thermal receipt print
       if (printTicket) {
         printThermalReceipt({
           tienda,
-          items: finalCart.map((c) => ({
-            codigo: c.codigo,
-            nombre: c.nombre,
-            cantidad: c.cantidad,
-            precioUnitario: c.precioUnitario,
-            costoUnitario: c.costoUnitario,
-            subtotal: c.precioUnitario * c.cantidad,
-          })),
+          items: saleItems,
           total: cartTotal,
-          metodoPago,
+          metodoPago: effectiveMetodo,
           clienteNombre: matchedCustomer?.nombre || customerNameInput.trim() || undefined,
           operadorNombre,
           nota: saleNote || undefined,
@@ -729,24 +864,27 @@ export const PosView: React.FC<PosViewProps> = ({
 
       // 3. WhatsApp receipt + 80mm Ticket PDF
       if (sendWhatsapp && normalizedPhone.length >= 7) {
-        const saleItems = finalCart.map((c) => ({
-          codigo: c.codigo,
-          nombre: c.nombre,
-          cantidad: c.cantidad,
-          precioUnitario: c.precioUnitario,
-          costoUnitario: c.costoUnitario,
-          subtotal: c.precioUnitario * c.cantidad,
-        }));
         const clienteLabel =
           matchedCustomer?.nombre || customerNameInput.trim() || 'Cliente';
         const saleDateIso = res.createdAt || new Date().toISOString();
+        const saldoSepareRestante = Math.max(0, cartTotal - parsedSepareAbono);
+        const separeTicketInfo = isStructuredSepare
+          ? {
+              producto: productoResumen,
+              totalPrenda: cartTotal,
+              abonoInicial: parsedSepareAbono,
+              saldoRestante: res.saldoFiadoActual ?? saldoSepareRestante,
+              fechaCompromiso: separeFechaCompromiso,
+            }
+          : undefined;
         const msg = buildSaleReceiptMessage({
           tienda,
           clienteNombre: clienteLabel,
           items: saleItems,
           total: cartTotal,
-          metodoPago,
+          metodoPago: effectiveMetodo,
           saldoFiadoActual: res.saldoFiadoActual,
+          separeInfo: separeTicketInfo,
           fechaIso: saleDateIso,
           operadorNombre,
           includePdfNote: true,
@@ -758,8 +896,9 @@ export const PosView: React.FC<PosViewProps> = ({
             clienteWhatsapp: normalizedPhone,
             items: saleItems,
             total: cartTotal,
-            metodoPago,
+            metodoPago: effectiveMetodo,
             saldoFiadoActual: res.saldoFiadoActual,
+            separeInfo: separeTicketInfo,
             fechaIso: saleDateIso,
             operadorNombre,
             nota: saleNote || undefined,
@@ -769,7 +908,7 @@ export const PosView: React.FC<PosViewProps> = ({
           const delivered = await deliverTicketPdfAndWhatsapp({
             blob,
             filename,
-            title: `Ticket de compra · ${tienda.nombreNegocio || 'APPTIENDO'}`,
+            title: `${isStructuredSepare ? 'Plan Separe' : 'Ticket de compra'} · ${tienda.nombreNegocio || 'APPTIENDO'}`,
             phone: normalizedPhone,
             message: msg,
             summaryLabel: `${clienteLabel} · ${formatCOP(cartTotal)}`,
@@ -792,6 +931,9 @@ export const PosView: React.FC<PosViewProps> = ({
       setCustomerNameInput('');
       setKitchenNote('');
       setIncludeTip(false);
+      setSepareAbono('');
+      setSepareMetodoAbono('efectivo');
+      setSepareFechaCompromiso(defaultDateOffset(15));
       setMetodoPago('efectivo');
       setMobileCartOpen(false);
       syncTableState([], '', serviceType, false);
@@ -860,7 +1002,7 @@ export const PosView: React.FC<PosViewProps> = ({
           </h3>
           <p>
             {vMeta.usesMasterCatalog
-              ? 'Toca un producto del Top 9, busca arriba o elige en 3 clics por categoría.'
+              ? 'Toca un producto del Top 6, busca arriba o elige en 3 clics por categoría.'
               : 'Toca cualquier producto de tu catálogo o busca arriba para sumar a la cuenta.'}
           </p>
         </div>
@@ -1050,7 +1192,11 @@ export const PosView: React.FC<PosViewProps> = ({
         </div>
         <div
           className="method-grid"
-          style={{ margin: '0 0 12px' }}
+          style={{
+            margin: '0 0 12px',
+            gridTemplateColumns:
+              vMeta.creditMode === 'none' ? 'repeat(2, minmax(0, 1fr))' : undefined,
+          }}
           role="radiogroup"
           aria-label="Forma de pago"
         >
@@ -1070,15 +1216,130 @@ export const PosView: React.FC<PosViewProps> = ({
             <Smartphone size={20} />
             Nequi / Transf.
           </button>
-          <button
-            type="button"
-            className={`method-btn fiado ${metodoPago === 'fiado' ? 'active' : ''}`}
-            onClick={() => setMetodoPago('fiado')}
-          >
-            <BookOpenCheck size={20} />
-            {vMeta.labels.fiadoMethod}
-          </button>
+          {vMeta.creditMode !== 'none' && (
+            <button
+              type="button"
+              className={`method-btn fiado ${metodoPago === 'fiado' ? 'active' : ''}`}
+              onClick={() => {
+                setMetodoPago('fiado');
+                if (vMeta.creditMode === 'separe' && !separeAbono && cartTotal > 0) {
+                  setSepareAbono(String(Math.round((cartTotal * 0.3) / 1000) * 1000));
+                }
+              }}
+            >
+              <BookOpenCheck size={20} />
+              {vMeta.labels.fiadoMethod}
+            </button>
+          )}
         </div>
+
+        {/* Structured Plan Separe panel (Moda, Ropa y Pijamas) */}
+        {vMeta.creditMode === 'separe' && metodoPago === 'fiado' && (
+          <div className="separe-checkout-box">
+            <div className="separe-checkout-title">
+              <BookOpenCheck size={15} />
+              Estructura del Plan Separe
+            </div>
+
+            {cart.length > 0 && (
+              <div className="separe-summary-line">
+                <span>Prenda(s) a separar:</span>
+                <strong>{cart.map((c) => `${c.cantidad}x ${c.nombre}`).join(', ')}</strong>
+              </div>
+            )}
+
+            <div className="field" style={{ marginBottom: 8 }}>
+              <label htmlFor="separe-abono-input">
+                ¿Cuánto abona hoy para separar? (COP)
+              </label>
+              <input
+                id="separe-abono-input"
+                type="number"
+                className="input tabular"
+                min={0}
+                max={cartTotal || undefined}
+                step={1000}
+                placeholder="Ej: 20000"
+                value={separeAbono}
+                onChange={(e) => setSepareAbono(e.target.value)}
+              />
+              {cartTotal > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 6 }}>
+                  {[
+                    { label: '30%', val: Math.round((cartTotal * 0.3) / 1000) * 1000 },
+                    { label: '50%', val: Math.round((cartTotal * 0.5) / 1000) * 1000 },
+                    { label: '$20.000', val: Math.min(cartTotal, 20000) },
+                    { label: '$50.000', val: Math.min(cartTotal, 50000) },
+                  ].map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      className="chip"
+                      style={{ padding: '3px 8px', fontSize: '0.72rem' }}
+                      onClick={() => setSepareAbono(String(opt.val))}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="form-grid-2" style={{ marginBottom: 8 }}>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label htmlFor="separe-metodo-abono">Abono inicial en</label>
+                <select
+                  id="separe-metodo-abono"
+                  className="select"
+                  value={separeMetodoAbono}
+                  onChange={(e) =>
+                    setSepareMetodoAbono(e.target.value as 'efectivo' | 'transferencia')
+                  }
+                >
+                  <option value="efectivo">Efectivo</option>
+                  <option value="transferencia">Nequi / Transf.</option>
+                </select>
+              </div>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label htmlFor="separe-fecha-input">Fecha compromiso pago</label>
+                <input
+                  id="separe-fecha-input"
+                  type="date"
+                  className="input"
+                  value={separeFechaCompromiso}
+                  onChange={(e) => setSepareFechaCompromiso(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
+              {[7, 15, 30].map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  className="chip"
+                  style={{ padding: '3px 8px', fontSize: '0.72rem' }}
+                  onClick={() => setSepareFechaCompromiso(defaultDateOffset(days))}
+                >
+                  +{days} días
+                </button>
+              ))}
+            </div>
+
+            <div className="separe-balance-row">
+              <span>Saldo pendiente por pagar:</span>
+              <strong className="tabular">
+                {formatCOP(
+                  Math.max(
+                    0,
+                    cartTotal - Math.min(cartTotal, Math.max(0, Math.round(Number(separeAbono) || 0)))
+                  )
+                )}
+              </strong>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="field">
@@ -1504,28 +1765,28 @@ export const PosView: React.FC<PosViewProps> = ({
           </section>
         ) : (
           <>
-            {/* 2. Los 9 que más vendes */}
-            {top9Items.length > 0 && (
-              <section className="drilldown-card" aria-label="Los 9 productos más vendidos">
+            {/* 2. Los 6 que más vendes (strictly 6 across ALL verticals) */}
+            {top6Items.length > 0 && (
+              <section className="drilldown-card" aria-label="Los 6 productos más vendidos">
                 <div className="register-section-head" style={{ marginTop: 0 }}>
                   <h2 className="register-section-title">
                     <Flame size={18} color="var(--amber)" />
-                    Los 9 que más vendes
+                    Los 6 que más vendes
                   </h2>
                   <span className="register-section-hint">1 toque para sumar</span>
                 </div>
                 <div className="register-grid">
-                  {top9Items.map((item, idx) => renderProductTile(item, idx + 1))}
+                  {top6Items.map((item, idx) => renderProductTile(item, idx + 1))}
                 </div>
               </section>
             )}
 
-            {/* 3. Master 3-Click Grocery Catalog (Tienda) OR Clean Vertical Category Grid (Moda / Food / General) */}
+            {/* 3. Master 3-Click Grocery Catalog (Tienda) OR Style+Size Cards (Moda) OR Menu Category Grid (Food) */}
             {vMeta.usesMasterCatalog ? (
               <CatalogDrilldown
                 mode="pos"
                 catalogStats={catalogStats}
-                inventario={inventario}
+                inventario={sellableInventario}
                 cartQtyByKey={cartQtyByKey}
                 onSelectProduct={addItemToCart}
               />
@@ -1534,20 +1795,29 @@ export const PosView: React.FC<PosViewProps> = ({
                 <div className="register-section-head" style={{ marginTop: 0 }}>
                   <h2 className="register-section-title">
                     <span>{vMeta.emoji}</span>
-                    {vMeta.nombre} · Por categoría
+                    {vMeta.hasSizeColorVariants
+                      ? 'Estilos por categoría · Toca la talla'
+                      : `${vMeta.nombreCorto} · Carta por categoría`}
                   </h2>
                   <span className="register-section-hint">
-                    {inventario.length} referencias
+                    {vMeta.hasSizeColorVariants
+                      ? `${modaPosStyleGroups.length} estilos`
+                      : `${sellableInventario.length} platos`}
                   </span>
                 </div>
 
-                {inventario.length === 0 ? (
+                {sellableInventario.length === 0 ? (
                   <div className="empty-state" style={{ padding: '24px 12px' }}>
                     <ShoppingBag size={30} />
-                    <h3>Aún no has cargado tus productos</h3>
+                    <h3>
+                      {vMeta.hasKitchenOrders
+                        ? 'Aún no has cargado platos en tu carta'
+                        : 'Aún no has cargado tus prendas'}
+                    </h3>
                     <p>
-                      Ve a la pestaña <strong>{vMeta.labels.tabInventario}</strong> para crear tus referencias con precio, o usa{' '}
-                      <strong>+ Valor libre</strong> arriba para vender ya mismo.
+                      Ve a la pestaña <strong>{vMeta.labels.tabInventario}</strong> para crear tus
+                      referencias con precio, o usa <strong>+ Valor libre</strong> arriba para
+                      vender ya mismo.
                     </p>
                   </div>
                 ) : (
@@ -1558,7 +1828,7 @@ export const PosView: React.FC<PosViewProps> = ({
                         className={`chip ${selectedOwnCat === 'TODAS' ? 'active' : ''}`}
                         onClick={() => setSelectedOwnCat('TODAS')}
                       >
-                        Todas ({inventario.length})
+                        Todas ({sellableInventario.length})
                       </button>
                       {ownCatalogCategories.map((c) => (
                         <button
@@ -1571,9 +1841,54 @@ export const PosView: React.FC<PosViewProps> = ({
                         </button>
                       ))}
                     </div>
-                    <div className="register-grid">
-                      {ownCatalogItems.map((item) => renderProductTile(item))}
-                    </div>
+
+                    {vMeta.hasSizeColorVariants ? (
+                      <div className="moda-pos-grid">
+                        {modaPosStyleGroups.map((group) => (
+                          <div key={group.groupKey} className="moda-pos-card">
+                            <div className="moda-pos-card-top">
+                              <span className="register-brand-tag">{group.marca}</span>
+                              <span className="tabular moda-pos-price">{formatCOP(group.precio)}</span>
+                            </div>
+                            <div className="moda-pos-name">{group.nombre}</div>
+                            <div className="moda-pos-sub">
+                              {[group.color, group.proveedor ? `Prov: ${group.proveedor}` : '']
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </div>
+                            <div className="moda-pos-sizes">
+                              {group.variants.map(({ size, item }) => {
+                                const inCart = cartQtyByKey.get(item.key) || 0;
+                                const low = typeof item.stock === 'number' && item.stock <= (item.stockMinimo ?? 2);
+                                const out = typeof item.stock === 'number' && item.stock <= 0;
+                                return (
+                                  <button
+                                    key={item.key}
+                                    type="button"
+                                    className={`moda-size-tap-btn ${inCart > 0 ? 'in-cart' : ''} ${low ? 'low' : ''}`}
+                                    onClick={() => addItemToCart(item)}
+                                    title={`Agregar Talla ${size} · Stock: ${item.stock ?? 0}`}
+                                  >
+                                    <strong>{size}</strong>
+                                    <span>
+                                      {inCart > 0
+                                        ? `✓ ${inCart}`
+                                        : out
+                                        ? '0'
+                                        : `${item.stock ?? 0}`}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="register-grid">
+                        {ownCatalogItems.map((item) => renderProductTile(item))}
+                      </div>
+                    )}
                   </>
                 )}
               </section>

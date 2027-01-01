@@ -13,14 +13,19 @@ import {
   Lock,
   MessageCircle,
   Send,
+  Shirt,
+  ShoppingCart,
   Sparkles,
   Tag,
   Target,
   TrendingUp,
+  Truck,
 } from 'lucide-react';
 import type {
+  BusinessVertical,
   CierreCaja,
   Cliente,
+  MetodoPago,
   MovimientoCartera,
   PlanTier,
   ProductoInventario,
@@ -28,6 +33,7 @@ import type {
   Venta,
 } from '../types';
 import { ADMIN_WHATSAPP, hasPlanAccess, PLANS } from '../config/plans';
+import { getVerticalMeta } from '../config/verticals';
 import { daysSince, formatCOP, formatShortDateTime, isSameLocalDay } from '../utils/format';
 import { buildSaleReceiptMessage, openWhatsapp } from '../utils/whatsapp';
 import {
@@ -58,6 +64,7 @@ import {
 } from './ProCharts';
 
 interface IndicadoresViewProps {
+  vertical?: BusinessVertical;
   plan: PlanTier;
   tienda: TiendaConfig;
   ventas: Venta[];
@@ -125,6 +132,7 @@ function sumSalesInWindow(
 }
 
 export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
+  vertical = 'tienda',
   plan,
   tienda,
   ventas,
@@ -137,7 +145,9 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
   onOpenAiCoach,
   onOpenCierreModal,
 }) => {
+  const vMeta = getVerticalMeta(vertical);
   const [period, setPeriod] = useState<ReportPeriodKey>('7d');
+  const [recentMethodFilter, setRecentMethodFilter] = useState<'todos' | MetodoPago>('todos');
 
   // Custom date range defaults: last 7 days through today
   const [dateFrom, setDateFrom] = useState<string>(() => {
@@ -601,19 +611,121 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       ? Math.min(100, Math.round((ventasHoy / tienda.metaDiaria) * 100))
       : 0;
 
-  const lowStockItems = useMemo(
-    () => inventario.filter((i) => i.stock <= i.stockMinimo).slice(0, 5),
-    [inventario]
-  );
+  const lowStockItems = useMemo(() => {
+    const source = vMeta.usesKitchenIngredients
+      ? inventario.filter((i) => i.tipoItem === 'insumo')
+      : inventario;
+    return source
+      .filter((i) => i.stock <= i.stockMinimo)
+      .sort((a, b) => a.stock - b.stock)
+      .slice(0, 6);
+  }, [inventario, vMeta.usesKitchenIngredients]);
 
-  const overdueClients = useMemo(
-    () =>
-      clientes
-        .filter((c) => c.saldoDeuda > 0 && daysSince(c.ultimoFiadoAt || c.updatedAt) >= 7)
-        .sort((a, b) => b.saldoDeuda - a.saldoDeuda)
-        .slice(0, 5),
-    [clientes]
-  );
+  const overdueClients = useMemo(() => {
+    if (vMeta.creditMode === 'none') return [];
+    return clientes
+      .filter((c) => c.saldoDeuda > 0 && daysSince(c.ultimoFiadoAt || c.updatedAt) >= 7)
+      .sort((a, b) => b.saldoDeuda - a.saldoDeuda)
+      .slice(0, 5);
+  }, [clientes, vMeta.creditMode]);
+
+  // Analysis by Proveedor (sales + inventory count + low-stock alerts)
+  const providerStats = useMemo(() => {
+    const invByCode = new Map(inventario.map((i) => [i.codigo, i]));
+    const map = new Map<
+      string,
+      {
+        proveedor: string;
+        ingresos: number;
+        unidadesVendidas: number;
+        skus: number;
+        stockTotal: number;
+        bajos: ProductoInventario[];
+      }
+    >();
+
+    for (const inv of inventario) {
+      const prov = (inv.proveedor || '').trim();
+      if (!prov || prov === 'Cocina Interna') continue;
+      const cur = map.get(prov) || {
+        proveedor: prov,
+        ingresos: 0,
+        unidadesVendidas: 0,
+        skus: 0,
+        stockTotal: 0,
+        bajos: [],
+      };
+      cur.skus += 1;
+      cur.stockTotal += inv.stock;
+      if (inv.stock <= inv.stockMinimo) cur.bajos.push(inv);
+      map.set(prov, cur);
+    }
+
+    for (const v of filteredSales) {
+      for (const it of v.items || []) {
+        const inv = invByCode.get(it.codigo);
+        const prov = (it.proveedor || inv?.proveedor || '').trim();
+        if (!prov || prov === 'Cocina Interna') continue;
+        const cur = map.get(prov) || {
+          proveedor: prov,
+          ingresos: 0,
+          unidadesVendidas: 0,
+          skus: 0,
+          stockTotal: 0,
+          bajos: [],
+        };
+        cur.ingresos += it.subtotal;
+        cur.unidadesVendidas += it.cantidad;
+        map.set(prov, cur);
+      }
+    }
+
+    return Array.from(map.values())
+      .sort((a, b) => b.ingresos - a.ingresos || b.bajos.length - a.bajos.length || b.skus - a.skus)
+      .slice(0, 8);
+  }, [inventario, filteredSales]);
+
+  // Moda Size Analysis (sales & remaining stock by Talla)
+  const sizeStats = useMemo(() => {
+    if (!vMeta.hasSizeColorVariants) return [];
+    const invByCode = new Map(inventario.map((i) => [i.codigo, i]));
+    const map = new Map<string, { talla: string; ingresos: number; unidades: number; stockActual: number }>();
+
+    const resolveSize = (talla?: string, tamano?: string, nombre?: string): string => {
+      if (talla && talla.trim()) return talla.trim().toUpperCase();
+      const src = `${tamano || ''} ${nombre || ''}`;
+      const m = src.match(/talla\s+([A-Za-z0-9/]+)/i);
+      return m ? m[1].toUpperCase() : 'ÚNICA';
+    };
+
+    for (const inv of inventario) {
+      const t = resolveSize(inv.talla, inv.tamano, inv.nombre);
+      const cur = map.get(t) || { talla: t, ingresos: 0, unidades: 0, stockActual: 0 };
+      cur.stockActual += inv.stock;
+      map.set(t, cur);
+    }
+
+    for (const v of filteredSales) {
+      for (const it of v.items || []) {
+        const inv = invByCode.get(it.codigo);
+        const t = resolveSize(it.talla || inv?.talla, inv?.tamano, it.nombre);
+        const cur = map.get(t) || { talla: t, ingresos: 0, unidades: 0, stockActual: 0 };
+        cur.ingresos += it.subtotal;
+        cur.unidades += it.cantidad;
+        map.set(t, cur);
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => b.unidades - a.unidades || b.ingresos - a.ingresos);
+  }, [vMeta.hasSizeColorVariants, inventario, filteredSales]);
+
+  const filteredRecentSales = useMemo(() => {
+    const base =
+      recentMethodFilter === 'todos'
+        ? filteredSales
+        : filteredSales.filter((v) => v.metodoPago === recentMethodFilter);
+    return base.slice(0, 10);
+  }, [filteredSales, recentMethodFilter]);
 
   const pctEfectivo = kpis.totalVentas > 0 ? (kpis.efectivo / kpis.totalVentas) * 100 : 0;
   const pctTransf = kpis.totalVentas > 0 ? (kpis.transferencia / kpis.totalVentas) * 100 : 0;
@@ -1401,9 +1513,13 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                 {lowStockItems.map((i) => (
                   <div key={i.id} className="history-item">
                     <div>
-                      <div style={{ fontWeight: 700 }}>Stock bajo: {i.nombre}</div>
+                      <div style={{ fontWeight: 700 }}>
+                        Sugerido surtir: {i.nombre}
+                        {i.talla ? ` (Talla ${i.talla})` : ''}
+                      </div>
                       <div style={{ fontSize: '0.74rem', color: 'var(--amber-ink)' }}>
-                        Quedan {i.stock} uds (mínimo {i.stockMinimo})
+                        Quedan {i.stock} (mín. {i.stockMinimo})
+                        {i.proveedor ? ` · Prov: ${i.proveedor}` : ''}
                       </div>
                     </div>
                     <button
@@ -1411,7 +1527,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                       className="btn btn-secondary btn-sm"
                       onClick={onGoToInventario}
                     >
-                      Surtir
+                      Ver conteo
                     </button>
                   </div>
                 ))}
@@ -1420,6 +1536,158 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
           </div>
         </section>
       </div>
+
+      {/* NEW: Análisis por Proveedor + Sugerencia de Surtido & Análisis por Talla (Moda) */}
+      {(providerStats.length > 0 || sizeStats.length > 0) && (
+        <div
+          className="charts-grid"
+          style={{
+            marginTop: 16,
+            gridTemplateColumns:
+              providerStats.length > 0 && sizeStats.length > 0 ? undefined : '1fr',
+          }}
+        >
+          {providerStats.length > 0 && (
+            <section className="panel">
+              <div className="panel-header">
+                <h3 className="panel-title">
+                  <Truck size={18} color="var(--brand-emerald)" />
+                  Análisis por Proveedor y Sugerencia de Surtido
+                </h3>
+                <span className="plan-pill tier-pro">{providerStats.length} proveedores</span>
+              </div>
+              <div className="panel-body">
+                <div className="provider-analytics-list">
+                  {providerStats.map((p) => {
+                    const maxRev = Math.max(1, ...providerStats.map((x) => x.ingresos || x.skus));
+                    const pct = Math.min(
+                      100,
+                      Math.round(((p.ingresos > 0 ? p.ingresos : p.skus) / maxRev) * 100)
+                    );
+                    return (
+                      <div key={p.proveedor} className="provider-row-card">
+                        <div className="provider-row-top">
+                          <div style={{ minWidth: 0 }}>
+                            <strong className="provider-row-name">{p.proveedor}</strong>
+                            <div className="provider-row-meta">
+                              {p.skus} refs en conteo · {p.stockTotal} uds actuales
+                              {p.unidadesVendidas > 0 ? ` · ${p.unidadesVendidas} uds vendidas` : ''}
+                            </div>
+                          </div>
+                          <div style={{ textAlign: 'right' }}>
+                            {p.ingresos > 0 && (
+                              <div className="tabular" style={{ fontWeight: 900, color: 'var(--brand-emerald-dark)', fontSize: '0.92rem' }}>
+                                {formatCOP(p.ingresos)}
+                              </div>
+                            )}
+                            {p.bajos.length > 0 && (
+                              <button
+                                type="button"
+                                className="btn btn-wa btn-sm"
+                                style={{ marginTop: 4, padding: '4px 8px', fontSize: '0.72rem' }}
+                                onClick={() => {
+                                  const lines = [
+                                    `Hola *${p.proveedor}* 👋`,
+                                    `Te comparto nuestra sugerencia de pedido para *${tienda.nombreNegocio || 'nuestro negocio'}*:`,
+                                    '',
+                                    ...p.bajos.map(
+                                      (b) =>
+                                        `• ${b.nombre}${b.talla ? ` (Talla ${b.talla})` : ''}${b.tamano && !b.talla ? ` · ${b.tamano}` : ''} — Quedan ${b.stock}, pedir aprox. ${Math.max(b.stockMinimo * 2, 6)}`
+                                    ),
+                                    '',
+                                    'Quedamos atentos a confirmación y disponibilidad. ¡Gracias!',
+                                  ];
+                                  openWhatsapp('', lines.join('\n'));
+                                }}
+                              >
+                                <ShoppingCart size={12} />
+                                Pedir {p.bajos.length} bajos
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div className="provider-bar-track">
+                          <div className="provider-bar-fill" style={{ width: `${Math.max(8, pct)}%` }} />
+                        </div>
+                        {p.bajos.length > 0 && (
+                          <div className="provider-low-tags">
+                            {p.bajos.slice(0, 4).map((b) => (
+                              <span key={b.id} className="suggestion-pill">
+                                {b.nombre}
+                                {b.talla ? ` (${b.talla})` : ''}: quedan {b.stock}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+          )}
+
+          {sizeStats.length > 0 && (
+            <section className="panel">
+              <div className="panel-header">
+                <h3 className="panel-title">
+                  <Shirt size={18} color="var(--brand-emerald)" />
+                  Ventas y Conteo por Talla (Ropa y Pijamas)
+                </h3>
+                <span className="plan-pill tier-top">Rotación por talla</span>
+              </div>
+              <div className="panel-body">
+                {(() => {
+                  const totalSoldUnits = Math.max(
+                    1,
+                    sizeStats.reduce((s, x) => s + x.unidades, 0)
+                  );
+                  const maxUnits = Math.max(1, ...sizeStats.map((x) => x.unidades || x.stockActual));
+                  return (
+                    <div className="size-analytics-list">
+                      {sizeStats.map((s) => {
+                        const share = Math.round((s.unidades / totalSoldUnits) * 100);
+                        const barW = Math.max(
+                          10,
+                          Math.round(((s.unidades > 0 ? s.unidades : s.stockActual) / maxUnits) * 100)
+                        );
+                        const lowStock = s.stockActual <= 2;
+                        return (
+                          <div key={s.talla} className="size-analytics-row">
+                            <span className="size-analytics-badge">Talla {s.talla}</span>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div className="size-analytics-top">
+                                <span>
+                                  <strong>{s.unidades} vendidas</strong> ({share}%) ·{' '}
+                                  <span style={{ color: lowStock ? 'var(--crimson-ink)' : 'var(--ink-muted)', fontWeight: lowStock ? 800 : 600 }}>
+                                    Quedan {s.stockActual} uds{lowStock ? ' ⚠️' : ''}
+                                  </span>
+                                </span>
+                                <strong className="tabular">{formatCOP(s.ingresos)}</strong>
+                              </div>
+                              <div className="provider-bar-track">
+                                <div
+                                  className="provider-bar-fill"
+                                  style={{
+                                    width: `${barW}%`,
+                                    background: lowStock
+                                      ? 'linear-gradient(90deg, #f59e0b, #dc2626)'
+                                      : undefined,
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
 
       {/* Owner Daily Audit & Cash Close History */}
       <AuditoriaPanel
@@ -1430,52 +1698,61 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         onOpenCierreModal={onOpenCierreModal}
       />
 
-      {/* Recent Sales Log (Strictly Last 10) */}
+      {/* Redesigned Recent Sales Log (Strictly Last 10 — Organized Scannable Cards) */}
       <section className="panel" style={{ marginTop: 16 }}>
-        <div className="panel-header">
-          <h3 className="panel-title">Últimas 10 Ventas</h3>
-          {filteredSales.length > 10 && (
-            <span style={{ fontSize: '0.78rem', color: 'var(--ink-muted)', fontWeight: 600 }}>
-              Mostrando 10 de {filteredSales.length} en el período
-            </span>
-          )}
+        <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <h3 className="panel-title">Últimas 10 Ventas</h3>
+            <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)', marginTop: 2 }}>
+              Mostrando {filteredRecentSales.length} de {filteredSales.length} en {activePeriodLabel}
+            </div>
+          </div>
+          <div style={{ display: 'inline-flex', gap: 5, flexWrap: 'wrap' }}>
+            {(
+              [
+                { id: 'todos', label: 'Todas' },
+                { id: 'efectivo', label: 'Efectivo' },
+                { id: 'transferencia', label: 'Nequi / Transf.' },
+                ...(vMeta.creditMode !== 'none'
+                  ? [{ id: 'fiado' as const, label: vMeta.labels.fiadoMethod || 'Fiado' }]
+                  : []),
+              ] as { id: 'todos' | MetodoPago; label: string }[]
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`chip ${recentMethodFilter === opt.id ? 'active' : ''}`}
+                style={{ padding: '4px 10px', fontSize: '0.75rem' }}
+                onClick={() => setRecentMethodFilter(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="panel-body">
-          {filteredSales.length === 0 ? (
-            <div className="empty-state" style={{ padding: '20px 10px' }}>
-              <p>Aún no hay ventas en este período.</p>
+          {filteredRecentSales.length === 0 ? (
+            <div className="empty-state" style={{ padding: '22px 10px' }}>
+              <p>No hay ventas con este filtro en el período seleccionado.</p>
             </div>
           ) : (
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Fecha</th>
-                    <th>Cliente</th>
-                    <th>Productos</th>
-                    <th>Pago</th>
-                    <th>Total</th>
-                    <th>Comprobante</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredSales.slice(0, 10).map((v) => (
-                    <tr key={v.id}>
-                      <td style={{ whiteSpace: 'nowrap', fontSize: '0.8rem' }}>
-                        {formatShortDateTime(v.createdAt)}
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 700 }}>{v.clienteNombre}</div>
-                        {v.clienteWhatsapp && (
-                          <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-                            +{v.clienteWhatsapp}
-                          </div>
-                        )}
-                      </td>
-                      <td style={{ maxWidth: 280 }}>
-                        {v.items.map((i) => `${i.cantidad}x ${i.nombre}`).join(', ')}
-                      </td>
-                      <td>
+            <div className="recent-sales-grid">
+              {filteredRecentSales.map((v, idx) => {
+                const methodLabel =
+                  v.metodoPago === 'efectivo'
+                    ? 'Efectivo'
+                    : v.metodoPago === 'transferencia'
+                    ? 'Nequi / Transf.'
+                    : vMeta.creditMode === 'separe'
+                    ? 'Plan Separe'
+                    : 'Fiado';
+                const totalUnits = v.items.reduce((s, it) => s + it.cantidad, 0);
+                return (
+                  <article key={v.id} className="recent-sale-card">
+                    <div className="recent-sale-head">
+                      <div className="recent-sale-meta">
+                        <span className="recent-sale-index">#{idx + 1}</span>
+                        <span className="recent-sale-date">{formatShortDateTime(v.createdAt)}</span>
                         <span
                           className={`mora-badge ${
                             v.metodoPago === 'fiado'
@@ -1485,90 +1762,107 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                               : ''
                           }`}
                         >
-                          {v.metodoPago === 'efectivo'
-                            ? 'Efectivo'
-                            : v.metodoPago === 'transferencia'
-                            ? 'Nequi/Transf'
-                            : 'Fiado'}
+                          {methodLabel}
                         </span>
-                      </td>
-                      <td className="tabular" style={{ fontWeight: 800 }}>
-                        {formatCOP(v.total)}
-                      </td>
-                      <td>
-                        <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
-                          <button
-                            type="button"
-                            className="btn btn-wa btn-sm"
-                            title="Enviar comprobante por WhatsApp acompañado de Ticket PDF"
-                            onClick={async () => {
-                              const msg = buildSaleReceiptMessage({
-                                tienda,
-                                clienteNombre: v.clienteNombre,
-                                items: v.items,
-                                total: v.total,
-                                metodoPago: v.metodoPago,
-                                fechaIso: v.createdAt,
-                                operadorNombre: v.operadorNombre,
-                                includePdfNote: true,
-                              });
-                              try {
-                                const { blob, filename } = await generateSaleTicketPdfBlob({
-                                  tienda,
-                                  clienteNombre: v.clienteNombre,
-                                  clienteWhatsapp: v.clienteWhatsapp,
-                                  items: v.items,
-                                  total: v.total,
-                                  metodoPago: v.metodoPago,
-                                  fechaIso: v.createdAt,
-                                  operadorNombre: v.operadorNombre,
-                                  nota: v.nota,
-                                });
-                                await deliverTicketPdfAndWhatsapp({
-                                  blob,
-                                  filename,
-                                  title: `Ticket · ${tienda.nombreNegocio || 'APPTIENDO'}`,
-                                  phone: v.clienteWhatsapp,
-                                  message: msg,
-                                  summaryLabel: `${v.clienteNombre} · ${formatCOP(v.total)}`,
-                                  tryNativeFirst: true,
-                                });
-                              } catch {
-                                openWhatsapp(v.clienteWhatsapp, msg);
-                              }
-                            }}
-                          >
-                            <MessageCircle size={14} />
-                            WA + PDF
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            title="Descargar solo el Ticket PDF (80 mm)"
-                            onClick={async () => {
-                              const { blob, filename } = await generateSaleTicketPdfBlob({
-                                tienda,
-                                clienteNombre: v.clienteNombre,
-                                clienteWhatsapp: v.clienteWhatsapp,
-                                items: v.items,
-                                total: v.total,
-                                metodoPago: v.metodoPago,
-                                fechaIso: v.createdAt,
-                                operadorNombre: v.operadorNombre,
-                                nota: v.nota,
-                              });
-                              triggerTicketPdfDownload(blob, filename);
-                            }}
-                          >
-                            <FileText size={14} />
-                            PDF
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                      </div>
+                      <div className="recent-sale-total tabular">{formatCOP(v.total)}</div>
+                    </div>
+
+                    <div className="recent-sale-client-row">
+                      <div>
+                        <strong>{v.clienteNombre || 'Cliente mostrador'}</strong>
+                        {v.clienteWhatsapp && (
+                          <span className="recent-sale-phone"> · +{v.clienteWhatsapp}</span>
+                        )}
+                      </div>
+                      <div className="recent-sale-operator">
+                        {v.operadorNombre ? `Atendió: ${v.operadorNombre}` : ''} · {totalUnits}{' '}
+                        {totalUnits === 1 ? 'ud' : 'uds'}
+                      </div>
+                    </div>
+
+                    {v.nota && <div className="recent-sale-note">{v.nota}</div>}
+
+                    <div className="recent-sale-items">
+                      {v.items.map((it, itemIdx) => (
+                        <span key={`${v.id}-${itemIdx}`} className="recent-sale-item-pill">
+                          <strong>{it.cantidad}x</strong> {it.nombre}
+                          <em className="tabular">{formatCOP(it.subtotal)}</em>
+                        </span>
+                      ))}
+                    </div>
+
+                    <div className="recent-sale-actions">
+                      <button
+                        type="button"
+                        className="btn btn-wa btn-sm"
+                        title="Enviar comprobante por WhatsApp acompañado de Ticket PDF"
+                        onClick={async () => {
+                          const msg = buildSaleReceiptMessage({
+                            tienda,
+                            clienteNombre: v.clienteNombre,
+                            items: v.items,
+                            total: v.total,
+                            metodoPago: v.metodoPago,
+                            fechaIso: v.createdAt,
+                            operadorNombre: v.operadorNombre,
+                            includePdfNote: true,
+                          });
+                          try {
+                            const { blob, filename } = await generateSaleTicketPdfBlob({
+                              tienda,
+                              clienteNombre: v.clienteNombre,
+                              clienteWhatsapp: v.clienteWhatsapp,
+                              items: v.items,
+                              total: v.total,
+                              metodoPago: v.metodoPago,
+                              fechaIso: v.createdAt,
+                              operadorNombre: v.operadorNombre,
+                              nota: v.nota,
+                            });
+                            await deliverTicketPdfAndWhatsapp({
+                              blob,
+                              filename,
+                              title: `Ticket · ${tienda.nombreNegocio || 'APPTIENDO'}`,
+                              phone: v.clienteWhatsapp,
+                              message: msg,
+                              summaryLabel: `${v.clienteNombre} · ${formatCOP(v.total)}`,
+                              tryNativeFirst: true,
+                            });
+                          } catch {
+                            openWhatsapp(v.clienteWhatsapp, msg);
+                          }
+                        }}
+                      >
+                        <MessageCircle size={14} />
+                        Enviar WA + PDF
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        title="Descargar Ticket PDF (80 mm)"
+                        onClick={async () => {
+                          const { blob, filename } = await generateSaleTicketPdfBlob({
+                            tienda,
+                            clienteNombre: v.clienteNombre,
+                            clienteWhatsapp: v.clienteWhatsapp,
+                            items: v.items,
+                            total: v.total,
+                            metodoPago: v.metodoPago,
+                            fechaIso: v.createdAt,
+                            operadorNombre: v.operadorNombre,
+                            nota: v.nota,
+                          });
+                          triggerTicketPdfDownload(blob, filename);
+                        }}
+                      >
+                        <FileText size={14} />
+                        Ticket PDF
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
         </div>

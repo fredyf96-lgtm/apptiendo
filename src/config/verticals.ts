@@ -1,4 +1,4 @@
-import type { BusinessVertical } from '../types';
+import type { BusinessVertical, CreditMode } from '../types';
 
 export interface VerticalMeta {
   id: BusinessVertical;
@@ -6,11 +6,14 @@ export interface VerticalMeta {
   nombreCorto: string;
   emoji: string;
   descripcion: string;
+  creditMode: CreditMode;
   usesMasterCatalog: boolean;
   hasSizeColorVariants: boolean;
   hasKitchenOrders: boolean;
   hasTables: boolean;
+  usesKitchenIngredients: boolean;
   categories: string[];
+  ingredientCategories?: string[];
   labels: {
     tabVender: string;
     tabFiados: string;
@@ -22,6 +25,7 @@ export interface VerticalMeta {
     fiadoPlural: string;
     sizeFieldLabel: string;
     sizePlaceholder: string;
+    providerPlaceholder: string;
     searchPlaceholder: string;
     stockSearchPlaceholder: string;
     createProductPlaceholder: string;
@@ -36,11 +40,13 @@ export const BUSINESS_VERTICALS: Record<BusinessVertical, VerticalMeta> = {
     nombre: 'Tienda de Barrio / Minimercado',
     nombreCorto: 'Tienda',
     emoji: '🛒',
-    descripcion: 'Catálogo de 20.000 productos colombianos, tarjetas en 3 clics, Top 9 y fiados de barrio.',
+    descripcion: 'Catálogo de 20.000 productos colombianos, tarjetas en 3 clics, Top 6 y fiados de barrio.',
+    creditMode: 'fiado',
     usesMasterCatalog: true,
     hasSizeColorVariants: false,
     hasKitchenOrders: false,
     hasTables: false,
+    usesKitchenIngredients: false,
     categories: [
       'ABARROTES',
       'DESAYUNO',
@@ -54,15 +60,16 @@ export const BUSINESS_VERTICALS: Record<BusinessVertical, VerticalMeta> = {
       tabVender: 'Facturar',
       tabFiados: 'Fiados',
       tabFiadosMobile: 'Fiados',
-      tabInventario: 'Inventario',
-      tabInventarioMobile: 'Stock',
+      tabInventario: 'Conteo',
+      tabInventarioMobile: 'Conteo',
       fiadoMethod: 'Fiado',
       fiadoSingular: 'fiado',
       fiadoPlural: 'fiados',
       sizeFieldLabel: 'Tamaño / Presentación',
       sizePlaceholder: 'Ej: 500 g, 1 L, x6',
+      providerPlaceholder: 'Ej: Distribuidora Diana, Bavaria, Alquería',
       searchPlaceholder: '¿Qué lleva el cliente? Ej: arroz diana, leche, coca cola...',
-      stockSearchPlaceholder: '¿Qué producto vas a surtir? Ej: arroz diana, leche, aceite...',
+      stockSearchPlaceholder: '¿Qué producto vas a contar? Ej: arroz diana, leche, aceite...',
       createProductPlaceholder: 'Ej: Pan de yuca horneado',
       defaultReceiptFooter: '¡Gracias por apoyar tu tienda de barrio!',
     },
@@ -72,11 +79,13 @@ export const BUSINESS_VERTICALS: Record<BusinessVertical, VerticalMeta> = {
     nombre: 'Moda, Ropa y Pijamas',
     nombreCorto: 'Ropa y Pijamas',
     emoji: '👗',
-    descripcion: 'Control por talla y color, categorías de moda, Plan Separe / abonos y recibo con cambios.',
+    descripcion: 'Control por estilo y talla, marca y proveedor, Plan Separe estructurado y recibo con cambios.',
+    creditMode: 'separe',
     usesMasterCatalog: false,
     hasSizeColorVariants: true,
     hasKitchenOrders: false,
     hasTables: false,
+    usesKitchenIngredients: false,
     categories: [
       'PIJAMAS',
       'BLUSAS Y CAMISETAS',
@@ -93,14 +102,15 @@ export const BUSINESS_VERTICALS: Record<BusinessVertical, VerticalMeta> = {
       tabFiadosMobile: 'Separes',
       tabInventario: 'Prendas',
       tabInventarioMobile: 'Prendas',
-      fiadoMethod: 'Separe / Crédito',
+      fiadoMethod: 'Plan Separe',
       fiadoSingular: 'separe',
       fiadoPlural: 'separes',
       sizeFieldLabel: 'Talla y Color',
       sizePlaceholder: 'Ej: Talla M · Rosado',
-      searchPlaceholder: 'Buscar prenda, talla o color... Ej: pijama satín M, jean, tenis 38',
-      stockSearchPlaceholder: 'Buscar o agregar prenda por referencia, talla o color...',
-      createProductPlaceholder: 'Ej: Pijama Satín 2 Piezas Estampada',
+      providerPlaceholder: 'Ej: Confecciones Medellín, Textiles Dulce Sueño',
+      searchPlaceholder: 'Buscar estilo, talla, marca o color... Ej: pijama satín M, jean',
+      stockSearchPlaceholder: 'Buscar estilo para contar existencias por talla...',
+      createProductPlaceholder: 'Ej: Pijama Satín 2 Piezas Corta',
       defaultReceiptFooter: '¡Gracias por tu compra! Cambios con etiqueta en los próximos 8 días.',
       quickSizeOptions: ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'Única', '36', '37', '38', '39', '40'],
     },
@@ -110,11 +120,13 @@ export const BUSINESS_VERTICALS: Record<BusinessVertical, VerticalMeta> = {
     nombre: 'Comidas Rápidas y Cafetería',
     nombreCorto: 'Comidas Rápidas',
     emoji: '🍔',
-    descripcion: 'Menú rápido por categorías, notas de cocina, # de turno, Local/Llevar/Domicilio y comanda.',
+    descripcion: 'Pedidos rápidos, notas de cocina, turno y comanda; conteo de insumos (queso, pan, carne) aparte del menú.',
+    creditMode: 'none',
     usesMasterCatalog: false,
     hasSizeColorVariants: false,
     hasKitchenOrders: true,
     hasTables: false,
+    usesKitchenIngredients: true,
     categories: [
       'HAMBURGUESAS',
       'PERROS CALIENTES',
@@ -125,20 +137,31 @@ export const BUSINESS_VERTICALS: Record<BusinessVertical, VerticalMeta> = {
       'BEBIDAS',
       'POSTRES Y CAFÉ',
     ],
+    ingredientCategories: [
+      'CARNES Y PROTEÍNAS',
+      'LÁCTEOS Y QUESOS',
+      'PAN Y HARINAS',
+      'PAPAS Y CONGELADOS',
+      'VERDURAS Y FRUTAS',
+      'SALSAS Y ACEITES',
+      'BEBIDAS STOCK',
+      'EMPAQUES',
+    ],
     labels: {
       tabVender: 'Pedidos',
-      tabFiados: 'Créditos',
-      tabFiadosMobile: 'Créditos',
-      tabInventario: 'Menú',
-      tabInventarioMobile: 'Menú',
-      fiadoMethod: 'Crédito',
-      fiadoSingular: 'crédito',
-      fiadoPlural: 'créditos',
-      sizeFieldLabel: 'Porción / Detalle',
-      sizePlaceholder: 'Ej: Personal, Doble, Con papas',
+      tabFiados: 'Clientes',
+      tabFiadosMobile: 'Clientes',
+      tabInventario: 'Insumos y Menú',
+      tabInventarioMobile: 'Insumos',
+      fiadoMethod: '',
+      fiadoSingular: '',
+      fiadoPlural: '',
+      sizeFieldLabel: 'Unidad / Porción',
+      sizePlaceholder: 'Ej: kg, paquete x12, litros, porción',
+      providerPlaceholder: 'Ej: Carnes La Fazenda, Bimbo Foodservice, Alpina',
       searchPlaceholder: 'Buscar plato, combo o bebida... Ej: hamburguesa, salchipapa, gaseosa',
-      stockSearchPlaceholder: 'Buscar plato o bebida del menú para ajustar precio o stock...',
-      createProductPlaceholder: 'Ej: Hamburguesa Artesanal Doble Carne',
+      stockSearchPlaceholder: '¿Qué insumo vas a contar? Ej: queso, pan, carne, papa, aceite...',
+      createProductPlaceholder: 'Ej: Queso Doble Crema / Pan Brioche',
       defaultReceiptFooter: '¡Gracias por tu pedido! Esperamos que lo disfrutes.',
     },
   },
@@ -147,11 +170,13 @@ export const BUSINESS_VERTICALS: Record<BusinessVertical, VerticalMeta> = {
     nombre: 'Restaurante y Bar',
     nombreCorto: 'Restaurante',
     emoji: '🍽️',
-    descripcion: 'Cuentas abiertas por mesa, comandas a cocina, notas de platos, propina voluntaria y cierre.',
+    descripcion: 'Cuentas por mesa, comandas a cocina, propina voluntaria y conteo de materia prima (arroz, carnes, queso).',
+    creditMode: 'none',
     usesMasterCatalog: false,
     hasSizeColorVariants: false,
     hasKitchenOrders: true,
     hasTables: true,
+    usesKitchenIngredients: true,
     categories: [
       'MENÚ DEL DÍA',
       'PLATOS FUERTES',
@@ -162,58 +187,32 @@ export const BUSINESS_VERTICALS: Record<BusinessVertical, VerticalMeta> = {
       'POSTRES',
       'ADICIONES',
     ],
-    labels: {
-      tabVender: 'Mesas y Caja',
-      tabFiados: 'Cuentas / Créditos',
-      tabFiadosMobile: 'Cuentas',
-      tabInventario: 'Carta',
-      tabInventarioMobile: 'Carta',
-      fiadoMethod: 'Cuenta / Crédito',
-      fiadoSingular: 'crédito',
-      fiadoPlural: 'créditos',
-      sizeFieldLabel: 'Porción / Término',
-      sizePlaceholder: 'Ej: Plato completo, 300g, Jarra',
-      searchPlaceholder: 'Buscar plato o bebida... Ej: bandeja, churrasco, limonada, poker',
-      stockSearchPlaceholder: 'Buscar plato o bebida de la carta para ajustar precio o porciones...',
-      createProductPlaceholder: 'Ej: Churrasco a la Parrilla 300g',
-      defaultReceiptFooter: '¡Gracias por visitarnos! Te esperamos pronto de vuelta.',
-    },
-  },
-  general: {
-    id: 'general',
-    nombre: 'Comercio General / Otros',
-    nombreCorto: 'Comercio General',
-    emoji: '📦',
-    descripcion: 'Papelerías, ferreterías, misceláneas, salones y negocios con catálogo propio flexible.',
-    usesMasterCatalog: false,
-    hasSizeColorVariants: false,
-    hasKitchenOrders: false,
-    hasTables: false,
-    categories: [
-      'DESTACADOS',
-      'PAPELERÍA',
-      'FERRETERÍA',
-      'HOGAR Y REGALOS',
-      'BELLEZA',
-      'TECNOLOGÍA',
-      'SERVICIOS',
-      'OTROS',
+    ingredientCategories: [
+      'CARNES Y PESCADOS',
+      'ARROZ Y GRANOS',
+      'LÁCTEOS Y QUESOS',
+      'VERDURAS Y FRUTAS',
+      'PAN Y AREPAS',
+      'ACEITES Y CONDIMENTOS',
+      'BEBIDAS Y LICORES',
+      'EMPAQUES',
     ],
     labels: {
-      tabVender: 'Facturar',
-      tabFiados: 'Créditos',
-      tabFiadosMobile: 'Créditos',
-      tabInventario: 'Inventario',
-      tabInventarioMobile: 'Stock',
-      fiadoMethod: 'Crédito',
-      fiadoSingular: 'crédito',
-      fiadoPlural: 'créditos',
-      sizeFieldLabel: 'Referencia / Medida',
-      sizePlaceholder: 'Ej: Unidad, Caja x12, 1/2 pulgada',
-      searchPlaceholder: 'Buscar producto o servicio...',
-      stockSearchPlaceholder: 'Buscar o surtir producto en tu inventario...',
-      createProductPlaceholder: 'Ej: Cuaderno Argollado 100 Hojas',
-      defaultReceiptFooter: '¡Gracias por tu compra! Vuelve pronto.',
+      tabVender: 'Mesas y Caja',
+      tabFiados: 'Clientes',
+      tabFiadosMobile: 'Clientes',
+      tabInventario: 'Insumos y Carta',
+      tabInventarioMobile: 'Insumos',
+      fiadoMethod: '',
+      fiadoSingular: '',
+      fiadoPlural: '',
+      sizeFieldLabel: 'Unidad / Presentación',
+      sizePlaceholder: 'Ej: kg, arroba, cubeta, litro, plato',
+      providerPlaceholder: 'Ej: Plaza Paloquemao, Distribuidora Diana, Bavaria',
+      searchPlaceholder: 'Buscar plato o bebida... Ej: bandeja, churrasco, limonada, poker',
+      stockSearchPlaceholder: '¿Qué insumo vas a contar? Ej: arroz, queso, carne, pollo, aceite...',
+      createProductPlaceholder: 'Ej: Arroz Blanco Bulto / Pechuga de Pollo',
+      defaultReceiptFooter: '¡Gracias por visitarnos! Te esperamos pronto de vuelta.',
     },
   },
 };
@@ -223,7 +222,6 @@ export const VERTICAL_LIST: VerticalMeta[] = [
   BUSINESS_VERTICALS.moda,
   BUSINESS_VERTICALS.comidas_rapidas,
   BUSINESS_VERTICALS.restaurante,
-  BUSINESS_VERTICALS.general,
 ];
 
 export function resolveVertical(rubro?: string | null): BusinessVertical {
@@ -231,8 +229,7 @@ export function resolveVertical(rubro?: string | null): BusinessVertical {
     rubro === 'tienda' ||
     rubro === 'moda' ||
     rubro === 'comidas_rapidas' ||
-    rubro === 'restaurante' ||
-    rubro === 'general'
+    rubro === 'restaurante'
   ) {
     return rubro;
   }

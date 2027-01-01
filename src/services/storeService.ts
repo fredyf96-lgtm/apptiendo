@@ -18,6 +18,7 @@ import type {
   CartItem,
   CierreCaja,
   Cliente,
+  InventoryItemType,
   MetodoPago,
   OperadorRol,
   PerfilAcceso,
@@ -83,21 +84,27 @@ export async function saveTiendaConfig(
   }
 }
 
+export interface InventoryItemInput {
+  id?: string;
+  codigo: string;
+  nombre: string;
+  marca: string;
+  proveedor?: string;
+  tipoItem?: InventoryItemType;
+  talla?: string;
+  color?: string;
+  categoria: string;
+  tamano: string;
+  precioVenta: number;
+  precioCosto: number;
+  stock: number;
+  stockMinimo: number;
+  ventasTotales?: number;
+}
+
 export async function saveInventoryItem(
   uid: string,
-  item: {
-    id?: string;
-    codigo: string;
-    nombre: string;
-    marca: string;
-    categoria: string;
-    tamano: string;
-    precioVenta: number;
-    precioCosto: number;
-    stock: number;
-    stockMinimo: number;
-    ventasTotales?: number;
-  }
+  item: InventoryItemInput
 ): Promise<string> {
   const now = new Date().toISOString();
   const basePayload = {
@@ -105,6 +112,10 @@ export async function saveInventoryItem(
     codigo: (item.codigo || `M-${Date.now().toString().slice(-6)}`).trim().slice(0, 40),
     nombre: item.nombre.trim().slice(0, 160),
     marca: (item.marca || 'Genérica').trim().slice(0, 80),
+    proveedor: (item.proveedor || '').trim().slice(0, 80),
+    ...(item.tipoItem ? { tipoItem: item.tipoItem } : {}),
+    ...(item.talla !== undefined ? { talla: item.talla.trim().slice(0, 24) } : {}),
+    ...(item.color !== undefined ? { color: item.color.trim().slice(0, 32) } : {}),
     categoria: (item.categoria || 'ABARROTES').trim().slice(0, 60),
     tamano: (item.tamano || '').trim().slice(0, 60),
     precioVenta: Math.max(0, Math.round(Number(item.precioVenta) || 0)),
@@ -134,6 +145,47 @@ export async function saveInventoryItem(
       item.id ? OperationType.UPDATE : OperationType.CREATE,
       item.id ? `inventario/${item.id}` : 'inventario'
     );
+  }
+}
+
+export async function saveInventoryBatch(
+  uid: string,
+  items: InventoryItemInput[]
+): Promise<void> {
+  if (items.length === 0) return;
+  const now = new Date().toISOString();
+  const batch = writeBatch(db);
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const ref = item.id ? doc(db, 'inventario', item.id) : doc(collection(db, 'inventario'));
+    const payload = {
+      ownerId: uid,
+      codigo: (item.codigo || `M-${Date.now().toString().slice(-5)}${i}`).trim().slice(0, 40),
+      nombre: item.nombre.trim().slice(0, 160),
+      marca: (item.marca || 'Genérica').trim().slice(0, 80),
+      proveedor: (item.proveedor || '').trim().slice(0, 80),
+      ...(item.tipoItem ? { tipoItem: item.tipoItem } : {}),
+      ...(item.talla !== undefined ? { talla: item.talla.trim().slice(0, 24) } : {}),
+      ...(item.color !== undefined ? { color: item.color.trim().slice(0, 32) } : {}),
+      categoria: (item.categoria || 'PIJAMAS').trim().slice(0, 60),
+      tamano: (item.tamano || '').trim().slice(0, 60),
+      precioVenta: Math.max(0, Math.round(Number(item.precioVenta) || 0)),
+      precioCosto: Math.max(0, Math.round(Number(item.precioCosto) || 0)),
+      stock: Math.max(0, Math.round(Number(item.stock) || 0)),
+      stockMinimo: Math.max(0, Math.round(Number(item.stockMinimo) || 2)),
+      ventasTotales: Math.max(0, Math.round(Number(item.ventasTotales) || 0)),
+      updatedAt: now,
+    };
+    if (item.id) {
+      batch.update(ref, payload);
+    } else {
+      batch.set(ref, payload);
+    }
+  }
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'inventario');
   }
 }
 
@@ -219,6 +271,13 @@ export interface RegisterSaleResult {
   total: number;
 }
 
+export interface RegisterSepareInput {
+  productoResumen?: string;
+  abonoInicial: number;
+  metodoAbono: 'efectivo' | 'transferencia';
+  fechaCompromiso: string;
+}
+
 export async function registerSale(params: {
   uid: string;
   cart: CartItem[];
@@ -230,6 +289,7 @@ export async function registerSale(params: {
   customerNameInput: string;
   whatsappEnviado: boolean;
   nota?: string;
+  separeInfo?: RegisterSepareInput;
   operadorNombre?: string;
   operadorRol?: OperadorRol;
 }): Promise<RegisterSaleResult> {
@@ -244,6 +304,7 @@ export async function registerSale(params: {
     customerNameInput,
     whatsappEnviado,
     nota = '',
+    separeInfo,
     operadorNombre = 'Dueño',
     operadorRol = 'dueno',
   } = params;
@@ -294,6 +355,9 @@ export async function registerSale(params: {
         codigo: item.codigo.slice(0, 40),
         nombre: item.nombre.slice(0, 160),
         marca: (item.marca || 'Genérica').slice(0, 80),
+        proveedor: (item.proveedor || '').slice(0, 80),
+        ...(item.talla ? { talla: item.talla.slice(0, 24) } : {}),
+        ...(item.color ? { color: item.color.slice(0, 32) } : {}),
         categoria: (item.categoria || 'ABARROTES').slice(0, 60),
         tamano: (item.tamano || '').slice(0, 60),
         precioVenta: unitPrice,
@@ -305,9 +369,16 @@ export async function registerSale(params: {
       });
     }
 
+    const resolvedMarca = (existingInv?.marca || item.marca || '').trim().slice(0, 80);
+    const resolvedProveedor = (existingInv?.proveedor || item.proveedor || '').trim().slice(0, 80);
+    const resolvedTalla = (existingInv?.talla || item.talla || '').trim().slice(0, 24);
+
     ventaItems.push({
       codigo: item.codigo.slice(0, 40),
       nombre: item.nombre.slice(0, 160),
+      ...(resolvedMarca ? { marca: resolvedMarca } : {}),
+      ...(resolvedProveedor ? { proveedor: resolvedProveedor } : {}),
+      ...(resolvedTalla ? { talla: resolvedTalla } : {}),
       cantidad: qty,
       precioUnitario: unitPrice,
       costoUnitario: unitCost,
@@ -318,26 +389,49 @@ export async function registerSale(params: {
 
   let resolvedClienteId = existingCustomer?.id || '';
   let saldoFiadoActual: number | undefined;
+  const isStructuredSepare = Boolean(metodoPago === 'fiado' && separeInfo);
+  const abonoInicial = isStructuredSepare
+    ? Math.min(total, Math.max(0, Math.round(separeInfo!.abonoInicial || 0)))
+    : 0;
+  const netDebtAdded = metodoPago === 'fiado' ? Math.max(0, total - abonoInicial) : 0;
+  const separeProdLabel = isStructuredSepare
+    ? (
+        separeInfo?.productoResumen?.trim() ||
+        ventaItems.map((i) => `${i.cantidad}x ${i.nombre}`).join(', ')
+      ).slice(0, 200)
+    : '';
+  const separeFecha = isStructuredSepare
+    ? (separeInfo?.fechaCompromiso || '').trim().slice(0, 40)
+    : '';
 
   if (metodoPago === 'fiado' || cleanPhone.length >= 7) {
     if (existingCustomer) {
       resolvedClienteId = existingCustomer.id;
       const nextSaldo =
         metodoPago === 'fiado'
-          ? existingCustomer.saldoDeuda + total
+          ? existingCustomer.saldoDeuda + netDebtAdded
           : existingCustomer.saldoDeuda;
       if (metodoPago === 'fiado') {
         saldoFiadoActual = nextSaldo;
         batch.update(doc(db, 'clientes', existingCustomer.id), {
           saldoDeuda: nextSaldo,
           ultimoFiadoAt: now,
+          ...(abonoInicial > 0 ? { ultimoAbonoAt: now } : {}),
+          ...(isStructuredSepare
+            ? {
+                separeProducto: separeProdLabel,
+                separeTotal: total,
+                separeAbonado: abonoInicial,
+                separeFechaCompromiso: separeFecha,
+              }
+            : {}),
           updatedAt: now,
         });
       }
     } else if (cleanPhone.length >= 7) {
       const newClienteRef = doc(collection(db, 'clientes'));
       resolvedClienteId = newClienteRef.id;
-      const initialDebt = metodoPago === 'fiado' ? total : 0;
+      const initialDebt = metodoPago === 'fiado' ? netDebtAdded : 0;
       if (metodoPago === 'fiado') {
         saldoFiadoActual = initialDebt;
       }
@@ -346,12 +440,20 @@ export async function registerSale(params: {
         nombre: resolvedCustomerName,
         whatsapp: cleanPhone.slice(0, 20),
         apodoDireccion: '',
-        limiteFiado: 150000,
+        limiteFiado: isStructuredSepare ? Math.max(300000, total) : 150000,
         saldoDeuda: initialDebt,
         ultimoFiadoAt: metodoPago === 'fiado' ? now : '',
-        ultimoAbonoAt: '',
+        ultimoAbonoAt: abonoInicial > 0 ? now : '',
         ultimoCobroWhatsappAt: '',
         aceptaPromos: true,
+        ...(isStructuredSepare
+          ? {
+              separeProducto: separeProdLabel,
+              separeTotal: total,
+              separeAbonado: abonoInicial,
+              separeFechaCompromiso: separeFecha,
+            }
+          : {}),
         updatedAt: now,
       });
     }
@@ -376,19 +478,21 @@ export async function registerSale(params: {
   });
 
   if (metodoPago === 'fiado' && resolvedClienteId) {
-    const movRef = doc(collection(db, 'movimientos_cartera'));
-    const detalle = ventaItems
-      .map((i) => `${i.cantidad}x ${i.nombre}`)
-      .join(', ')
-      .slice(0, 300);
-    batch.set(movRef, {
+    const prevDebt = existingCustomer?.saldoDeuda || 0;
+    const movFiadoRef = doc(collection(db, 'movimientos_cartera'));
+    const detalleBase = ventaItems.map((i) => `${i.cantidad}x ${i.nombre}`).join(', ');
+    const detalle = isStructuredSepare
+      ? `Plan Separe: ${separeProdLabel}${separeFecha ? ` · Compromiso: ${separeFecha}` : ''}`.slice(0, 300)
+      : detalleBase.slice(0, 300);
+
+    batch.set(movFiadoRef, {
       ownerId: uid,
       clienteId: resolvedClienteId,
       clienteNombre: resolvedCustomerName,
       clienteWhatsapp: cleanPhone.slice(0, 20),
       tipo: 'fiado',
       monto: total,
-      saldoResultante: saldoFiadoActual ?? total,
+      saldoResultante: prevDebt + total,
       metodo: 'fiado',
       detalle,
       ventaId: ventaRef.id,
@@ -396,6 +500,27 @@ export async function registerSale(params: {
       operadorRol,
       createdAt: now,
     });
+
+    if (abonoInicial > 0) {
+      const movAbonoRef = doc(collection(db, 'movimientos_cartera'));
+      batch.set(movAbonoRef, {
+        ownerId: uid,
+        clienteId: resolvedClienteId,
+        clienteNombre: resolvedCustomerName,
+        clienteWhatsapp: cleanPhone.slice(0, 20),
+        tipo: 'abono',
+        monto: abonoInicial,
+        saldoResultante: saldoFiadoActual ?? netDebtAdded,
+        metodo: separeInfo?.metodoAbono || 'efectivo',
+        detalle: `Abono inicial Plan Separe (${
+          separeInfo?.metodoAbono === 'transferencia' ? 'Nequi / Transf.' : 'Efectivo'
+        })`,
+        ventaId: ventaRef.id,
+        operadorNombre: safeOpName,
+        operadorRol,
+        createdAt: new Date(Date.now() + 500).toISOString(),
+      });
+    }
   }
 
   try {
@@ -434,11 +559,18 @@ export async function registerAbono(params: {
   const safeMonto = Math.max(1, Math.round(monto));
   const saldoRestante = Math.max(0, cliente.saldoDeuda - safeMonto);
   const now = new Date().toISOString();
+  const nextSepareAbonado =
+    typeof cliente.separeTotal === 'number' && cliente.separeTotal > 0
+      ? Math.min(cliente.separeTotal, (cliente.separeAbonado || 0) + safeMonto)
+      : undefined;
 
   const batch = writeBatch(db);
   batch.update(doc(db, 'clientes', cliente.id), {
     saldoDeuda: saldoRestante,
     ultimoAbonoAt: now,
+    ...(typeof nextSepareAbonado === 'number'
+      ? { separeAbonado: nextSepareAbonado }
+      : {}),
     updatedAt: now,
   });
 
@@ -454,7 +586,9 @@ export async function registerAbono(params: {
     metodo,
     detalle: (
       nota?.trim() ||
-      `Abono recibido (${metodo === 'efectivo' ? 'efectivo' : 'transferencia'})`
+      `${cliente.separeProducto ? 'Abono Plan Separe' : 'Abono recibido'} (${
+        metodo === 'efectivo' ? 'efectivo' : 'transferencia'
+      })`
     ).slice(0, 300),
     ventaId: '',
     operadorNombre: (operadorNombre || 'Dueño').trim().slice(0, 80),
@@ -475,6 +609,7 @@ export async function registerManualFiado(params: {
   cliente: Cliente;
   monto: number;
   detalle: string;
+  separeInfo?: RegisterSepareInput;
   operadorNombre?: string;
   operadorRol?: OperadorRol;
 }): Promise<{ saldoResultante: number; createdAt: string }> {
@@ -483,17 +618,32 @@ export async function registerManualFiado(params: {
     cliente,
     monto,
     detalle,
+    separeInfo,
     operadorNombre = 'Dueño',
     operadorRol = 'dueno',
   } = params;
   const safeMonto = Math.max(1, Math.round(monto));
-  const saldoResultante = cliente.saldoDeuda + safeMonto;
+  const abonoInicial = separeInfo
+    ? Math.min(safeMonto, Math.max(0, Math.round(separeInfo.abonoInicial || 0)))
+    : 0;
+  const netAdded = Math.max(0, safeMonto - abonoInicial);
+  const saldoResultante = cliente.saldoDeuda + netAdded;
   const now = new Date().toISOString();
+  const safeOpName = (operadorNombre || 'Dueño').trim().slice(0, 80);
 
   const batch = writeBatch(db);
   batch.update(doc(db, 'clientes', cliente.id), {
     saldoDeuda: saldoResultante,
     ultimoFiadoAt: now,
+    ...(abonoInicial > 0 ? { ultimoAbonoAt: now } : {}),
+    ...(separeInfo
+      ? {
+          separeProducto: (separeInfo.productoResumen || detalle).trim().slice(0, 200),
+          separeTotal: safeMonto,
+          separeAbonado: abonoInicial,
+          separeFechaCompromiso: (separeInfo.fechaCompromiso || '').trim().slice(0, 40),
+        }
+      : {}),
     updatedAt: now,
   });
 
@@ -505,14 +655,41 @@ export async function registerManualFiado(params: {
     clienteWhatsapp: cliente.whatsapp.slice(0, 20),
     tipo: 'fiado',
     monto: safeMonto,
-    saldoResultante,
+    saldoResultante: cliente.saldoDeuda + safeMonto,
     metodo: 'fiado',
-    detalle: (detalle.trim() || 'Fiado registrado').slice(0, 300),
+    detalle: (
+      separeInfo
+        ? `Plan Separe: ${(separeInfo.productoResumen || detalle).trim()}${
+            separeInfo.fechaCompromiso ? ` · Compromiso: ${separeInfo.fechaCompromiso}` : ''
+          }`
+        : detalle.trim() || 'Fiado registrado'
+    ).slice(0, 300),
     ventaId: '',
-    operadorNombre: (operadorNombre || 'Dueño').trim().slice(0, 80),
+    operadorNombre: safeOpName,
     operadorRol,
     createdAt: now,
   });
+
+  if (abonoInicial > 0 && separeInfo) {
+    const movAbonoRef = doc(collection(db, 'movimientos_cartera'));
+    batch.set(movAbonoRef, {
+      ownerId: uid,
+      clienteId: cliente.id,
+      clienteNombre: cliente.nombre.slice(0, 100),
+      clienteWhatsapp: cliente.whatsapp.slice(0, 20),
+      tipo: 'abono',
+      monto: abonoInicial,
+      saldoResultante,
+      metodo: separeInfo.metodoAbono || 'efectivo',
+      detalle: `Abono inicial Plan Separe (${
+        separeInfo.metodoAbono === 'transferencia' ? 'Nequi / Transf.' : 'Efectivo'
+      })`,
+      ventaId: '',
+      operadorNombre: safeOpName,
+      operadorRol,
+      createdAt: new Date(Date.now() + 500).toISOString(),
+    });
+  }
 
   try {
     await batch.commit();

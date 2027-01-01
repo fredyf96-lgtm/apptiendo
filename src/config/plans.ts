@@ -24,8 +24,8 @@ export const PLANS: Record<PlanTier, PlanMeta> = {
     tagline: 'Todo para ordenar ventas, inventario y fiados por WhatsApp',
     precioSugerido: '$29.900 / mes',
     features: [
-      'POS rápido con Top 9 más vendidos y tarjetas en 3 clics (20.000 productos)',
-      'Descuento automático de inventario y surtido rápido con confirmación de precio',
+      'POS rápido con Top 6 más vendidos y tarjetas en 3 clics (20.000 productos)',
+      'Descuento automático de inventario, conteo rápido y sugerencias de surtido',
       'Libreta de fiados con comprobantes, Ley 1581 y base automática de clientes',
       'Perfiles Dueño/Cajero, cierre de caja por WhatsApp y reporte PDF (Día/Semana/Mes)',
     ],

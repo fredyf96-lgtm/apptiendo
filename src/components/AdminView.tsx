@@ -337,7 +337,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       }
       lines.push('');
       lines.push(
-        'Toca *Entrar → Ingreso Tienda*, escribe tu usuario y clave, ¡y listo para facturar, anotar fiados, surtir stock y enviar tu Cierre de Caja al dueño!'
+        'Toca *Entrar → Ingreso Tienda*, escribe tu usuario y clave, ¡y listo para facturar, anotar fiados, contar inventario y enviar tu Cierre de Caja al dueño!'
       );
       return lines.join('\n');
     }
@@ -384,7 +384,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         <div className="panel-body">
           <div className="admin-vertical-strip">
             <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--ink-secondary)', marginBottom: 6 }}>
-              5 Perfiles de Negocio disponibles (toca uno para simular en vivo):
+              4 Perfiles de Negocio disponibles (toca uno para simular en vivo):
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
               {VERTICAL_LIST.map((v) => (

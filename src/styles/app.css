@@ -5290,3 +5290,745 @@ body,
   gap: 6px;
   flex-wrap: wrap;
 }
+
+/* =========================================================
+   Proud Store Identity Header (Desktop & Mobile Prominence)
+   ========================================================= */
+
+.store-hero-bar {
+  background: linear-gradient(135deg, #f4fbf7 0%, #ffffff 62%, #edf8f2 100%);
+  border-bottom: 1px solid rgba(15, 61, 46, 0.1);
+}
+
+.store-hero-inner {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.store-hero-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.store-hero-emblem {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  flex-shrink: 0;
+  background: linear-gradient(145deg, #0f3d2e 0%, #166534 100%);
+  box-shadow: 0 4px 12px rgba(15, 61, 46, 0.22);
+  display: grid;
+  place-items: center;
+}
+
+.store-hero-emoji {
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+.store-hero-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.store-hero-kicker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--brand-emerald);
+  margin-bottom: 2px;
+}
+
+.store-hero-title {
+  margin: 0;
+  font-size: 1.32rem;
+  font-weight: 900;
+  letter-spacing: -0.025em;
+  line-height: 1.16;
+  color: #0b2e22;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  word-break: break-word;
+}
+
+.store-hero-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.desktop-nav-bar {
+  background: rgba(255, 255, 255, 0.96);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.desktop-nav-bar .desktop-nav {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 6px 20px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mobile-top-nav.cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 900px) {
+  .desktop-nav-bar {
+    display: none;
+  }
+
+  .store-hero-inner {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 10px 14px 9px;
+    gap: 8px;
+  }
+
+  .store-hero-emblem {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+
+  .store-hero-emoji {
+    font-size: 1.15rem;
+  }
+
+  .store-hero-title {
+    font-size: 1.12rem;
+    line-height: 1.18;
+  }
+
+  .store-hero-controls {
+    justify-content: space-between;
+    padding-top: 6px;
+    border-top: 1px dashed rgba(15, 61, 46, 0.12);
+    gap: 6px;
+  }
+}
+
+/* =========================================================
+   Restock Suggestion Banner ("Sugerencia de surtido")
+   ========================================================= */
+
+.restock-suggestion-banner {
+  background: linear-gradient(135deg, #fff7ed 0%, #fef2f2 100%);
+  border: 1.5px solid rgba(220, 38, 38, 0.25);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.restock-suggestion-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.restock-suggestion-head strong {
+  display: block;
+  font-size: 0.86rem;
+  color: var(--crimson-ink);
+}
+
+.restock-suggestion-head span {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--ink-secondary);
+}
+
+.restock-suggestion-pills,
+.provider-low-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.suggestion-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid rgba(220, 38, 38, 0.22);
+  font-size: 0.73rem;
+  color: var(--ink-primary);
+}
+
+.provider-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eef6ff;
+  color: #1d4ed8;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+/* =========================================================
+   Moda Style + Size Matrix (Inventario & POS)
+   ========================================================= */
+
+.moda-style-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.moda-style-card {
+  border: 1.5px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  background: var(--bg-surface);
+}
+
+.moda-style-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.moda-style-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  margin-bottom: 4px;
+}
+
+.moda-style-name {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.moda-style-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.moda-style-right strong {
+  font-size: 0.96rem;
+  color: var(--brand-emerald-dark);
+}
+
+.moda-sizes-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.moda-size-box {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1.5px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.moda-size-box.low {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: #fffbeb;
+}
+
+.moda-size-info {
+  border: none;
+  background: transparent;
+  padding: 6px 10px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.moda-size-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+}
+
+.moda-size-info strong {
+  font-size: 0.84rem;
+  color: var(--ink-primary);
+}
+
+.moda-size-steppers {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border-subtle);
+}
+
+.moda-size-steppers button {
+  border: none;
+  background: #ffffff;
+  color: var(--ink-primary);
+  font-weight: 800;
+  font-size: 0.78rem;
+  padding: 2px 8px;
+  cursor: pointer;
+  flex: 1;
+}
+
+.moda-size-steppers button + button {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.moda-size-steppers button.danger {
+  color: var(--crimson-ink);
+  font-size: 0.74rem;
+}
+
+.size-matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 8px;
+}
+
+.size-matrix-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.73rem;
+  font-weight: 800;
+  color: var(--ink-secondary);
+}
+
+.size-matrix-cell .input {
+  padding: 7px 8px;
+  text-align: center;
+  font-weight: 800;
+}
+
+/* Moda POS 1-tap size cards */
+.moda-pos-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.moda-pos-card {
+  border: 1.5px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 11px 12px;
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.moda-pos-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.moda-pos-price {
+  font-weight: 900;
+  font-size: 0.94rem;
+  color: var(--brand-emerald-dark);
+}
+
+.moda-pos-name {
+  font-weight: 800;
+  font-size: 0.9rem;
+  color: var(--ink-primary);
+  line-height: 1.25;
+}
+
+.moda-pos-sub {
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+}
+
+.moda-pos-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.moda-size-tap-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 44px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.moda-size-tap-btn:hover {
+  border-color: var(--brand-emerald);
+  background: #ecfdf5;
+}
+
+.moda-size-tap-btn strong {
+  font-size: 0.8rem;
+  font-weight: 900;
+  color: var(--ink-primary);
+}
+
+.moda-size-tap-btn span {
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.moda-size-tap-btn.low {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: #fffbeb;
+}
+
+.moda-size-tap-btn.in-cart {
+  border-color: var(--brand-emerald);
+  background: var(--brand-emerald);
+}
+
+.moda-size-tap-btn.in-cart strong,
+.moda-size-tap-btn.in-cart span {
+  color: #ffffff;
+}
+
+/* =========================================================
+   Structured Plan Separe Box (POS & FiadosView)
+   ========================================================= */
+
+.separe-checkout-box,
+.separe-card-box {
+  background: #fffbeb;
+  border: 1.5px solid rgba(245, 158, 11, 0.4);
+  border-radius: 12px;
+  padding: 11px 12px;
+  margin-bottom: 12px;
+}
+
+.separe-checkout-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 900;
+  color: #92400e;
+  margin-bottom: 8px;
+}
+
+.separe-summary-line,
+.separe-card-prod {
+  font-size: 0.77rem;
+  color: #78350f;
+  margin-bottom: 8px;
+  line-height: 1.35;
+}
+
+.separe-summary-line span,
+.separe-card-prod span {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.separe-balance-row,
+.separe-card-date {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(217, 119, 6, 0.35);
+  font-size: 0.8rem;
+  color: #92400e;
+}
+
+.separe-balance-row strong {
+  font-size: 0.98rem;
+  color: #b45309;
+}
+
+.separe-card-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.separe-card-metrics div {
+  background: #ffffff;
+  border: 1px solid rgba(217, 119, 6, 0.2);
+  border-radius: 8px;
+  padding: 6px 7px;
+}
+
+.separe-card-metrics span {
+  display: block;
+  font-size: 0.66rem;
+  color: var(--ink-muted);
+  font-weight: 700;
+}
+
+.separe-card-metrics strong {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 900;
+  margin-top: 2px;
+}
+
+.separe-progress-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(217, 119, 6, 0.16);
+  overflow: hidden;
+  margin-bottom: 7px;
+}
+
+.separe-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981, #059669);
+}
+
+/* =========================================================
+   Provider & Moda Size Analytics
+   ========================================================= */
+
+.provider-analytics-list,
+.size-analytics-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.provider-row-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.provider-row-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.provider-row-name {
+  display: block;
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.provider-row-meta {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+.provider-bar-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(15, 61, 46, 0.1);
+  overflow: hidden;
+}
+
+.provider-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0f6e4f, #10b981);
+}
+
+.size-analytics-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.size-analytics-badge {
+  min-width: 68px;
+  text-align: center;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: #ecfdf5;
+  border: 1px solid rgba(15, 110, 79, 0.25);
+  color: var(--brand-emerald-dark);
+  font-size: 0.76rem;
+  font-weight: 900;
+}
+
+.size-analytics-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  margin-bottom: 4px;
+}
+
+/* =========================================================
+   Redesigned "Últimas 10 Ventas" Scannable Receipt Cards
+   ========================================================= */
+
+.recent-sales-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 12px;
+}
+
+.recent-sale-card {
+  border: 1.5px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: var(--shadow-sm);
+}
+
+.recent-sale-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.recent-sale-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.recent-sale-index {
+  font-size: 0.7rem;
+  font-weight: 900;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--ink-muted);
+}
+
+.recent-sale-date {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.recent-sale-total {
+  font-size: 1.04rem;
+  font-weight: 900;
+  color: var(--brand-emerald-dark);
+  white-space: nowrap;
+}
+
+.recent-sale-client-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+}
+
+.recent-sale-phone,
+.recent-sale-operator {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+}
+
+.recent-sale-note {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #92400e;
+  background: #fffbeb;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  border-radius: 8px;
+  padding: 5px 8px;
+}
+
+.recent-sale-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.recent-sale-item-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.73rem;
+  color: var(--ink-primary);
+}
+
+.recent-sale-item-pill em {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--ink-muted);
+  margin-left: 2px;
+}
+
+.recent-sale-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+@media (max-width: 540px) {
+  .recent-sales-grid {
+    grid-template-columns: 1fr;
+  }
+}
+

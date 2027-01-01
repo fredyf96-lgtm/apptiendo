@@ -181,7 +181,7 @@ export const OperadorModal: React.FC<OperadorModalProps> = ({
                         <div className="operador-info">
                           <strong>{c.nombre} · Cajero</strong>
                           <span>
-                            Puede facturar, cobrar fiados, surtir stock y hacer Cierre de Caja al dueño.
+                            Puede facturar, cobrar fiados, contar inventario y hacer Cierre de Caja al dueño.
                           </span>
                         </div>
                         {isActive && <span className="mora-badge ok">En turno</span>}

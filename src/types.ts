@@ -4,8 +4,11 @@ export type BusinessVertical =
   | 'tienda'
   | 'moda'
   | 'comidas_rapidas'
-  | 'restaurante'
-  | 'general';
+  | 'restaurante';
+
+export type CreditMode = 'fiado' | 'separe' | 'none';
+
+export type InventoryItemType = 'producto' | 'insumo' | 'plato';
 
 export type OperadorRol = 'dueno' | 'cajero';
 
@@ -81,6 +84,10 @@ export interface ProductoInventario {
   codigo: string;
   nombre: string;
   marca: string;
+  proveedor?: string;
+  tipoItem?: InventoryItemType;
+  talla?: string;
+  color?: string;
   categoria: string;
   tamano: string;
   precioVenta: number;
@@ -103,6 +110,11 @@ export interface Cliente {
   ultimoAbonoAt: string;
   ultimoCobroWhatsappAt: string;
   aceptaPromos?: boolean;
+  // Structured Plan Separe metadata (used in Moda, Ropa y Pijamas)
+  separeProducto?: string;
+  separeTotal?: number;
+  separeAbonado?: number;
+  separeFechaCompromiso?: string;
   updatedAt: string;
 }
 
@@ -111,6 +123,9 @@ export type MetodoPago = 'efectivo' | 'transferencia' | 'fiado';
 export interface VentaItem {
   codigo: string;
   nombre: string;
+  marca?: string;
+  proveedor?: string;
+  talla?: string;
   cantidad: number;
   precioUnitario: number;
   costoUnitario: number;
@@ -178,6 +193,9 @@ export interface CartItem {
   codigo: string;
   nombre: string;
   marca: string;
+  proveedor?: string;
+  talla?: string;
+  color?: string;
   categoria: string;
   tamano: string;
   precioUnitario: number;

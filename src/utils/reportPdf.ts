@@ -83,17 +83,29 @@ export async function generateSalesDashboardPdfBlob(
   doc.setFillColor(16, 185, 129); // Accent strip
   doc.rect(0, 34, pageW, 1.6, 'F');
 
+  // Period pill on right of header (measured first so storeName never collides)
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  const pillText = safeText(`PERIODO: ${data.periodLabel.toUpperCase()}`, 30);
+  const pillW = Math.min(68, Math.max(46, doc.getTextWidth(pillText) + 10));
+  const maxStoreW = contentW - pillW - 6;
+
   doc.setTextColor(134, 239, 172);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.text('APPTIENDO  |  DASHBOARD COMERCIAL DE VENTAS', margin, 10.5);
 
   doc.setTextColor(255, 255, 255);
-  doc.setFontSize(17);
-  doc.text(storeName, margin, 19.5);
+  let titleSize = 16.5;
+  doc.setFontSize(titleSize);
+  while (titleSize > 10.5 && doc.getTextWidth(storeName) > maxStoreW) {
+    titleSize -= 1;
+    doc.setFontSize(titleSize);
+  }
+  doc.text(storeName, margin, 19.5, { maxWidth: maxStoreW });
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.3);
   doc.setTextColor(210, 238, 224);
   const metaLine = [
     city,
@@ -102,11 +114,8 @@ export async function generateSalesDashboardPdfBlob(
   ]
     .filter(Boolean)
     .join('   ·   ');
-  doc.text(safeText(metaLine, 92), margin, 27.5);
+  doc.text(safeText(metaLine, 92), margin, 27.5, { maxWidth: contentW });
 
-  // Period pill on right of header
-  const pillText = safeText(`PERIODO: ${data.periodLabel.toUpperCase()}`, 30);
-  const pillW = Math.min(68, Math.max(46, doc.getTextWidth(pillText) + 10));
   doc.setFillColor(245, 158, 11);
   doc.roundedRect(pageW - margin - pillW, 10, pillW, 9, 4.5, 4.5, 'F');
   doc.setTextColor(19, 37, 30);
