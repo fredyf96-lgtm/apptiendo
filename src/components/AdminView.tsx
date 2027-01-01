@@ -21,8 +21,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { OperadorRol, PerfilAcceso, PlanTier } from '../types';
+import type { BusinessVertical, OperadorRol, PerfilAcceso, PlanTier } from '../types';
 import { PLANS } from '../config/plans';
+import { getVerticalMeta, resolveVertical, VERTICAL_LIST } from '../config/verticals';
 import { formatShortDateTime, formatWhatsappDisplay, normalizeWhatsappCO } from '../utils/format';
 import { openWhatsapp } from '../utils/whatsapp';
 
@@ -30,10 +31,13 @@ interface AdminViewProps {
   perfiles: PerfilAcceso[];
   previewPlan: PlanTier;
   onChangePreviewPlan: (plan: PlanTier) => void;
+  previewVertical: BusinessVertical;
+  onChangePreviewVertical: (vertical: BusinessVertical) => void;
   onSavePerfil: (data: {
     storeUid?: string;
     rol?: OperadorRol;
     tiendaOwnerId?: string;
+    rubro?: BusinessVertical;
     usuario: string;
     password?: string;
     nombreTienda: string;
@@ -58,6 +62,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
   perfiles,
   previewPlan,
   onChangePreviewPlan,
+  previewVertical,
+  onChangePreviewVertical,
   onSavePerfil,
   onUpdatePlan,
   onToggleActivo,
@@ -78,6 +84,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [nombrePropietario, setNombrePropietario] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [ciudad, setCiudad] = useState('');
+  const [rubro, setRubro] = useState<BusinessVertical>('tienda');
   const [plan, setPlan] = useState<PlanTier>('basico');
   const [activo, setActivo] = useState(true);
   const [notasAdmin, setNotasAdmin] = useState('');
@@ -163,6 +170,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setNombrePropietario('');
     setWhatsapp('');
     setCiudad('');
+    setRubro(previewVertical);
     setPlan(defaultPlan);
     setActivo(true);
     setNotasAdmin('');
@@ -181,6 +189,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setNombrePropietario(p.nombrePropietario);
     setWhatsapp(p.whatsapp);
     setCiudad(p.ciudad);
+    setRubro(resolveVertical(p.rubro));
     setPlan(p.plan);
     setActivo(p.activo);
     setNotasAdmin(p.notasAdmin);
@@ -199,6 +208,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setNombrePropietario('');
     setWhatsapp('');
     setCiudad(store.ciudad);
+    setRubro(resolveVertical(store.rubro));
     setPlan(store.plan);
     setActivo(true);
     setNotasAdmin('');
@@ -217,6 +227,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setNombrePropietario(cashier.nombrePropietario);
     setWhatsapp(cashier.whatsapp);
     setCiudad(store.ciudad);
+    setRubro(resolveVertical(store.rubro));
     setPlan(store.plan);
     setActivo(cashier.activo);
     setNotasAdmin(cashier.notasAdmin);
@@ -255,12 +266,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
       modalRole === 'cajero' && parentStore ? parentStore.nombreTienda : nombreTienda.trim();
     const resolvedPlan = modalRole === 'cajero' && parentStore ? parentStore.plan : plan;
     const resolvedCity = modalRole === 'cajero' && parentStore ? parentStore.ciudad : ciudad.trim();
+    const resolvedRubro: BusinessVertical =
+      modalRole === 'cajero' && parentStore ? resolveVertical(parentStore.rubro) : rubro;
 
     setSaving(true);
     const res = await onSavePerfil({
       storeUid: isEdit ? editUid : undefined,
       rol: modalRole,
       tiendaOwnerId: modalRole === 'cajero' && parentStore ? parentStore.id : undefined,
+      rubro: resolvedRubro,
       usuario: usuario.trim(),
       password: password.trim(),
       nombreTienda: resolvedStoreName,
@@ -368,6 +382,26 @@ export const AdminView: React.FC<AdminViewProps> = ({
         </div>
 
         <div className="panel-body">
+          <div className="admin-vertical-strip">
+            <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--ink-secondary)', marginBottom: 6 }}>
+              5 Perfiles de Negocio disponibles (toca uno para simular en vivo):
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {VERTICAL_LIST.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  className={`chip ${previewVertical === v.id ? 'active' : ''}`}
+                  style={{ fontSize: '0.78rem', padding: '6px 11px' }}
+                  onClick={() => onChangePreviewVertical(v.id)}
+                  title={v.descripcion}
+                >
+                  {v.emoji} {v.nombreCorto}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="plans-showcase-grid">
             {(['basico', 'pro', 'top'] as PlanTier[]).map((tier) => {
               const meta = PLANS[tier];
@@ -515,12 +549,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <tbody>
                   {filteredStores.map((p) => {
                     const linkedCashiers = cashiersByStore.get(p.id) || [];
+                    const storeVert = getVerticalMeta(p.rubro);
                     return (
                       <React.Fragment key={p.id}>
                         <tr>
                           <td>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                               <strong style={{ fontWeight: 800 }}>{p.nombreTienda}</strong>
+                              <span className="admin-role-pill count" title={storeVert.nombre}>
+                                {storeVert.emoji} {storeVert.nombreCorto}
+                              </span>
                               <span className="admin-role-pill dueno">
                                 <ShieldCheck size={11} />
                                 Dueño
@@ -964,34 +1002,56 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </div>
 
                 {modalRole === 'dueno' && (
-                  <div className="field">
-                    <label>Plan asignado</label>
-                    <div className="method-grid" style={{ margin: '4px 0 0' }}>
-                      {(['basico', 'pro', 'top'] as PlanTier[]).map((t) => (
-                        <button
-                          key={t}
-                          type="button"
-                          className={`method-btn ${
-                            t === 'basico'
-                              ? 'efectivo'
-                              : t === 'pro'
-                              ? 'transferencia'
-                              : 'fiado'
-                          } ${plan === t ? 'active' : ''}`}
-                          onClick={() => setPlan(t)}
-                        >
-                          <strong>{PLANS[t].badge}</strong>
-                          <span style={{ fontSize: '0.68rem', fontWeight: 500 }}>
-                            {t === 'basico'
-                              ? 'POS + Fiados'
-                              : t === 'pro'
-                              ? '+ Reportes Pro'
-                              : '+ Coach IA'}
-                          </span>
-                        </button>
-                      ))}
+                  <>
+                    <div className="field">
+                      <label>Tipo de negocio (Perfil comercial)</label>
+                      <div className="vertical-picker-grid">
+                        {VERTICAL_LIST.map((v) => (
+                          <button
+                            key={v.id}
+                            type="button"
+                            className={`vertical-pick-btn ${rubro === v.id ? 'active' : ''}`}
+                            onClick={() => setRubro(v.id)}
+                          >
+                            <span style={{ fontSize: '1.05rem' }}>{v.emoji}</span>
+                            <strong>{v.nombreCorto}</strong>
+                          </button>
+                        ))}
+                      </div>
+                      <small style={{ display: 'block', marginTop: 4, fontSize: '0.73rem', color: 'var(--ink-muted)' }}>
+                        {getVerticalMeta(rubro).descripcion}
+                      </small>
                     </div>
-                  </div>
+
+                    <div className="field">
+                      <label>Plan asignado</label>
+                      <div className="method-grid" style={{ margin: '4px 0 0' }}>
+                        {(['basico', 'pro', 'top'] as PlanTier[]).map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            className={`method-btn ${
+                              t === 'basico'
+                                ? 'efectivo'
+                                : t === 'pro'
+                                ? 'transferencia'
+                                : 'fiado'
+                            } ${plan === t ? 'active' : ''}`}
+                            onClick={() => setPlan(t)}
+                          >
+                            <strong>{PLANS[t].badge}</strong>
+                            <span style={{ fontSize: '0.68rem', fontWeight: 500 }}>
+                              {t === 'basico'
+                                ? 'POS + Fiados'
+                                : t === 'pro'
+                                ? '+ Reportes Pro'
+                                : '+ Coach IA'}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
                 )}
 
                 <div className="field" style={{ marginTop: 10 }}>

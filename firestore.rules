@@ -183,6 +183,10 @@ service cloud.firestore {
         && email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$');
     }
 
+    function isValidRubro(val) {
+      return val in ['tienda', 'moda', 'comidas_rapidas', 'restaurante', 'general'];
+    }
+
     function isValidPerfilAcceso(data, storeUid, requireParentExists) {
       return data.keys().hasAll([
           'uid', 'usuario', 'authEmail', 'nombreTienda', 'nombrePropietario',
@@ -190,7 +194,7 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'uid', 'usuario', 'authEmail', 'rol', 'tiendaOwnerId',
+          'uid', 'usuario', 'authEmail', 'rol', 'tiendaOwnerId', 'rubro',
           'nombreTienda', 'nombrePropietario',
           'whatsapp', 'ciudad', 'plan', 'activo', 'creadoPor',
           'createdAt', 'updatedAt'
@@ -200,6 +204,7 @@ service cloud.firestore {
         && isBoundedString(data.usuario, 3, 100)
         && isValidEmail(data.authEmail)
         && (!('rol' in data) || data.rol in ['dueno', 'cajero'])
+        && (!('rubro' in data) || isValidRubro(data.rubro))
         && (
           (('rol' in data) && data.rol == 'cajero')
             ? (('tiendaOwnerId' in data)
@@ -276,11 +281,12 @@ service cloud.firestore {
           'ciudad', 'metaDiaria', 'mensajePieRecibo', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'nombreNegocio', 'nombrePropietario', 'whatsappTienda',
+          'ownerId', 'rubro', 'nombreNegocio', 'nombrePropietario', 'whatsappTienda',
           'whatsappDueno', 'pinDueno', 'cajeros',
           'ciudad', 'metaDiaria', 'mensajePieRecibo', 'updatedAt'
         ])
         && isBoundedString(data.ownerId, 1, 128)
+        && (!('rubro' in data) || isValidRubro(data.rubro))
         && isBoundedString(data.nombreNegocio, 1, 100)
         && isBoundedString(data.nombrePropietario, 0, 100)
         && isOptionalDigits(data.whatsappTienda, 20)

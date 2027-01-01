@@ -38,6 +38,7 @@ import {
   signInWithGoogle,
 } from './firebase';
 import type {
+  BusinessVertical,
   CartItem,
   CatalogProduct,
   CatalogStats,
@@ -58,6 +59,11 @@ import {
   isAdminEmail,
   PLANS,
 } from './config/plans';
+import {
+  getVerticalMeta,
+  resolveVertical,
+  VERTICAL_LIST,
+} from './config/verticals';
 import {
   adjustInventoryStock,
   deleteInventoryItem,
@@ -136,6 +142,7 @@ export function App() {
   const [allProfilesRaw, setAllProfilesRaw] = useState<PerfilAcceso[]>([]);
   const [adminNotesMap, setAdminNotesMap] = useState<Record<string, string>>({});
   const [adminPreviewPlan, setAdminPreviewPlan] = useState<PlanTier>('top');
+  const [adminPreviewVertical, setAdminPreviewVertical] = useState<BusinessVertical>('tienda');
 
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showPitchModal, setShowPitchModal] = useState(false);
@@ -179,6 +186,16 @@ export function App() {
     if (myAccessProfile?.plan) return myAccessProfile.plan;
     return 'basico';
   }, [isAdmin, adminPreviewPlan, myAccessProfile]);
+
+  const effectiveVertical: BusinessVertical = useMemo(() => {
+    if (isAdmin) return adminPreviewVertical;
+    return resolveVertical(myAccessProfile?.rubro || tienda.rubro);
+  }, [isAdmin, adminPreviewVertical, myAccessProfile?.rubro, tienda.rubro]);
+
+  const verticalMeta = useMemo(
+    () => getVerticalMeta(effectiveVertical),
+    [effectiveVertical]
+  );
 
   const isLicensePaused = Boolean(
     user &&
@@ -655,6 +672,7 @@ export function App() {
     whatsappInput: string;
     customerNameInput: string;
     sendWhatsapp: boolean;
+    nota?: string;
   }) {
     const u = await ensureSignedIn();
     if (!u) return { ok: false };
@@ -671,6 +689,7 @@ export function App() {
         whatsappInput: payload.whatsappInput,
         customerNameInput: payload.customerNameInput,
         whatsappEnviado: payload.sendWhatsapp,
+        nota: payload.nota || '',
         operadorNombre: operador.nombre,
         operadorRol: isCashierAccount ? 'cajero' : operador.rol,
       });
@@ -876,6 +895,7 @@ export function App() {
     storeUid?: string;
     rol?: 'dueno' | 'cajero';
     tiendaOwnerId?: string;
+    rubro?: BusinessVertical;
     usuario: string;
     password?: string;
     nombreTienda: string;
@@ -898,14 +918,15 @@ export function App() {
         linkedCashierIds,
       });
       const isCashier = data.rol === 'cajero';
+      const vMeta = getVerticalMeta(resolveVertical(data.rubro));
       showToast(
         data.isEdit
           ? isCashier
             ? `Cajero ${data.nombrePropietario || data.usuario} actualizado`
-            : `Tienda ${data.nombreTienda} actualizada`
+            : `${data.nombreTienda} (${vMeta.nombreCorto}) actualizada`
           : isCashier
           ? `Cajero ${data.nombrePropietario || data.usuario} creado para ${data.nombreTienda}`
-          : `Acceso creado para ${data.nombreTienda} (${PLANS[data.plan].badge})`
+          : `Acceso creado para ${data.nombreTienda} (${vMeta.emoji} ${vMeta.nombreCorto} · ${PLANS[data.plan].badge})`
       );
       return { ok: true, usuario: created.usuario };
     } catch (err: unknown) {
@@ -963,12 +984,16 @@ export function App() {
     }
   }
 
-  async function handleLoadDemoData() {
+  async function handleLoadDemoData(overrideVertical?: BusinessVertical) {
     if (!user || !isAdmin) return;
+    const targetVertical = overrideVertical || adminPreviewVertical;
+    const vMeta = getVerticalMeta(targetVertical);
     setLoadingDemo(true);
     try {
-      await seedAdminDemoStore(user.uid);
-      showToast('¡Demo de 15 días cargada! 32 productos, ~100 ventas y 9 vecinos en cartera.');
+      await seedAdminDemoStore(user.uid, targetVertical);
+      showToast(
+        `¡Demo de 15 días cargada para ${vMeta.emoji} ${vMeta.nombre}! Productos, ventas y clientes listos.`
+      );
     } catch {
       showToast('No se pudo cargar la tienda demo.');
     } finally {
@@ -1070,7 +1095,7 @@ export function App() {
               onClick={() => setActiveTab('vender')}
             >
               <ShoppingBag size={16} />
-              Facturar
+              {verticalMeta.labels.tabVender}
             </button>
             <button
               type="button"
@@ -1078,7 +1103,7 @@ export function App() {
               onClick={() => setActiveTab('fiados')}
             >
               <BookOpenCheck size={16} />
-              Fiados
+              {verticalMeta.labels.tabFiados}
               {quickStats.deudoresCount > 0 && (
                 <span className="nav-badge">{quickStats.deudoresCount}</span>
               )}
@@ -1089,7 +1114,7 @@ export function App() {
               onClick={() => setActiveTab('inventario')}
             >
               <Boxes size={16} />
-              Inventario
+              {verticalMeta.labels.tabInventario}
             </button>
             {isOwnerMode && (
               <button
@@ -1200,7 +1225,7 @@ export function App() {
             onClick={() => setActiveTab('vender')}
           >
             <ShoppingBag size={15} />
-            <span>Facturar</span>
+            <span>{verticalMeta.labels.tabVender}</span>
           </button>
           <button
             type="button"
@@ -1209,7 +1234,8 @@ export function App() {
           >
             <BookOpenCheck size={15} />
             <span>
-              Fiados{quickStats.deudoresCount > 0 ? ` (${quickStats.deudoresCount})` : ''}
+              {verticalMeta.labels.tabFiadosMobile}
+              {quickStats.deudoresCount > 0 ? ` (${quickStats.deudoresCount})` : ''}
             </span>
           </button>
           <button
@@ -1218,7 +1244,7 @@ export function App() {
             onClick={() => setActiveTab('inventario')}
           >
             <Boxes size={15} />
-            <span>Stock</span>
+            <span>{verticalMeta.labels.tabInventarioMobile}</span>
           </button>
           {isOwnerMode && (
             <button
@@ -1279,9 +1305,26 @@ export function App() {
             <div className="admin-demo-inner">
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
                 <ShieldCheck size={15} />
-                Modo Admin · Demo en vivo:
+                Modo Admin · Demo:
               </span>
               <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                <select
+                  aria-label="Tipo de negocio en vista demo"
+                  className="demo-vertical-select"
+                  value={adminPreviewVertical}
+                  onChange={(e) => {
+                    const next = e.target.value as BusinessVertical;
+                    setAdminPreviewVertical(next);
+                    const vm = getVerticalMeta(next);
+                    showToast(`Perfil demo cambiado a ${vm.emoji} ${vm.nombre}`);
+                  }}
+                >
+                  {VERTICAL_LIST.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.emoji} {v.nombreCorto}
+                    </option>
+                  ))}
+                </select>
                 {(['basico', 'pro', 'top'] as PlanTier[]).map((t) => (
                   <button
                     key={t}
@@ -1299,23 +1342,23 @@ export function App() {
                 >
                   Presentar Planes
                 </button>
-                {ventas.length === 0 && inventario.length === 0 ? (
-                  <button
-                    type="button"
-                    className="demo-tier-btn manage"
-                    disabled={loadingDemo}
-                    onClick={handleLoadDemoData}
-                  >
-                    {loadingDemo ? 'Cargando...' : '✨ Cargar Demo'}
-                  </button>
-                ) : (
+                <button
+                  type="button"
+                  className="demo-tier-btn manage"
+                  disabled={loadingDemo}
+                  onClick={() => handleLoadDemoData(adminPreviewVertical)}
+                  title={`Cargar datos demo de 15 días para ${verticalMeta.nombre}`}
+                >
+                  {loadingDemo ? 'Cargando...' : `✨ Demo ${verticalMeta.nombreCorto}`}
+                </button>
+                {(ventas.length > 0 || inventario.length > 0) && (
                   <button
                     type="button"
                     className="demo-tier-btn"
                     disabled={loadingDemo}
                     onClick={handleClearDemoData}
                   >
-                    {loadingDemo ? 'Limpiando...' : 'Limpiar Demo'}
+                    {loadingDemo ? 'Limpiando...' : 'Limpiar'}
                   </button>
                 )}
               </div>
@@ -1394,6 +1437,7 @@ export function App() {
           <>
             {activeTab === 'vender' && (
               <PosView
+                vertical={effectiveVertical}
                 tienda={resolvedTienda}
                 inventario={inventario}
                 ventas={ventas}
@@ -1403,13 +1447,14 @@ export function App() {
                 onCompleteSale={handleCompleteSale}
                 savingSale={savingSale}
                 operadorNombre={operador.nombre}
+                onNotify={(msg) => showToast(msg)}
               />
             )}
 
             {activeTab === 'fiados' && (
               <div>
                 {isOwnerMode && (
-                  <div className="clientes-subnav" role="tablist" aria-label="Fiados y Base de Clientes">
+                  <div className="clientes-subnav" role="tablist" aria-label="Cartera y Base de Clientes">
                     <button
                       type="button"
                       role="tab"
@@ -1418,7 +1463,7 @@ export function App() {
                       onClick={() => setFiadosSubTab('libreta')}
                     >
                       <BookOpenCheck size={16} />
-                      Libreta de Fiados ({quickStats.deudoresCount})
+                      Libreta de {verticalMeta.labels.tabFiados} ({quickStats.deudoresCount})
                     </button>
                     <button
                       type="button"
@@ -1435,6 +1480,7 @@ export function App() {
 
                 {!isOwnerMode || fiadosSubTab === 'libreta' ? (
                   <FiadosView
+                    vertical={effectiveVertical}
                     tienda={resolvedTienda}
                     clientes={clientes}
                     movimientos={movimientos}
@@ -1458,6 +1504,7 @@ export function App() {
 
             {activeTab === 'inventario' && (
               <InventarioView
+                vertical={effectiveVertical}
                 inventario={inventario}
                 catalogStats={catalogStats}
                 onSaveItem={handleSaveInventoryItem}
@@ -1491,6 +1538,12 @@ export function App() {
                   setAdminPreviewPlan(p);
                   showToast(`Vista comercial cambiada a ${PLANS[p].nombre}`);
                 }}
+                previewVertical={adminPreviewVertical}
+                onChangePreviewVertical={(v) => {
+                  setAdminPreviewVertical(v);
+                  const vm = getVerticalMeta(v);
+                  showToast(`Perfil demo cambiado a ${vm.emoji} ${vm.nombre}`);
+                }}
                 onSavePerfil={handleSavePerfil}
                 onUpdatePlan={handleUpdatePerfilPlan}
                 onToggleActivo={handleTogglePerfilActivo}
@@ -1520,7 +1573,7 @@ export function App() {
           onLaunchPlanDemo={handleLaunchPlanDemo}
           hasDemoData={ventas.length > 0 || inventario.length > 0}
           loadingDemo={loadingDemo}
-          onLoadDemoData={handleLoadDemoData}
+          onLoadDemoData={() => handleLoadDemoData(adminPreviewVertical)}
         />
       )}
 

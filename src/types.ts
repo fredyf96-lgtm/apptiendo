@@ -1,5 +1,12 @@
 export type PlanTier = 'basico' | 'pro' | 'top';
 
+export type BusinessVertical =
+  | 'tienda'
+  | 'moda'
+  | 'comidas_rapidas'
+  | 'restaurante'
+  | 'general';
+
 export type OperadorRol = 'dueno' | 'cajero';
 
 export interface CajeroPerfil {
@@ -21,6 +28,7 @@ export interface PerfilAcceso {
   authEmail: string; // Normalized Firebase Auth email
   rol?: OperadorRol; // 'dueno' (default for legacy docs) or 'cajero'
   tiendaOwnerId?: string; // Parent store owner UID when rol === 'cajero'
+  rubro?: BusinessVertical; // Business vertical (defaults to 'tienda' for legacy docs)
   nombreTienda: string;
   nombrePropietario: string; // Owner name (or Cashier name when rol === 'cajero')
   whatsapp: string;
@@ -54,6 +62,7 @@ export interface CatalogStats {
 
 export interface TiendaConfig {
   ownerId: string;
+  rubro?: BusinessVertical;
   nombreNegocio: string;
   nombrePropietario: string;
   whatsappTienda: string;

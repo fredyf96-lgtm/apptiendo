@@ -8,6 +8,118 @@ import {
   type DocumentReference,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import type { BusinessVertical } from '../types';
+
+interface DemoProductSeed {
+  codigo: string;
+  nombre: string;
+  marca: string;
+  categoria: string;
+  tamano: string;
+  precioVenta: number;
+  precioCosto: number;
+  stock: number;
+  stockMinimo: number;
+}
+
+const VERTICAL_DEMO_CONFIG: Record<
+  Exclude<BusinessVertical, 'tienda'>,
+  {
+    nombreNegocio: string;
+    metaDiaria: number;
+    mensajePieRecibo: string;
+    products: DemoProductSeed[];
+  }
+> = {
+  moda: {
+    nombreNegocio: 'Boutique Dulce Sueño · Ropa y Pijamas',
+    metaDiaria: 850000,
+    mensajePieRecibo: '¡Gracias por tu compra! Cambios con etiqueta en los próximos 8 días.',
+    products: [
+      { codigo: 'M-PIJ01', nombre: 'Pijama Satín 2 Piezas Corta', marca: 'Dulce Sueño', categoria: 'PIJAMAS', tamano: 'Talla M · Rosado', precioVenta: 58000, precioCosto: 34000, stock: 9, stockMinimo: 3 },
+      { codigo: 'M-PIJ02', nombre: 'Pijama Satín 2 Piezas Larga', marca: 'Dulce Sueño', categoria: 'PIJAMAS', tamano: 'Talla L · Vino Tinto', precioVenta: 68000, precioCosto: 40000, stock: 6, stockMinimo: 3 },
+      { codigo: 'M-PIJ03', nombre: 'Pijama Algodón Estampada Ositos', marca: 'Nube Soft', categoria: 'PIJAMAS', tamano: 'Talla S · Lila', precioVenta: 48000, precioCosto: 28000, stock: 2, stockMinimo: 4 },
+      { codigo: 'M-PIJ04', nombre: 'Pijama Pantalón y Camiseta Hombre', marca: 'Comfort Wear', categoria: 'PIJAMAS', tamano: 'Talla L · Azul Oscuro', precioVenta: 62000, precioCosto: 36000, stock: 7, stockMinimo: 3 },
+      { codigo: 'M-PIJ05', nombre: 'Bata Levantadora en Peluche', marca: 'Dulce Sueño', categoria: 'PIJAMAS', tamano: 'Talla Única · Beige', precioVenta: 79000, precioCosto: 46000, stock: 4, stockMinimo: 2 },
+      { codigo: 'M-BLU01', nombre: 'Blusa Crop Top Rib Acanalada', marca: 'Urban Chic', categoria: 'BLUSAS Y CAMISETAS', tamano: 'Talla M · Negro', precioVenta: 32000, precioCosto: 18000, stock: 12, stockMinimo: 4 },
+      { codigo: 'M-BLU02', nombre: 'Camiseta Oversize Algodón Peinado', marca: 'Basic Co.', categoria: 'BLUSAS Y CAMISETAS', tamano: 'Talla L · Blanco', precioVenta: 38000, precioCosto: 21000, stock: 10, stockMinimo: 4 },
+      { codigo: 'M-CON01', nombre: 'Conjunto Deportivo Licra + Top', marca: 'Fit Colombia', categoria: 'CONJUNTOS', tamano: 'Talla M · Verde Esmeralda', precioVenta: 85000, precioCosto: 51000, stock: 2, stockMinimo: 4 },
+      { codigo: 'M-CON02', nombre: 'Conjunto Sudadera Jogger Unisex', marca: 'Urban Chic', categoria: 'CONJUNTOS', tamano: 'Talla M · Gris Jaspe', precioVenta: 95000, precioCosto: 58000, stock: 5, stockMinimo: 2 },
+      { codigo: 'M-JEA01', nombre: 'Jean Levanta Cola Tiro Alto', marca: 'Denim Medellín', categoria: 'PANTALONES Y JEANS', tamano: 'Talla 10 · Azul Medio', precioVenta: 89000, precioCosto: 54000, stock: 8, stockMinimo: 3 },
+      { codigo: 'M-JEA02', nombre: 'Jean Mom Fit Clásico', marca: 'Denim Medellín', categoria: 'PANTALONES Y JEANS', tamano: 'Talla 8 · Azul Claro', precioVenta: 92000, precioCosto: 55000, stock: 2, stockMinimo: 3 },
+      { codigo: 'M-VES01', nombre: 'Vestido Casual Largo Floral', marca: 'Brisa Latina', categoria: 'VESTIDOS', tamano: 'Talla S · Flores Rosa', precioVenta: 78000, precioCosto: 45000, stock: 6, stockMinimo: 2 },
+      { codigo: 'M-INT01', nombre: 'Set Brasier + Panty Encaje', marca: 'Lencería Bella', categoria: 'ROPA INTERIOR', tamano: 'Talla 34B · Negro', precioVenta: 42000, precioCosto: 24000, stock: 11, stockMinimo: 4 },
+      { codigo: 'M-CAL01', nombre: 'Tenis Urbanos Plataforma Blancos', marca: 'Paso Firme', categoria: 'CALZADO', tamano: 'Talla 37 · Blanco', precioVenta: 115000, precioCosto: 72000, stock: 5, stockMinimo: 2 },
+      { codigo: 'M-CAL02', nombre: 'Pantuflas Peluche Suaves', marca: 'Dulce Sueño', categoria: 'CALZADO', tamano: 'Talla 38 · Rosado', precioVenta: 28000, precioCosto: 15000, stock: 14, stockMinimo: 4 },
+      { codigo: 'M-ACC01', nombre: 'Bolso Manos Libres Cuero Sintético', marca: 'Moda Studio', categoria: 'ACCESORIOS', tamano: 'Única · Camel', precioVenta: 65000, precioCosto: 38000, stock: 7, stockMinimo: 2 },
+    ],
+  },
+  comidas_rapidas: {
+    nombreNegocio: 'El Punto Burger & Perros',
+    metaDiaria: 920000,
+    mensajePieRecibo: '¡Gracias por tu pedido! Recién salido de la plancha.',
+    products: [
+      { codigo: 'F-HAM01', nombre: 'Hamburguesa Artesanal Clásica', marca: 'Cocina', categoria: 'HAMBURGUESAS', tamano: 'Con papas', precioVenta: 18500, precioCosto: 9200, stock: 45, stockMinimo: 10 },
+      { codigo: 'F-HAM02', nombre: 'Hamburguesa Doble Carne Tocineta', marca: 'Cocina', categoria: 'HAMBURGUESAS', tamano: 'Con papas', precioVenta: 24500, precioCosto: 12500, stock: 30, stockMinimo: 8 },
+      { codigo: 'F-HAM03', nombre: 'Hamburguesa Crispy Pollo BBQ', marca: 'Cocina', categoria: 'HAMBURGUESAS', tamano: 'Personal', precioVenta: 17000, precioCosto: 8400, stock: 25, stockMinimo: 8 },
+      { codigo: 'F-PER01', nombre: 'Perro Caliente Especial Gratinado', marca: 'Cocina', categoria: 'PERROS CALIENTES', tamano: 'Salchicha americana', precioVenta: 13500, precioCosto: 6400, stock: 40, stockMinimo: 10 },
+      { codigo: 'F-PER02', nombre: 'Perro Suizo con Tocineta', marca: 'Cocina', categoria: 'PERROS CALIENTES', tamano: 'Personal', precioVenta: 16500, precioCosto: 7900, stock: 24, stockMinimo: 8 },
+      { codigo: 'F-SAL01', nombre: 'Salchipapa Clásica Personal', marca: 'Cocina', categoria: 'SALCHIPAPAS', tamano: 'Personal', precioVenta: 14000, precioCosto: 6500, stock: 35, stockMinimo: 10 },
+      { codigo: 'F-SAL02', nombre: 'Salchipapa Especial para 2', marca: 'Cocina', categoria: 'SALCHIPAPAS', tamano: 'Para 2 personas', precioVenta: 28000, precioCosto: 13800, stock: 22, stockMinimo: 6 },
+      { codigo: 'F-ARE01', nombre: 'Arepa Rellena Carne Desmechada', marca: 'Cocina', categoria: 'PIZZAS Y AREPAS', tamano: 'Con queso', precioVenta: 12000, precioCosto: 5500, stock: 28, stockMinimo: 8 },
+      { codigo: 'F-PIZ01', nombre: 'Porción Pizza Hawaiana / Pollo', marca: 'Cocina', categoria: 'PIZZAS Y AREPAS', tamano: 'Porción grande', precioVenta: 9500, precioCosto: 4300, stock: 18, stockMinimo: 6 },
+      { codigo: 'F-COM01', nombre: 'Combo Pareja (2 Burgers + Papas + 2 Gaseosas)', marca: 'Cocina', categoria: 'COMBOS', tamano: 'Para 2', precioVenta: 42000, precioCosto: 21500, stock: 20, stockMinimo: 5 },
+      { codigo: 'F-ADI01', nombre: 'Adición Queso Cheddar / Tocineta', marca: 'Cocina', categoria: 'ADICIONES', tamano: 'Porción', precioVenta: 4500, precioCosto: 1900, stock: 50, stockMinimo: 10 },
+      { codigo: 'F-ADI02', nombre: 'Porción Papas a la Francesa', marca: 'Cocina', categoria: 'ADICIONES', tamano: 'Mediana', precioVenta: 6500, precioCosto: 2600, stock: 38, stockMinimo: 10 },
+      { codigo: 'F-BEB01', nombre: 'Gaseosa Coca-Cola 400ml', marca: 'Coca-Cola', categoria: 'BEBIDAS', tamano: '400ml', precioVenta: 4500, precioCosto: 2600, stock: 4, stockMinimo: 12 },
+      { codigo: 'F-BEB02', nombre: 'Limonada Natural / Cerezada', marca: 'Barra', categoria: 'BEBIDAS', tamano: 'Vaso 16oz', precioVenta: 6500, precioCosto: 2100, stock: 42, stockMinimo: 10 },
+      { codigo: 'F-BEB03', nombre: 'Jugo Hit Botella 500ml', marca: 'Hit', categoria: 'BEBIDAS', tamano: '500ml', precioVenta: 4000, precioCosto: 2400, stock: 26, stockMinimo: 8 },
+      { codigo: 'F-POS01', nombre: 'Malteada Oreo / Brownie', marca: 'Barra', categoria: 'POSTRES Y CAFÉ', tamano: 'Vaso 14oz', precioVenta: 11500, precioCosto: 4800, stock: 16, stockMinimo: 5 },
+    ],
+  },
+  restaurante: {
+    nombreNegocio: 'Restaurante & Parrilla La Fogata',
+    metaDiaria: 1250000,
+    mensajePieRecibo: '¡Gracias por visitarnos! Te esperamos pronto de vuelta.',
+    products: [
+      { codigo: 'R-DIA01', nombre: 'Almuerzo Ejecutivo / Corrientazo', marca: 'Cocina', categoria: 'MENÚ DEL DÍA', tamano: 'Sopa + Seco + Jugo', precioVenta: 16000, precioCosto: 8200, stock: 60, stockMinimo: 12 },
+      { codigo: 'R-FUE01', nombre: 'Bandeja Paisa Tradicional', marca: 'Cocina', categoria: 'PLATOS FUERTES', tamano: 'Plato completo', precioVenta: 34000, precioCosto: 17500, stock: 25, stockMinimo: 6 },
+      { codigo: 'R-FUE02', nombre: 'Pechuga a la Plancha Gratinada', marca: 'Cocina', categoria: 'PLATOS FUERTES', tamano: '250g + Ensalada', precioVenta: 26000, precioCosto: 12800, stock: 28, stockMinimo: 6 },
+      { codigo: 'R-FUE03', nombre: 'Mojarra Frita con Patacón y Arroz de Coco', marca: 'Cocina', categoria: 'PLATOS FUERTES', tamano: '450g', precioVenta: 36000, precioCosto: 18500, stock: 14, stockMinimo: 4 },
+      { codigo: 'R-PAR01', nombre: 'Churrasco a la Parrilla 300g', marca: 'Parrilla', categoria: 'PARRILLA Y ASADOS', tamano: '300g + Papa salada', precioVenta: 39000, precioCosto: 20500, stock: 18, stockMinimo: 5 },
+      { codigo: 'R-PAR02', nombre: 'Costillas BBQ a la Brasa', marca: 'Parrilla', categoria: 'PARRILLA Y ASADOS', tamano: '350g', precioVenta: 37000, precioCosto: 19000, stock: 16, stockMinimo: 5 },
+      { codigo: 'R-PAR03', nombre: 'Picada Familiar La Fogata', marca: 'Parrilla', categoria: 'PARRILLA Y ASADOS', tamano: 'Para 4 personas', precioVenta: 68000, precioCosto: 36000, stock: 12, stockMinimo: 3 },
+      { codigo: 'R-ENT01', nombre: 'Patacones con Hogao y Guacamole', marca: 'Cocina', categoria: 'ENTRADAS', tamano: 'x4 unidades', precioVenta: 13000, precioCosto: 5200, stock: 30, stockMinimo: 8 },
+      { codigo: 'R-ENT02', nombre: 'Empanadas Criollas con Ají', marca: 'Cocina', categoria: 'ENTRADAS', tamano: 'Porción x5', precioVenta: 12500, precioCosto: 4900, stock: 32, stockMinimo: 8 },
+      { codigo: 'R-BEB01', nombre: 'Jugo Natural en Agua / Leche', marca: 'Barra', categoria: 'BEBIDAS Y JUGOS', tamano: 'Vaso 16oz', precioVenta: 7500, precioCosto: 2600, stock: 50, stockMinimo: 10 },
+      { codigo: 'R-BEB02', nombre: 'Jarra de Limonada de Coco', marca: 'Barra', categoria: 'BEBIDAS Y JUGOS', tamano: '1 Litro', precioVenta: 19000, precioCosto: 6800, stock: 22, stockMinimo: 5 },
+      { codigo: 'R-CER01', nombre: 'Cerveza Club Colombia Dorada', marca: 'Club Colombia', categoria: 'CERVEZAS Y COCTELES', tamano: '330ml', precioVenta: 7500, precioCosto: 3800, stock: 36, stockMinimo: 12 },
+      { codigo: 'R-CER02', nombre: 'Cerveza Poker / Águila Botella', marca: 'Poker', categoria: 'CERVEZAS Y COCTELES', tamano: '330ml', precioVenta: 6000, precioCosto: 3100, stock: 5, stockMinimo: 12 },
+      { codigo: 'R-CER03', nombre: 'Michelada Clásica / Mango Biche', marca: 'Barra', categoria: 'CERVEZAS Y COCTELES', tamano: 'Vaso 16oz', precioVenta: 14000, precioCosto: 5800, stock: 24, stockMinimo: 6 },
+      { codigo: 'R-POS01', nombre: 'Postre Tres Leches / Maracuyá', marca: 'Cocina', categoria: 'POSTRES', tamano: 'Porción', precioVenta: 11000, precioCosto: 4400, stock: 16, stockMinimo: 4 },
+      { codigo: 'R-ADI01', nombre: 'Porción Adicional Aguacate / Arroz', marca: 'Cocina', categoria: 'ADICIONES', tamano: 'Porción', precioVenta: 5500, precioCosto: 2000, stock: 30, stockMinimo: 8 },
+    ],
+  },
+  general: {
+    nombreNegocio: 'Miscelánea y Papelería Central',
+    metaDiaria: 480000,
+    mensajePieRecibo: '¡Gracias por tu compra! Vuelve pronto.',
+    products: [
+      { codigo: 'G-PAP01', nombre: 'Cuaderno Argollado Norma 100 Hojas', marca: 'Norma', categoria: 'PAPELERÍA', tamano: 'Grande', precioVenta: 8900, precioCosto: 5600, stock: 24, stockMinimo: 6 },
+      { codigo: 'G-PAP02', nombre: 'Resma Papel Carta Reprograf 500h', marca: 'Reprograf', categoria: 'PAPELERÍA', tamano: '500 hojas', precioVenta: 21500, precioCosto: 16200, stock: 12, stockMinimo: 4 },
+      { codigo: 'G-PAP03', nombre: 'Caja Colores Prismacolor x12', marca: 'Prismacolor', categoria: 'PAPELERÍA', tamano: '12 uds', precioVenta: 16500, precioCosto: 11000, stock: 15, stockMinimo: 4 },
+      { codigo: 'G-PAP04', nombre: 'Esfero Kilométrico Negro / Azul', marca: 'Paper Mate', categoria: 'PAPELERÍA', tamano: 'Unidad', precioVenta: 1800, precioCosto: 950, stock: 48, stockMinimo: 12 },
+      { codigo: 'G-FER01', nombre: 'Bombillo LED 12W Luz Blanca', marca: 'Sylvania', categoria: 'FERRETERÍA', tamano: '12W E27', precioVenta: 7500, precioCosto: 4300, stock: 20, stockMinimo: 6 },
+      { codigo: 'G-FER02', nombre: 'Cinta Aislante Negra 3M', marca: '3M', categoria: 'FERRETERÍA', tamano: '18m', precioVenta: 5200, precioCosto: 3100, stock: 18, stockMinimo: 5 },
+      { codigo: 'G-FER03', nombre: 'Pegante Súper Bonde Loctite', marca: 'Loctite', categoria: 'FERRETERÍA', tamano: '3g', precioVenta: 6800, precioCosto: 4100, stock: 3, stockMinimo: 6 },
+      { codigo: 'G-HOG01', nombre: 'Termo Acero Inoxidable 500ml', marca: 'Hogar Plus', categoria: 'HOGAR Y REGALOS', tamano: '500ml', precioVenta: 34000, precioCosto: 20500, stock: 8, stockMinimo: 3 },
+      { codigo: 'G-HOG02', nombre: 'Bolsa de Regalo Grande + Moño', marca: 'Detalle', categoria: 'HOGAR Y REGALOS', tamano: 'Grande', precioVenta: 6500, precioCosto: 3200, stock: 25, stockMinimo: 6 },
+      { codigo: 'G-TEC01', nombre: 'Cable Cargador Tipo C Carga Rápida', marca: 'Tech Pro', categoria: 'TECNOLOGÍA', tamano: '1 metro', precioVenta: 18000, precioCosto: 9500, stock: 14, stockMinimo: 4 },
+      { codigo: 'G-TEC02', nombre: 'Audífonos Inalámbricos Bluetooth', marca: 'SoundGo', categoria: 'TECNOLOGÍA', tamano: 'Estuche carga', precioVenta: 49000, precioCosto: 28000, stock: 6, stockMinimo: 2 },
+      { codigo: 'G-SER01', nombre: 'Impresión a Color / Fotocopia', marca: 'Local', categoria: 'SERVICIOS', tamano: 'Hoja carta', precioVenta: 1200, precioCosto: 300, stock: 200, stockMinimo: 20 },
+    ],
+  },
+};
 
 function isoDaysAgo(daysAgo: number, hour: number, minute = 15): string {
   const d = new Date();
@@ -46,13 +158,16 @@ export async function clearAdminDemoStore(uid: string): Promise<void> {
   }
 }
 
-export async function seedAdminDemoStore(uid: string): Promise<void> {
+export async function seedAdminDemoStore(
+  uid: string,
+  vertical: BusinessVertical = 'tienda'
+): Promise<void> {
   await clearAdminDemoStore(uid);
 
   const now = new Date().toISOString();
 
-  // 1. Realistic 32-product Colombian neighborhood store catalog
-  const productsSeed = [
+  // 1. Realistic Colombian catalog for the selected business vertical
+  const tiendaProducts: DemoProductSeed[] = [
     // ABARROTES (0..10)
     { codigo: 'D-ARR01', nombre: 'Arroz Blanco Diana 500g', marca: 'Diana', categoria: 'ABARROTES', tamano: '500g', precioVenta: 2800, precioCosto: 2150, stock: 26, stockMinimo: 8 },
     { codigo: 'D-ARR02', nombre: 'Arroz Roa Fortificado 1kg', marca: 'Roa', categoria: 'ABARROTES', tamano: '1kg', precioVenta: 5400, precioCosto: 4250, stock: 14, stockMinimo: 6 },
@@ -94,6 +209,9 @@ export async function seedAdminDemoStore(uid: string): Promise<void> {
     { codigo: 'D-PRO01', nombre: 'Jabón Líquido Protex Avena 500ml', marca: 'Protex', categoria: 'ASEO PERSONAL', tamano: '500ml', precioVenta: 14500, precioCosto: 10900, stock: 8, stockMinimo: 2 },
     { codigo: 'D-ROS01', nombre: 'Toallas de Cocina Rosal x3', marca: 'Rosal', categoria: 'LINEA HOGAR', tamano: '3 rollos', precioVenta: 11900, precioCosto: 8900, stock: 9, stockMinimo: 3 },
   ];
+
+  const verticalCfg = vertical === 'tienda' ? null : VERTICAL_DEMO_CONFIG[vertical];
+  const productsSeed = verticalCfg ? verticalCfg.products : tiendaProducts;
 
   // Pre-create document refs for inventory & clients so sales can reference their IDs accurately
   const invRefs = productsSeed.map((p) => ({
@@ -257,8 +375,8 @@ export async function seedAdminDemoStore(uid: string): Promise<void> {
       const qtyMult = isWeekend && t % 3 === 0 ? 2 : 1;
 
       const items = tpl.items.map(([prodIdx, baseQty]) => {
-        const p = invRefs[prodIdx];
-        const qty = baseQty * qtyMult;
+        const p = invRefs[prodIdx % invRefs.length];
+        const qty = vertical === 'moda' ? 1 : baseQty * qtyMult;
         p.ventasTotales += qty;
         return {
           codigo: p.codigo,
@@ -349,12 +467,14 @@ export async function seedAdminDemoStore(uid: string): Promise<void> {
 
   batch.set(doc(db, 'tiendas', uid), {
     ownerId: uid,
-    nombreNegocio: 'Tienda La Esquina del Barrio',
+    rubro: vertical,
+    nombreNegocio: verticalCfg?.nombreNegocio || 'Tienda La Esquina del Barrio',
     nombrePropietario: 'Don Fabián',
     whatsappTienda: '573132739519',
     ciudad: 'Bogotá · Barrio Modelo',
-    metaDiaria: 520000,
-    mensajePieRecibo: '¡Gracias vecino por apoyar tu tienda de barrio!',
+    metaDiaria: verticalCfg?.metaDiaria || 520000,
+    mensajePieRecibo:
+      verticalCfg?.mensajePieRecibo || '¡Gracias vecino por apoyar tu tienda de barrio!',
     updatedAt: now,
   });
 

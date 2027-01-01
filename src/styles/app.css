@@ -5106,3 +5106,141 @@ body,
   line-height: 1.2;
 }
 
+/* Multi-Vertical Business Profiles, Open Tables & Kitchen Orders */
+.admin-vertical-strip {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 13px;
+  padding: 11px 13px;
+  margin-bottom: 14px;
+}
+
+.vertical-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 7px;
+  margin-top: 4px;
+}
+
+.vertical-pick-btn {
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+  border-radius: 11px;
+  padding: 9px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.74rem;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.vertical-pick-btn:hover {
+  border-color: var(--brand-emerald-mid);
+  background: #fff;
+}
+
+.vertical-pick-btn.active {
+  border-color: var(--brand-emerald);
+  background: var(--brand-emerald-soft);
+  color: var(--brand-emerald-dark);
+}
+
+.demo-vertical-select {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  outline: none;
+  cursor: pointer;
+}
+
+.demo-vertical-select option {
+  color: #111827;
+  background: #fff;
+}
+
+.moda-variant-pill {
+  display: inline-block;
+  background: #fdf2f8;
+  color: #9d174d;
+  border: 1px solid rgba(219, 39, 119, 0.22);
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.kitchen-order-box {
+  margin-top: 10px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.service-type-row {
+  display: flex;
+  gap: 6px;
+}
+
+.tables-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(105px, 1fr));
+  gap: 7px;
+}
+
+.table-pill {
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+  border-radius: 11px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  text-align: left;
+}
+
+.table-pill strong {
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.table-pill span {
+  font-size: 0.69rem;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.table-pill.occupied {
+  background: #ecfdf5;
+  border-color: rgba(15, 110, 79, 0.35);
+}
+
+.table-pill.occupied span {
+  color: var(--brand-emerald-dark);
+  font-weight: 800;
+}
+
+.table-pill.selected {
+  border-color: var(--brand-emerald);
+  box-shadow: 0 0 0 2px rgba(15, 110, 79, 0.18);
+  background: #fff;
+}
+
+.category-chips-scroll {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+

@@ -14,6 +14,7 @@ import {
   provisionStoreAuthAccount,
 } from '../firebase';
 import type {
+  BusinessVertical,
   CartItem,
   CierreCaja,
   Cliente,
@@ -55,6 +56,7 @@ export async function saveTiendaConfig(
     doc(db, 'tiendas', uid),
     {
       ownerId: uid,
+      ...(config.rubro ? { rubro: config.rubro } : {}),
       nombreNegocio: config.nombreNegocio.trim().slice(0, 100) || 'Mi Tienda',
       nombrePropietario: config.nombrePropietario.trim().slice(0, 100),
       whatsappTienda: normalizeWhatsappCO(config.whatsappTienda).slice(0, 20),
@@ -588,6 +590,7 @@ export async function savePerfilAcceso(
     storeUid?: string;
     rol?: OperadorRol;
     tiendaOwnerId?: string;
+    rubro?: BusinessVertical;
     usuario: string;
     password?: string;
     nombreTienda: string;
@@ -603,6 +606,7 @@ export async function savePerfilAcceso(
 ): Promise<{ storeUid: string; usuario: string }> {
   const now = new Date().toISOString();
   const rol: OperadorRol = data.rol === 'cajero' ? 'cajero' : 'dueno';
+  const rubro: BusinessVertical = data.rubro || 'tienda';
 
   let targetUid = data.storeUid || '';
   let resolvedUsuario = data.usuario.trim().toLowerCase();
@@ -631,6 +635,7 @@ export async function savePerfilAcceso(
 
   if (data.isEdit) {
     batch.update(profileRef, {
+      rubro,
       nombreTienda: safeTienda,
       nombrePropietario: data.nombrePropietario.trim().slice(0, 100),
       whatsapp: normalizeWhatsappCO(data.whatsapp).slice(0, 20),
@@ -640,10 +645,11 @@ export async function savePerfilAcceso(
       updatedAt: now,
     });
 
-    // Keep linked cashiers synced when an owner's store name, city, or plan is updated
+    // Keep linked cashiers synced when an owner's store name, city, vertical, or plan is updated
     if (rol === 'dueno' && data.linkedCashierIds && data.linkedCashierIds.length > 0) {
       for (const cUid of data.linkedCashierIds) {
         batch.update(doc(db, 'perfiles_acceso', cUid), {
+          rubro,
           nombreTienda: safeTienda,
           ciudad: safeCiudad,
           plan: data.plan,
@@ -660,6 +666,7 @@ export async function savePerfilAcceso(
       authEmail: resolvedAuthEmail.slice(0, 320),
       rol,
       tiendaOwnerId: resolvedOwnerId,
+      rubro,
       nombreTienda: safeTienda,
       nombrePropietario: data.nombrePropietario.trim().slice(0, 100),
       whatsapp: normalizeWhatsappCO(data.whatsapp).slice(0, 20),

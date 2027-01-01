@@ -10,11 +10,13 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { CatalogProduct, CatalogStats, ProductoInventario } from '../types';
+import type { BusinessVertical, CatalogProduct, CatalogStats, ProductoInventario } from '../types';
+import { getVerticalMeta } from '../config/verticals';
 import { formatCOP } from '../utils/format';
 import { CatalogDrilldown, type DrilldownSelection } from './CatalogDrilldown';
 
 interface InventarioViewProps {
+  vertical?: BusinessVertical;
   inventario: ProductoInventario[];
   catalogStats: CatalogStats | null;
   onSaveItem: (item: {
@@ -37,6 +39,7 @@ interface InventarioViewProps {
 const QUICK_ADD_PACKS = [0, 1, 6, 12, 24, 30];
 
 export const InventarioView: React.FC<InventarioViewProps> = ({
+  vertical = 'tienda',
   inventario,
   catalogStats,
   onSaveItem,
@@ -44,6 +47,8 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
   onDeleteItem,
   canDelete = true,
 }) => {
+  const vMeta = getVerticalMeta(vertical);
+
   // Unified agile text search (same fast experience as Facturar)
   const [searchText, setSearchText] = useState('');
   const [resultLimit, setResultLimit] = useState(24);
@@ -66,8 +71,10 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
   const [codigo, setCodigo] = useState('');
   const [nombre, setNombre] = useState('');
   const [marca, setMarca] = useState('');
-  const [categoria, setCategoria] = useState('ABARROTES');
+  const [categoria, setCategoria] = useState(vMeta.categories[0] || 'ABARROTES');
   const [tamano, setTamano] = useState('');
+  const [colorInput, setColorInput] = useState('');
+  const [selectedSizeChip, setSelectedSizeChip] = useState('');
   const [precioVenta, setPrecioVenta] = useState('');
   const [stock, setStock] = useState('12');
   const [stockMinimo, setStockMinimo] = useState('3');
@@ -78,9 +85,9 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
     setResultLimit(24);
   }, [searchText]);
 
-  // Direct text search over the 20,250-item catalog
+  // Direct text search over the 20,000-item grocery catalog (only for Tienda de Barrio)
   useEffect(() => {
-    if (!isSearching) {
+    if (!isSearching || !vMeta.usesMasterCatalog) {
       setCatalogResults([]);
       setCatalogTotalMatches(0);
       return;
@@ -113,7 +120,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [isSearching, searchText, resultLimit]);
+  }, [isSearching, searchText, resultLimit, vMeta.usesMasterCatalog]);
 
   const invByCode = useMemo(
     () => new Map(inventario.map((i) => [i.codigo, i])),
@@ -261,8 +268,10 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
     setCodigo('');
     setNombre('');
     setMarca('');
-    setCategoria('ABARROTES');
+    setCategoria(vMeta.categories[0] || 'ABARROTES');
     setTamano('');
+    setColorInput('');
+    setSelectedSizeChip('');
     setPrecioVenta('');
     setStock('12');
     setStockMinimo('3');
@@ -272,12 +281,19 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
   async function handleSaveManual(e: React.FormEvent) {
     e.preventDefault();
     if (!nombre.trim()) return;
+    let finalTamano = tamano.trim();
+    if (vMeta.hasSizeColorVariants && !finalTamano) {
+      const parts: string[] = [];
+      if (selectedSizeChip) parts.push(`Talla ${selectedSizeChip}`);
+      if (colorInput.trim()) parts.push(colorInput.trim());
+      finalTamano = parts.join(' · ');
+    }
     const ok = await onSaveItem({
       codigo: codigo.trim(),
       nombre: nombre.trim(),
-      marca: marca.trim() || 'Genérica',
-      categoria: categoria.trim() || 'ABARROTES',
-      tamano: tamano.trim(),
+      marca: marca.trim() || (vMeta.hasKitchenOrders ? 'Cocina' : 'Propia'),
+      categoria: categoria.trim() || vMeta.categories[0] || 'GENERAL',
+      tamano: finalTamano,
       precioVenta: Math.round(Number(precioVenta) || 0),
       precioCosto: 0,
       stock: Math.round(Number(stock) || 0),
@@ -299,7 +315,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
       {/* Compact KPI Strip */}
       <div className="daily-strip" style={{ marginBottom: 0 }}>
         <div className="strip-card">
-          <div className="strip-label">Productos en mi tienda</div>
+          <div className="strip-label">{vMeta.labels.tabInventario} activos</div>
           <div className="strip-value tabular">{inventario.length}</div>
           <div className="strip-sub">Se descuentan al vender</div>
         </div>
@@ -316,11 +332,17 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
           <div className="strip-sub">Mercancía disponible en estante</div>
         </div>
         <div className="strip-card">
-          <div className="strip-label">Catálogo maestro listo</div>
-          <div className="strip-value tabular">
-            {(catalogStats?.total || 20000).toLocaleString('es-CO')}
+          <div className="strip-label">
+            {vMeta.usesMasterCatalog ? 'Catálogo maestro listo' : 'Perfil de negocio'}
           </div>
-          <div className="strip-sub">Búsqueda ágil para surtir</div>
+          <div className="strip-value tabular" style={vMeta.usesMasterCatalog ? undefined : { fontSize: '1.05rem' }}>
+            {vMeta.usesMasterCatalog
+              ? (catalogStats?.total || 20000).toLocaleString('es-CO')
+              : `${vMeta.emoji} ${vMeta.nombreCorto}`}
+          </div>
+          <div className="strip-sub">
+            {vMeta.usesMasterCatalog ? 'Búsqueda ágil para surtir' : `${vMeta.categories.length} categorías listas`}
+          </div>
         </div>
       </div>
 
@@ -332,7 +354,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
             <input
               type="search"
               className="search-input register-search-input"
-              placeholder="¿Qué producto vas a surtir? Ej: arroz diana, leche, aceite..."
+              placeholder={vMeta.labels.stockSearchPlaceholder}
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
               aria-label="Buscar producto para surtir inventario"
@@ -352,7 +374,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
             type="button"
             className="btn btn-primary register-free-btn"
             onClick={openNewManual}
-            title="Crear un producto nuevo que no esté en el catálogo"
+            title="Crear un producto nuevo"
           >
             <PackagePlus size={16} />
             Crear producto
@@ -364,7 +386,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
         </p>
       </div>
 
-      {/* 2. SEARCH RESULTS OR 3-CLICK VISUAL CARD DRILL-DOWN */}
+      {/* 2. SEARCH RESULTS OR 3-CLICK VISUAL CARD DRILL-DOWN (Grocery only) */}
       {isSearching ? (
         <section>
           <div className="register-section-head">
@@ -375,14 +397,14 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
             <span className="register-section-hint">
               {loadingCatalog
                 ? 'Buscando...'
-                : `${Math.max(textSearchItems.length, catalogTotalMatches).toLocaleString('es-CO')} encontrados`}
+                : `${(vMeta.usesMasterCatalog ? Math.max(textSearchItems.length, catalogTotalMatches) : textSearchItems.length).toLocaleString('es-CO')} encontrados`}
             </span>
           </div>
 
           {textSearchItems.length === 0 && !loadingCatalog ? (
             <div className="panel" style={{ padding: 26, textAlign: 'center' }}>
               <p style={{ margin: '0 0 12px', color: 'var(--ink-secondary)' }}>
-                No encontramos “{searchText.trim()}” en tu inventario ni en el catálogo.
+                No encontramos “{searchText.trim()}” en tu inventario{vMeta.usesMasterCatalog ? ' ni en el catálogo' : ''}.
               </p>
               <button
                 type="button"
@@ -437,7 +459,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                 })}
               </div>
 
-              {catalogTotalMatches > catalogResults.length && (
+              {vMeta.usesMasterCatalog && catalogTotalMatches > catalogResults.length && (
                 <div style={{ textAlign: 'center', marginTop: 14 }}>
                   <button
                     type="button"
@@ -451,14 +473,14 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
             </>
           )}
         </section>
-      ) : (
+      ) : vMeta.usesMasterCatalog ? (
         <CatalogDrilldown
           mode="inventory"
           catalogStats={catalogStats}
           inventario={inventario}
           onSelectProduct={openQuickRestock}
         />
-      )}
+      ) : null}
 
       {/* 3. COMPACT CURRENT STORE STOCK TABLE */}
       <div className="panel">
@@ -760,7 +782,13 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
         <div className="modal-backdrop" onClick={() => setManualModalOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3 className="modal-title">Crear Producto Nuevo</h3>
+              <h3 className="modal-title">
+                {vMeta.hasSizeColorVariants
+                  ? 'Crear Prenda / Referencia Nueva'
+                  : vMeta.hasKitchenOrders
+                  ? 'Crear Plato o Bebida del Menú'
+                  : 'Crear Producto Nuevo'}
+              </h3>
               <button
                 type="button"
                 className="icon-btn"
@@ -773,11 +801,18 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
             <form onSubmit={handleSaveManual}>
               <div className="modal-body">
                 <div className="field">
-                  <label htmlFor="inv-name">Nombre del producto</label>
+                  <label htmlFor="inv-name">
+                    {vMeta.hasSizeColorVariants
+                      ? 'Nombre de la prenda'
+                      : vMeta.hasKitchenOrders
+                      ? 'Nombre del plato o bebida'
+                      : 'Nombre del producto'}
+                  </label>
                   <input
                     id="inv-name"
                     type="text"
                     className="input"
+                    placeholder={vMeta.labels.createProductPlaceholder}
                     value={nombre}
                     onChange={(e) => setNombre(e.target.value)}
                     maxLength={160}
@@ -786,11 +821,14 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                 </div>
                 <div className="form-grid-2">
                   <div className="field">
-                    <label htmlFor="inv-brand">Marca</label>
+                    <label htmlFor="inv-brand">
+                      {vMeta.hasKitchenOrders ? 'Área / Marca' : 'Marca / Colección'}
+                    </label>
                     <input
                       id="inv-brand"
                       type="text"
                       className="input"
+                      placeholder={vMeta.hasKitchenOrders ? 'Ej: Cocina, Parrilla, Barra' : 'Ej: Propia, Nike, Diana'}
                       value={marca}
                       onChange={(e) => setMarca(e.target.value)}
                       maxLength={80}
@@ -804,17 +842,91 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                       value={categoria}
                       onChange={(e) => setCategoria(e.target.value)}
                     >
-                      <option value="ABARROTES">ABARROTES</option>
-                      <option value="DESAYUNO">DESAYUNO</option>
-                      <option value="DROGUERIA">DROGUERIA</option>
-                      <option value="ASEO PERSONAL">ASEO PERSONAL</option>
-                      <option value="DESECHABLES">DESECHABLES</option>
-                      <option value="LINEA HOGAR">LINEA HOGAR</option>
-                      <option value="LINEA HIGIENICA">LINEA HIGIENICA</option>
-                      <option value="BEBIDAS">BEBIDAS</option>
+                      {vMeta.categories.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
+
+                {vMeta.hasSizeColorVariants ? (
+                  <div className="team-config-box" style={{ marginBottom: 12 }}>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, marginBottom: 6 }}>
+                      Talla rápida (1 toque)
+                    </label>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 8 }}>
+                      {(vMeta.labels.quickSizeOptions || ['XS', 'S', 'M', 'L', 'XL', 'Única']).map(
+                        (sz) => (
+                          <button
+                            key={sz}
+                            type="button"
+                            className={`chip ${selectedSizeChip === sz ? 'active' : ''}`}
+                            style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+                            onClick={() => {
+                              const nextSz = selectedSizeChip === sz ? '' : sz;
+                              setSelectedSizeChip(nextSz);
+                              const parts: string[] = [];
+                              if (nextSz) parts.push(`Talla ${nextSz}`);
+                              if (colorInput.trim()) parts.push(colorInput.trim());
+                              setTamano(parts.join(' · '));
+                            }}
+                          >
+                            {sz}
+                          </button>
+                        )
+                      )}
+                    </div>
+                    <div className="form-grid-2">
+                      <div className="field" style={{ marginBottom: 0 }}>
+                        <label htmlFor="inv-color">Color / Estampado</label>
+                        <input
+                          id="inv-color"
+                          type="text"
+                          className="input"
+                          placeholder="Ej: Rosado, Negro, Flores"
+                          value={colorInput}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setColorInput(val);
+                            const parts: string[] = [];
+                            if (selectedSizeChip) parts.push(`Talla ${selectedSizeChip}`);
+                            if (val.trim()) parts.push(val.trim());
+                            setTamano(parts.join(' · '));
+                          }}
+                          maxLength={35}
+                        />
+                      </div>
+                      <div className="field" style={{ marginBottom: 0 }}>
+                        <label htmlFor="inv-size">Etiqueta final</label>
+                        <input
+                          id="inv-size"
+                          type="text"
+                          className="input"
+                          placeholder={vMeta.labels.sizePlaceholder}
+                          value={tamano}
+                          onChange={(e) => setTamano(e.target.value)}
+                          maxLength={60}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="field">
+                    <label htmlFor="inv-size">{vMeta.labels.sizeFieldLabel}</label>
+                    <input
+                      id="inv-size"
+                      type="text"
+                      className="input"
+                      placeholder={vMeta.labels.sizePlaceholder}
+                      value={tamano}
+                      onChange={(e) => setTamano(e.target.value)}
+                      maxLength={60}
+                    />
+                  </div>
+                )}
+
                 <div className="field">
                   <label htmlFor="inv-pv">Precio de venta (COP)</label>
                   <input
@@ -830,7 +942,9 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                 </div>
                 <div className="form-grid-2">
                   <div className="field">
-                    <label htmlFor="inv-stock">Stock actual</label>
+                    <label htmlFor="inv-stock">
+                      {vMeta.hasKitchenOrders ? 'Porciones disponibles' : 'Stock actual'}
+                    </label>
                     <input
                       id="inv-stock"
                       type="number"
@@ -864,7 +978,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                   Cancelar
                 </button>
                 <button type="submit" className="btn btn-primary">
-                  Guardar en Inventario
+                  Guardar en {vMeta.labels.tabInventario}
                 </button>
               </div>
             </form>

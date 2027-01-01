@@ -12,7 +12,9 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import type { Cliente, MovimientoCartera, TiendaConfig } from '../types';
+import type { BusinessVertical, Cliente, MovimientoCartera, TiendaConfig } from '../types';
+import { getVerticalMeta } from '../config/verticals';
+import { isWebSerialSupported, loadCashDrawerSettings, triggerCashDrawerKick } from '../utils/cashDrawer';
 import {
   daysSince,
   formatCOP,
@@ -28,6 +30,7 @@ import {
 } from '../utils/whatsapp';
 
 interface FiadosViewProps {
+  vertical?: BusinessVertical;
   tienda: TiendaConfig;
   clientes: Cliente[];
   movimientos: MovimientoCartera[];
@@ -52,6 +55,7 @@ interface FiadosViewProps {
 }
 
 export const FiadosView: React.FC<FiadosViewProps> = ({
+  vertical = 'tienda',
   tienda,
   clientes,
   movimientos,
@@ -60,6 +64,7 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
   onCreateCliente,
   onMarkReminderSent,
 }) => {
+  const vMeta = getVerticalMeta(vertical);
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'deudores' | 'mora' | 'todos'>('deudores');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -146,6 +151,9 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
     });
     setSavingAbono(false);
     if (res.ok) {
+      if (abonoMetodo === 'efectivo' && isWebSerialSupported() && loadCashDrawerSettings().autoOpenOnCash) {
+        triggerCashDrawerKick().catch(() => {});
+      }
       if (abonoSendWa && abonoCliente.whatsapp) {
         const msg = buildPaymentReceiptMessage({
           tienda,
@@ -225,7 +233,7 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
       {/* Cartera Summary Strip */}
       <div className="daily-strip">
         <div className="strip-card">
-          <div className="strip-label">Total por cobrar</div>
+          <div className="strip-label">Total por cobrar ({vMeta.labels.tabFiados})</div>
           <div className="strip-value amber tabular">{formatCOP(stats.totalPorCobrar)}</div>
           <div className="strip-sub">{stats.conSaldoCount} clientes con saldo</div>
         </div>
