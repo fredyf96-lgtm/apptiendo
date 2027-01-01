@@ -5243,4 +5243,50 @@ body,
   gap: 6px;
 }
 
+/* =========================================================
+   Ticket PDF Ready Banner (WhatsApp + 80mm Digital Receipt)
+   ========================================================= */
 
+.ticket-ready-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%);
+  border: 1.5px solid rgba(22, 163, 74, 0.32);
+  box-shadow: var(--shadow-sm);
+}
+
+.ticket-ready-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.ticket-ready-info strong {
+  display: block;
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--brand-emerald-dark);
+}
+
+.ticket-ready-info span {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+  line-height: 1.35;
+}
+
+.ticket-ready-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}

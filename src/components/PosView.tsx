@@ -4,6 +4,8 @@ import {
   BookOpenCheck,
   Check,
   ChefHat,
+  Download,
+  FileText,
   Flame,
   Inbox,
   MessageCircle,
@@ -13,6 +15,7 @@ import {
   Printer,
   RotateCcw,
   Search,
+  Share2,
   ShoppingBag,
   Smartphone,
   Trash2,
@@ -42,6 +45,14 @@ import {
   saveCashDrawerSettings,
   triggerCashDrawerKick,
 } from '../utils/cashDrawer';
+import {
+  canNativeSharePdfFiles,
+  deliverTicketPdfAndWhatsapp,
+  generateSaleTicketPdfBlob,
+  sharePreparedTicketNative,
+  triggerTicketPdfDownload,
+  type PreparedTicketPdf,
+} from '../utils/ticketPdf';
 import { CatalogDrilldown, type DrilldownSelection } from './CatalogDrilldown';
 
 interface PosViewProps {
@@ -172,8 +183,10 @@ export const PosView: React.FC<PosViewProps> = ({
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [quickName, setQuickName] = useState('');
   const [quickPrice, setQuickPrice] = useState('');
+  const [lastTicketPdf, setLastTicketPdf] = useState<PreparedTicketPdf | null>(null);
 
   const canUseWebSerial = isWebSerialSupported();
+  const canSharePdf = canNativeSharePdfFiles();
   const isSearching = searchText.trim().length > 0;
 
   // Restore active table cart when switching to restaurante or changing table
@@ -714,27 +727,63 @@ export const PosView: React.FC<PosViewProps> = ({
         });
       }
 
-      // 3. WhatsApp receipt
+      // 3. WhatsApp receipt + 80mm Ticket PDF
       if (sendWhatsapp && normalizedPhone.length >= 7) {
+        const saleItems = finalCart.map((c) => ({
+          codigo: c.codigo,
+          nombre: c.nombre,
+          cantidad: c.cantidad,
+          precioUnitario: c.precioUnitario,
+          costoUnitario: c.costoUnitario,
+          subtotal: c.precioUnitario * c.cantidad,
+        }));
+        const clienteLabel =
+          matchedCustomer?.nombre || customerNameInput.trim() || 'Cliente';
+        const saleDateIso = res.createdAt || new Date().toISOString();
         const msg = buildSaleReceiptMessage({
           tienda,
-          clienteNombre:
-            matchedCustomer?.nombre || customerNameInput.trim() || 'Cliente',
-          items: finalCart.map((c) => ({
-            codigo: c.codigo,
-            nombre: c.nombre,
-            cantidad: c.cantidad,
-            precioUnitario: c.precioUnitario,
-            costoUnitario: c.costoUnitario,
-            subtotal: c.precioUnitario * c.cantidad,
-          })),
+          clienteNombre: clienteLabel,
+          items: saleItems,
           total: cartTotal,
           metodoPago,
           saldoFiadoActual: res.saldoFiadoActual,
-          fechaIso: res.createdAt || new Date().toISOString(),
+          fechaIso: saleDateIso,
           operadorNombre,
+          includePdfNote: true,
         });
-        openWhatsapp(normalizedPhone, msg);
+        try {
+          const { blob, filename } = await generateSaleTicketPdfBlob({
+            tienda,
+            clienteNombre: clienteLabel,
+            clienteWhatsapp: normalizedPhone,
+            items: saleItems,
+            total: cartTotal,
+            metodoPago,
+            saldoFiadoActual: res.saldoFiadoActual,
+            fechaIso: saleDateIso,
+            operadorNombre,
+            nota: saleNote || undefined,
+            turnoNumero: turnoNum,
+            mesaLabel: vMeta.hasTables ? activeTableLabel : undefined,
+          });
+          const delivered = await deliverTicketPdfAndWhatsapp({
+            blob,
+            filename,
+            title: `Ticket de compra · ${tienda.nombreNegocio || 'APPTIENDO'}`,
+            phone: normalizedPhone,
+            message: msg,
+            summaryLabel: `${clienteLabel} · ${formatCOP(cartTotal)}`,
+            tryNativeFirst: true,
+          });
+          setLastTicketPdf(delivered.prepared);
+          onNotify?.(
+            delivered.mode === 'shared_native'
+              ? '📄 Ticket PDF y mensaje listos para compartir por WhatsApp'
+              : '📄 Ticket PDF descargado y WhatsApp abierto — adjúntalo en el chat'
+          );
+        } catch {
+          openWhatsapp(normalizedPhone, msg);
+        }
       }
 
       setCart([]);
@@ -1137,7 +1186,7 @@ export const PosView: React.FC<PosViewProps> = ({
           <label className="wa-toggle" style={{ marginBottom: 4 }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
               <MessageCircle size={17} />
-              Enviar recibo por WhatsApp
+              Enviar WhatsApp + Ticket PDF
             </span>
             <input
               type="checkbox"
@@ -1146,7 +1195,7 @@ export const PosView: React.FC<PosViewProps> = ({
             />
           </label>
           <div style={{ fontSize: '0.7rem', color: 'var(--ink-muted)', padding: '0 4px' }}>
-            Incluye aviso legal de tratamiento de datos (Ley 1581 de 2012).
+            Genera ticket digital en PDF (80 mm) + mensaje con aviso legal Ley 1581.
           </div>
         </div>
       )}
@@ -1223,7 +1272,7 @@ export const PosView: React.FC<PosViewProps> = ({
         ) : normalizedPhone.length >= 7 && sendWhatsapp ? (
           <>
             <MessageCircle size={19} />
-            Cobrar y Enviar WhatsApp ({formatCOP(cartTotal)})
+            Cobrar + WhatsApp y PDF ({formatCOP(cartTotal)})
           </>
         ) : (
           <>
@@ -1239,8 +1288,68 @@ export const PosView: React.FC<PosViewProps> = ({
 
   return (
     <div className="pos-grid">
-      {/* Left: Tables (if restaurant) + Search + Top 9 + Catalog */}
+      {/* Left: Ticket PDF ready strip + Tables (if restaurant) + Search + Top 9 + Catalog */}
       <div className="pos-main-col">
+        {lastTicketPdf && (
+          <div className="ticket-ready-banner" role="status">
+            <div className="ticket-ready-info">
+              <FileText size={18} color="var(--brand-emerald)" />
+              <div style={{ minWidth: 0 }}>
+                <strong>Ticket PDF listo · {lastTicketPdf.summaryLabel}</strong>
+                <span>
+                  {canSharePdf
+                    ? 'Toca Compartir PDF para adjuntarlo directo en WhatsApp, o descárgalo.'
+                    : 'El ticket PDF ya se descargó en tu PC. Arrástralo al chat de WhatsApp abierto.'}
+                </span>
+              </div>
+            </div>
+            <div className="ticket-ready-actions">
+              {canSharePdf && (
+                <button
+                  type="button"
+                  className="btn btn-wa btn-sm"
+                  onClick={async () => {
+                    const res = await sharePreparedTicketNative(lastTicketPdf);
+                    if (res === 'unsupported') {
+                      triggerTicketPdfDownload(lastTicketPdf.blob, lastTicketPdf.filename);
+                      openWhatsapp(lastTicketPdf.phone, lastTicketPdf.message);
+                    }
+                  }}
+                >
+                  <Share2 size={14} />
+                  Compartir PDF
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() =>
+                  triggerTicketPdfDownload(lastTicketPdf.blob, lastTicketPdf.filename)
+                }
+              >
+                <Download size={14} />
+                PDF
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => openWhatsapp(lastTicketPdf.phone, lastTicketPdf.message)}
+              >
+                <MessageCircle size={14} />
+                WhatsApp
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setLastTicketPdf(null)}
+                aria-label="Cerrar aviso de ticket PDF"
+                title="Cerrar"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        )}
         {/* Open Tables Bar (Restaurante & Bar) */}
         {vMeta.hasTables && (
           <section className="drilldown-card" style={{ marginBottom: 14 }} aria-label="Cuentas abiertas por mesa">

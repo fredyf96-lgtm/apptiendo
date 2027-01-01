@@ -36,6 +36,11 @@ import {
   type ReportPeriodKey,
   type SalesDashboardPdfPayload,
 } from '../utils/reportPdf';
+import {
+  deliverTicketPdfAndWhatsapp,
+  generateSaleTicketPdfBlob,
+  triggerTicketPdfDownload,
+} from '../utils/ticketPdf';
 import { AuditoriaPanel } from './AuditoriaPanel';
 import {
   BrandSalesChart,
@@ -1491,24 +1496,74 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                         {formatCOP(v.total)}
                       </td>
                       <td>
-                        <button
-                          type="button"
-                          className="btn btn-wa btn-sm"
-                          onClick={() => {
-                            const msg = buildSaleReceiptMessage({
-                              tienda,
-                              clienteNombre: v.clienteNombre,
-                              items: v.items,
-                              total: v.total,
-                              metodoPago: v.metodoPago,
-                              fechaIso: v.createdAt,
-                            });
-                            openWhatsapp(v.clienteWhatsapp, msg);
-                          }}
-                        >
-                          <MessageCircle size={14} />
-                          WhatsApp
-                        </button>
+                        <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="btn btn-wa btn-sm"
+                            title="Enviar comprobante por WhatsApp acompañado de Ticket PDF"
+                            onClick={async () => {
+                              const msg = buildSaleReceiptMessage({
+                                tienda,
+                                clienteNombre: v.clienteNombre,
+                                items: v.items,
+                                total: v.total,
+                                metodoPago: v.metodoPago,
+                                fechaIso: v.createdAt,
+                                operadorNombre: v.operadorNombre,
+                                includePdfNote: true,
+                              });
+                              try {
+                                const { blob, filename } = await generateSaleTicketPdfBlob({
+                                  tienda,
+                                  clienteNombre: v.clienteNombre,
+                                  clienteWhatsapp: v.clienteWhatsapp,
+                                  items: v.items,
+                                  total: v.total,
+                                  metodoPago: v.metodoPago,
+                                  fechaIso: v.createdAt,
+                                  operadorNombre: v.operadorNombre,
+                                  nota: v.nota,
+                                });
+                                await deliverTicketPdfAndWhatsapp({
+                                  blob,
+                                  filename,
+                                  title: `Ticket · ${tienda.nombreNegocio || 'APPTIENDO'}`,
+                                  phone: v.clienteWhatsapp,
+                                  message: msg,
+                                  summaryLabel: `${v.clienteNombre} · ${formatCOP(v.total)}`,
+                                  tryNativeFirst: true,
+                                });
+                              } catch {
+                                openWhatsapp(v.clienteWhatsapp, msg);
+                              }
+                            }}
+                          >
+                            <MessageCircle size={14} />
+                            WA + PDF
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            title="Descargar solo el Ticket PDF (80 mm)"
+                            onClick={async () => {
+                              const { blob, filename } = await generateSaleTicketPdfBlob({
+                                tienda,
+                                clienteNombre: v.clienteNombre,
+                                clienteWhatsapp: v.clienteWhatsapp,
+                                items: v.items,
+                                total: v.total,
+                                metodoPago: v.metodoPago,
+                                fechaIso: v.createdAt,
+                                operadorNombre: v.operadorNombre,
+                                nota: v.nota,
+                              });
+                              triggerTicketPdfDownload(blob, filename);
+                            }}
+                          >
+                            <FileText size={14} />
+                            PDF
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}

@@ -6,15 +6,26 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Download,
+  FileText,
   MessageCircle,
   Plus,
   Search,
+  Share2,
   UserPlus,
   X,
 } from 'lucide-react';
 import type { BusinessVertical, Cliente, MovimientoCartera, TiendaConfig } from '../types';
 import { getVerticalMeta } from '../config/verticals';
 import { isWebSerialSupported, loadCashDrawerSettings, triggerCashDrawerKick } from '../utils/cashDrawer';
+import {
+  canNativeSharePdfFiles,
+  deliverTicketPdfAndWhatsapp,
+  generateAbonoTicketPdfBlob,
+  sharePreparedTicketNative,
+  triggerTicketPdfDownload,
+  type PreparedTicketPdf,
+} from '../utils/ticketPdf';
 import {
   daysSince,
   formatCOP,
@@ -88,6 +99,8 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
   const [fiadoCliente, setFiadoCliente] = useState<Cliente | null>(null);
   const [fiadoMonto, setFiadoMonto] = useState('');
   const [fiadoDetalle, setFiadoDetalle] = useState('');
+  const [lastTicketPdf, setLastTicketPdf] = useState<PreparedTicketPdf | null>(null);
+  const canSharePdf = canNativeSharePdfFiles();
 
   const stats = useMemo(() => {
     const totalPorCobrar = clientes.reduce((acc, c) => acc + c.saldoDeuda, 0);
@@ -143,6 +156,7 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
     if (!abonoCliente) return;
     const monto = Math.round(Number(abonoMonto) || 0);
     if (monto <= 0) return;
+    const saldoAnterior = abonoCliente.saldoDeuda;
     setSavingAbono(true);
     const res = await onRegisterAbono({
       cliente: abonoCliente,
@@ -155,15 +169,41 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
         triggerCashDrawerKick().catch(() => {});
       }
       if (abonoSendWa && abonoCliente.whatsapp) {
+        const abonoDateIso = res.createdAt || new Date().toISOString();
+        const saldoRestante = res.saldoRestante ?? Math.max(0, saldoAnterior - monto);
         const msg = buildPaymentReceiptMessage({
           tienda,
           clienteNombre: abonoCliente.nombre,
           montoAbono: monto,
           metodo: abonoMetodo,
-          saldoRestante: res.saldoRestante ?? 0,
-          fechaIso: res.createdAt || new Date().toISOString(),
+          saldoRestante,
+          fechaIso: abonoDateIso,
+          includePdfNote: true,
         });
-        openWhatsapp(abonoCliente.whatsapp, msg);
+        try {
+          const { blob, filename } = await generateAbonoTicketPdfBlob({
+            tienda,
+            clienteNombre: abonoCliente.nombre,
+            clienteWhatsapp: abonoCliente.whatsapp,
+            montoAbono: monto,
+            metodo: abonoMetodo,
+            saldoAnterior,
+            saldoRestante,
+            fechaIso: abonoDateIso,
+          });
+          const delivered = await deliverTicketPdfAndWhatsapp({
+            blob,
+            filename,
+            title: `Comprobante de abono · ${tienda.nombreNegocio || 'APPTIENDO'}`,
+            phone: abonoCliente.whatsapp,
+            message: msg,
+            summaryLabel: `Abono ${abonoCliente.nombre} · ${formatCOP(monto)}`,
+            tryNativeFirst: true,
+          });
+          setLastTicketPdf(delivered.prepared);
+        } catch {
+          openWhatsapp(abonoCliente.whatsapp, msg);
+        }
       }
       setAbonoCliente(null);
       setAbonoMonto('');
@@ -230,6 +270,66 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
 
   return (
     <div>
+      {lastTicketPdf && (
+        <div className="ticket-ready-banner" role="status">
+          <div className="ticket-ready-info">
+            <FileText size={18} color="var(--brand-emerald)" />
+            <div style={{ minWidth: 0 }}>
+              <strong>Comprobante PDF listo · {lastTicketPdf.summaryLabel}</strong>
+              <span>
+                {canSharePdf
+                  ? 'Toca Compartir PDF para enviarlo directo por WhatsApp, o descárgalo.'
+                  : 'El ticket de abono PDF ya se descargó. Adjúntalo al chat de WhatsApp abierto.'}
+              </span>
+            </div>
+          </div>
+          <div className="ticket-ready-actions">
+            {canSharePdf && (
+              <button
+                type="button"
+                className="btn btn-wa btn-sm"
+                onClick={async () => {
+                  const res = await sharePreparedTicketNative(lastTicketPdf);
+                  if (res === 'unsupported') {
+                    triggerTicketPdfDownload(lastTicketPdf.blob, lastTicketPdf.filename);
+                    openWhatsapp(lastTicketPdf.phone, lastTicketPdf.message);
+                  }
+                }}
+              >
+                <Share2 size={14} />
+                Compartir PDF
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() =>
+                triggerTicketPdfDownload(lastTicketPdf.blob, lastTicketPdf.filename)
+              }
+            >
+              <Download size={14} />
+              PDF
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => openWhatsapp(lastTicketPdf.phone, lastTicketPdf.message)}
+            >
+              <MessageCircle size={14} />
+              WhatsApp
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setLastTicketPdf(null)}
+              aria-label="Cerrar aviso"
+              title="Cerrar"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
       {/* Cartera Summary Strip */}
       <div className="daily-strip">
         <div className="strip-card">
@@ -569,7 +669,7 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
                 <label className="wa-toggle">
                   <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                     <MessageCircle size={16} />
-                    Enviar recibo de abono por WhatsApp
+                    Enviar recibo de abono + Ticket PDF por WhatsApp
                   </span>
                   <input
                     type="checkbox"

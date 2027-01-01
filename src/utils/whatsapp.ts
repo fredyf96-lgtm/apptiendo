@@ -47,6 +47,7 @@ export function buildSaleReceiptMessage(params: {
   saldoFiadoActual?: number;
   fechaIso: string;
   operadorNombre?: string;
+  includePdfNote?: boolean;
 }): string {
   const {
     tienda,
@@ -57,6 +58,7 @@ export function buildSaleReceiptMessage(params: {
     saldoFiadoActual,
     fechaIso,
     operadorNombre,
+    includePdfNote = true,
   } = params;
   const storeName = tienda.nombreNegocio.trim() || 'Mi Tienda';
   const greeting = clienteNombre ? `Hola *${clienteNombre}* 👋` : 'Hola 👋';
@@ -83,6 +85,10 @@ export function buildSaleReceiptMessage(params: {
     lines.push(`*Saldo pendiente total:* ${formatCOP(saldoFiadoActual)}`);
   }
 
+  if (includePdfNote) {
+    lines.push('📎 *Ticket digital en PDF adjunto.*');
+  }
+
   lines.push('');
   lines.push(tienda.mensajePieRecibo.trim() || '¡Gracias por apoyar tu tienda de barrio!');
   lines.push('');
@@ -99,6 +105,7 @@ export function buildPaymentReceiptMessage(params: {
   saldoRestante: number;
   fechaIso: string;
   operadorNombre?: string;
+  includePdfNote?: boolean;
 }): string {
   const {
     tienda,
@@ -108,6 +115,7 @@ export function buildPaymentReceiptMessage(params: {
     saldoRestante,
     fechaIso,
     operadorNombre,
+    includePdfNote = true,
   } = params;
   const storeName = tienda.nombreNegocio.trim() || 'Mi Tienda';
   const lines = [
@@ -123,6 +131,7 @@ export function buildPaymentReceiptMessage(params: {
     saldoRestante <= 0
       ? '✅ *¡Tu cuenta quedó al día en $0!* Muchas gracias.'
       : `*Saldo pendiente actualizado:* ${formatCOP(saldoRestante)}`,
+    ...(includePdfNote ? ['📎 *Comprobante de abono en PDF adjunto.*'] : []),
     '',
     tienda.mensajePieRecibo.trim() || '¡Gracias por tu confianza y puntualidad!',
     '',
