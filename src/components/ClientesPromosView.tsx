@@ -17,6 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import type {
+  BusinessVertical,
   Cliente,
   PlanTier,
   ProductoInventario,
@@ -24,10 +25,12 @@ import type {
   Venta,
 } from '../types';
 import { ADMIN_WHATSAPP, hasPlanAccess, PLANS } from '../config/plans';
+import { getVerticalMeta, resolveVertical } from '../config/verticals';
 import { daysSince, formatCOP, formatShortDate, formatWhatsappDisplay } from '../utils/format';
 import { openWhatsapp } from '../utils/whatsapp';
 
 interface ClientesPromosViewProps {
+  vertical?: BusinessVertical;
   plan: PlanTier;
   tienda: TiendaConfig;
   clientes: Cliente[];
@@ -63,6 +66,7 @@ function escapeCsvCell(val: string | number): string {
 }
 
 export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
+  vertical,
   plan,
   tienda,
   clientes,
@@ -70,6 +74,8 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
   inventario,
   onToggleAceptaPromos,
 }) => {
+  const resolvedVertical = resolveVertical(vertical || tienda.rubro);
+  const vMeta = getVerticalMeta(resolvedVertical);
   const isPro = hasPlanAccess(plan, 'pro');
   const isTop = hasPlanAccess(plan, 'top');
 
@@ -84,19 +90,25 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
   const [customMessage, setCustomMessage] = useState('');
   const [sentIds, setSentIds] = useState<Set<string>>(new Set());
 
-  const storeName = tienda.nombreNegocio.trim() || 'Mi Tienda';
+  const storeName = tienda.nombreNegocio.trim() || 'Mi Negocio';
 
-  // Pick 1 slow-moving stock item & 1 star item for smart AI promo templates
+  // Pick 1 featured/slow sellable item & 1 star item (NEVER raw kitchen insumos at $0!)
   const promoHighlights = useMemo(() => {
+    const sellable = inventario.filter(
+      (i) => i.tipoItem !== 'insumo' && i.precioVenta > 0
+    );
     const slowItem =
-      [...inventario]
-        .filter((i) => i.stock >= 6)
+      [...sellable]
+        .filter((i) => i.stock >= 2)
         .sort((a, b) => (a.ventasTotales || 0) - (b.ventasTotales || 0) || b.stock - a.stock)[0] ||
+      sellable[0] ||
       null;
     const starItem =
-      [...inventario]
+      [...sellable]
         .filter((i) => (i.ventasTotales || 0) > 0)
-        .sort((a, b) => (b.ventasTotales || 0) - (a.ventasTotales || 0))[0] || null;
+        .sort((a, b) => (b.ventasTotales || 0) - (a.ventasTotales || 0))[0] ||
+      sellable[0] ||
+      null;
     return { slowItem, starItem };
   }, [inventario]);
 
@@ -180,7 +192,7 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
 
     return raw
       .map((r) => {
-        const isConFiado = r.cliente.saldoDeuda > 0;
+        const isConFiado = vMeta.creditMode !== 'none' && r.cliente.saldoDeuda > 0;
         const isVip = r.totalComprado >= vipCut || r.numCompras >= 4;
         const isDormido = r.diasSinVenir !== null && r.diasSinVenir >= 10;
         const isAlDia = !isConFiado;
@@ -193,7 +205,7 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
         };
       })
       .sort((a, b) => b.totalComprado - a.totalComprado || a.cliente.nombre.localeCompare(b.cliente.nombre));
-  }, [clientes, ventas]);
+  }, [clientes, ventas, vMeta.creditMode]);
 
   const counts = useMemo(() => {
     const total = enriched.length;
@@ -223,37 +235,101 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
     });
   }, [enriched, segment, search, isPro]);
 
-  // Campaign audience: ONLY Ley 1581 authorized clients + not overdue (> 7d mora)
+  // Campaign audience: ONLY Ley 1581 authorized clients + not overdue (> 7d mora when credit applies)
   const campaignRecipients = useMemo(() => {
     return enriched.filter((e) => {
       if (!e.aceptaPromos) return false;
       if (!e.cliente.whatsapp || e.cliente.whatsapp.length < 7) return false;
-      const isOverdue =
-        e.cliente.saldoDeuda > 0 &&
-        daysSince(e.cliente.ultimoFiadoAt || e.cliente.updatedAt) >= 7;
-      if (isOverdue) return false;
+      if (vMeta.creditMode !== 'none') {
+        const isOverdue =
+          e.cliente.saldoDeuda > 0 &&
+          daysSince(e.cliente.ultimoFiadoAt || e.cliente.updatedAt) >= 7;
+        if (isOverdue) return false;
+      }
 
       if (campaignTarget === 'vip') return e.isVip;
       if (campaignTarget === 'dormidos') return e.isDormido;
       return e.isAlDia;
     });
-  }, [enriched, campaignTarget]);
+  }, [enriched, campaignTarget, vMeta.creditMode]);
 
   function getTemplateText(key: TemplateKey): string {
+    const slowItem = promoHighlights.slowItem;
+    const starItem = promoHighlights.starItem;
+
+    if (resolvedVertical === 'comidas_rapidas') {
+      if (key === 'stock_quieto') {
+        const plato = slowItem
+          ? `${slowItem.nombre} a ${formatCOP(slowItem.precioVenta)}`
+          : 'nuestro combo especial de hoy';
+        return `Hola {nombre} 🍔 ¡Antojo del día en *${storeName}*!\n\nHoy tenemos recomendado *${plato}* recién salido de la plancha 🔥 Pídelo por este WhatsApp para llevar, domicilio o ven a disfrutarlo en el local.`;
+      }
+      if (key === 'dormidos') {
+        return `Hola {nombre} 👋 ¡Te extrañamos en *${storeName}*! 🍟\n\nHace varios días no pides tu antojo favorito. Hoy tenemos papas y bebida en promo con tu pedido para llevar, domicilio o en el local. ¡Escríbenos y te lo preparamos ya!`;
+      }
+      if (key === 'vip_finde') {
+        const star = starItem ? starItem.nombre : 'nuestras hamburguesas y combos';
+        return `Hola {nombre} ⭐ Gracias por ser cliente VIP de *${storeName}* 🍔\n\nEste fin de semana te consentimos con precio especial en *${star}* y combos para compartir. ¡Pide por aquí sin hacer fila!`;
+      }
+      return (
+        customMessage.trim() ||
+        `Hola {nombre} 🍔 Hoy en *${storeName}* tenemos combos especiales recién preparados. ¡Pide tu domicilio o ven al local!`
+      );
+    }
+
+    if (resolvedVertical === 'restaurante') {
+      if (key === 'stock_quieto') {
+        const plato = slowItem
+          ? `${slowItem.nombre} a ${formatCOP(slowItem.precioVenta)}`
+          : 'nuestro plato recomendado del chef';
+        return `Hola {nombre} 🍽️ Te saludamos desde *${storeName}* 😊\n\nHoy te recomendamos probar *${plato}*, preparado al momento. ¡Reserva tu mesa o pídelo para llevar por este WhatsApp!`;
+      }
+      if (key === 'dormidos') {
+        return `Hola {nombre} 👋 ¿Cómo has estado?\n\nHace días no nos visitas en *${storeName}* 🍽️ Hoy tenemos menú fresco del día y atención especial en tu mesa. ¡Te esperamos para almorzar o cenar!`;
+      }
+      if (key === 'vip_finde') {
+        const star = starItem ? starItem.nombre : 'nuestros platos a la parrilla';
+        return `Hola {nombre} ⭐ Gracias por elegir siempre *${storeName}*.\n\nEste fin de semana tenemos sugerencia especial en *${star}* y bebidas frías para disfrutar en familia. ¡Escríbenos para apartar tu mesa!`;
+      }
+      return (
+        customMessage.trim() ||
+        `Hola {nombre} 🍽️ Hoy en *${storeName}* tenemos platos especiales recién preparados. ¡Reserva tu mesa o pide para llevar!`
+      );
+    }
+
+    if (resolvedVertical === 'moda') {
+      if (key === 'stock_quieto') {
+        const prenda = slowItem
+          ? `${slowItem.nombre}${slowItem.tamano ? ` (${slowItem.tamano})` : ''} a ${formatCOP(slowItem.precioVenta)}`
+          : 'nuestras referencias seleccionadas de temporada';
+        return `Hola {nombre} ✨ Te saludamos desde *${storeName}* 👗\n\nTenemos precio especial en últimas unidades de *${prenda}*. Puedes comprarla hoy o apartarla con nuestro *Plan Separe*. ¡Escríbenos si quieres ver más fotos!`;
+      }
+      if (key === 'dormidos') {
+        return `Hola {nombre} 👋 ¡Hace días no te vemos por *${storeName}*! 👗\n\nNos llegaron diseños nuevos en pijamas y conjuntos con todas las tallas disponibles. ¡Ven a estrenar o pregunta por tu talla aquí mismo!`;
+      }
+      if (key === 'vip_finde') {
+        const star = starItem ? starItem.nombre : 'nuestra nueva colección';
+        return `Hola {nombre} ⭐ Por ser clienta preferida de *${storeName}* tienes acceso anticipado y descuento especial este fin de semana en *${star}*. ¡Asegura tu talla por WhatsApp o con Plan Separe!`;
+      }
+      return (
+        customMessage.trim() ||
+        `Hola {nombre} 👗 Hoy en *${storeName}* tenemos nueva colección de pijamas y prendas con tallas disponibles. ¡Pregunta por la tuya!`
+      );
+    }
+
+    // Default: Tienda de Barrio
     if (key === 'stock_quieto') {
-      const prod = promoHighlights.slowItem
-        ? `${promoHighlights.slowItem.nombre} a ${formatCOP(promoHighlights.slowItem.precioVenta)}`
+      const prod = slowItem
+        ? `${slowItem.nombre} a ${formatCOP(slowItem.precioVenta)}`
         : 'nuestros productos seleccionados de la semana';
-      return `Hola {nombre} 👋 Te saludamos desde *${storeName}* 😊\n\nHoy tenemos oferta especial en *${prod}* (unidades limitadas). ¡Pasa por la tienda o pídelo por aquí y te lo separamos!`;
+      return `Hola {nombre} 👋 Te saludamos desde *${storeName}* 😊\n\nHoy tenemos oferta especial en *${prod}* (unidades limitadas). ¡Pasa por la tienda o pídelo por aquí y te lo alistamos!`;
     }
     if (key === 'dormidos') {
       return `Hola {nombre} 👋 ¿Cómo has estado?\n\nHace varios días no te vemos por *${storeName}* 😊 Hoy tenemos todo fresquito y un descuento especial de bienvenida si pasas esta semana. ¡Te esperamos!`;
     }
     if (key === 'vip_finde') {
-      const star = promoHighlights.starItem
-        ? promoHighlights.starItem.nombre
-        : 'tu mercado del fin de semana';
-      return `Hola {nombre} ⭐ Gracias por ser cliente preferido de *${storeName}*.\n\nPor tu fidelidad, este fin de semana tienes precio especial en *${star}* y combos de ahorro. ¡Escríbenos por aquí y te lo apartamos!`;
+      const star = starItem ? starItem.nombre : 'tu mercado del fin de semana';
+      return `Hola {nombre} ⭐ Gracias por ser cliente preferido de *${storeName}*.\n\nPor tu fidelidad, este fin de semana tienes precio especial en *${star}* y combos de ahorro. ¡Escríbenos por aquí y te lo alistamos!`;
     }
     return (
       customMessage.trim() ||
@@ -262,7 +338,8 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
   }
 
   function buildPersonalizedPromo(nombre: string): string {
-    const firstName = (nombre || 'vecino').trim().split(/\s+/)[0];
+    const fallbackName = resolvedVertical === 'tienda' ? 'vecino' : 'cliente';
+    const firstName = (nombre || fallbackName).trim().split(/\s+/)[0];
     const body = getTemplateText(templateKey).replace(/\{nombre\}/gi, `*${firstName}*`);
     const legalFooter = `\n\n_Aviso Ley 1581 de 2012: Recibes este mensaje como cliente de ${storeName}. Si no deseas recibir promociones, responde "NO"._`;
     return `${body}${legalFooter}`;
@@ -279,6 +356,9 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
   }
 
   function handleExportCsv() {
+    const hasCredit = vMeta.creditMode !== 'none';
+    const creditColLabel =
+      vMeta.creditMode === 'separe' ? 'Saldo Separe (COP)' : 'Saldo Fiado (COP)';
     const headers = [
       'Nombre',
       'WhatsApp',
@@ -287,7 +367,7 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
       'Num Compras',
       'Ultima Compra',
       'Producto Favorito',
-      'Saldo Fiado (COP)',
+      ...(hasCredit ? [creditColLabel] : []),
       'Autorizado Promos (Ley 1581)',
     ];
     const rows = filteredList.map((e) => {
@@ -296,9 +376,11 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
         : e.isDormido
         ? 'Dormido'
         : e.isConFiado
-        ? 'Con Fiado'
+        ? vMeta.creditMode === 'separe'
+          ? 'Con Separe'
+          : 'Con Fiado'
         : 'Al Dia';
-      return [
+      const cols = [
         escapeCsvCell(e.cliente.nombre),
         escapeCsvCell(`+${e.cliente.whatsapp}`),
         escapeCsvCell(segLabel),
@@ -306,9 +388,10 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
         escapeCsvCell(e.numCompras),
         escapeCsvCell(e.ultimaCompraAt ? formatShortDate(e.ultimaCompraAt) : 'Sin compras'),
         escapeCsvCell(e.favorito || '-'),
-        escapeCsvCell(e.cliente.saldoDeuda),
+        ...(hasCredit ? [escapeCsvCell(e.cliente.saldoDeuda)] : []),
         escapeCsvCell(e.aceptaPromos ? 'SI' : 'NO'),
-      ].join(',');
+      ];
+      return cols.join(',');
     });
 
     const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
@@ -384,7 +467,8 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
                 Lanzador Rápido de Promos por WhatsApp
               </h3>
               <p style={{ margin: '2px 0 0', fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
-                Envío asistido 1 a 1 sin riesgo de bloqueo, personalizado con el nombre de cada vecino y aviso Ley 1581.
+                Envío asistido 1 a 1 sin riesgo de bloqueo, personalizado con el nombre de cada{' '}
+                {resolvedVertical === 'tienda' ? 'vecino' : 'cliente'} y aviso Ley 1581.
               </p>
             </div>
             <button
@@ -412,7 +496,7 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
                     }}
                   >
                     <strong>😴 Recuperar Dormidos</strong>
-                    <span>+10 días sin comprar</span>
+                    <span>+10 días sin {vMeta.hasKitchenOrders ? 'pedir' : 'comprar'}</span>
                   </button>
                   <button
                     type="button"
@@ -423,7 +507,7 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
                     }}
                   >
                     <strong>⭐ Clientes VIP</strong>
-                    <span>Tus mayores compradores</span>
+                    <span>Tus mejores {vMeta.hasKitchenOrders ? 'comensales' : 'compradores'}</span>
                   </button>
                   <button
                     type="button"
@@ -433,12 +517,20 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
                       setTemplateKey('stock_quieto');
                     }}
                   >
-                    <strong>🛍️ Todos al día</strong>
-                    <span>Sin deuda pendiente</span>
+                    <strong>
+                      {vMeta.creditMode === 'none' ? '🎉 Todos los autorizados' : '🛍️ Todos al día'}
+                    </strong>
+                    <span>
+                      {vMeta.creditMode === 'none'
+                        ? 'Listos para recibir tu promo'
+                        : 'Sin saldo vencido'}
+                    </span>
                   </button>
                 </div>
                 <p style={{ margin: '6px 0 0', fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-                  Protección automática: excluye clientes en mora (+7d) y quienes pidieron no recibir promos.
+                  {vMeta.creditMode === 'none'
+                    ? 'Protección automática: solo incluye clientes autorizados por Ley 1581.'
+                    : 'Protección automática: excluye cuentas en mora (+7d) y quienes pidieron no recibir promos.'}
                 </p>
               </div>
 
@@ -452,7 +544,13 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
                     onClick={() => setTemplateKey('stock_quieto')}
                   >
                     <Flame size={12} style={{ marginRight: 4, verticalAlign: '-2px' }} />
-                    Mover stock quieto (IA)
+                    {resolvedVertical === 'comidas_rapidas'
+                      ? 'Impulsar combo / plato'
+                      : resolvedVertical === 'restaurante'
+                      ? 'Plato recomendado del chef'
+                      : resolvedVertical === 'moda'
+                      ? 'Mover últimas tallas'
+                      : 'Mover stock quieto (IA)'}
                   </button>
                   <button
                     type="button"
@@ -481,7 +579,15 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
                   <textarea
                     className="textarea"
                     rows={3}
-                    placeholder="Ej: Hola {nombre} 👋 Hoy tenemos promoción de huevos y arroz en la tienda. ¡Te esperamos!"
+                    placeholder={
+                      resolvedVertical === 'comidas_rapidas'
+                        ? 'Ej: Hola {nombre} 🍔 Hoy tenemos 2x1 en hamburguesas y domicilio rápido. ¡Pide por aquí!'
+                        : resolvedVertical === 'restaurante'
+                        ? 'Ej: Hola {nombre} 🍽️ Hoy tenemos almuerzo especial y limonada de coco gratis con tu plato fuerte.'
+                        : resolvedVertical === 'moda'
+                        ? 'Ej: Hola {nombre} 👗 Llegaron nuevas pijamas en satín en tallas S, M, L y XL. ¡Pregunta por la tuya!'
+                        : 'Ej: Hola {nombre} 👋 Hoy tenemos promoción de huevos y arroz en la tienda. ¡Te esperamos!'
+                    }
                     value={customMessage}
                     onChange={(e) => setCustomMessage(e.target.value)}
                     maxLength={400}
@@ -494,7 +600,7 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
                     VISTA PREVIA DEL MENSAJE (CON LEY 1581):
                   </div>
                   <div style={{ whiteSpace: 'pre-wrap', fontSize: '0.8rem', lineHeight: 1.42 }}>
-                    {buildPersonalizedPromo(campaignRecipients[0]?.cliente.nombre || 'Martha')}
+                    {buildPersonalizedPromo(campaignRecipients[0]?.cliente.nombre || 'Laura')}
                   </div>
                 </div>
               </div>
@@ -525,7 +631,8 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
 
                 {campaignRecipients.length === 0 ? (
                   <div className="velocity-empty">
-                    No hay clientes autorizados en este grupo todavía. Prueba elegir <strong>Todos al día</strong> o sigue pidiendo el WhatsApp al facturar.
+                    No hay clientes autorizados en este grupo todavía. Prueba elegir{' '}
+                    <strong>{vMeta.creditMode === 'none' ? 'Todos los autorizados' : 'Todos al día'}</strong> o sigue pidiendo el WhatsApp al facturar.
                   </div>
                 ) : (
                   <div className="promo-queue-list">
@@ -542,7 +649,7 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
                             </strong>
                             <span style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
                               {formatWhatsappDisplay(item.cliente.whatsapp)}
-                              {item.favorito ? ` · Lleva ${item.favorito}` : ''}
+                              {item.favorito ? ` · Prefiere ${item.favorito}` : ''}
                             </span>
                           </div>
                           <button
@@ -580,7 +687,9 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
               Tu Base de Clientes ({filteredList.length})
             </h3>
             <p style={{ margin: '2px 0 0', fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
-              Se llena sola sin pedir datos extra: solo con el WhatsApp de cada venta o fiado.
+              {vMeta.creditMode === 'none'
+                ? 'Se llena sola sin pedir datos extra: solo con el WhatsApp de cada pedido.'
+                : `Se llena sola sin pedir datos extra: solo con el WhatsApp de cada venta o ${vMeta.labels.fiadoSingular}.`}
             </p>
           </div>
           {isPro && enriched.length > 0 && (
@@ -616,20 +725,24 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
               >
                 😴 Dormidos ({counts.dormidos})
               </button>
-              <button
-                type="button"
-                className={`chip ${segment === 'al_dia' ? 'active' : ''}`}
-                onClick={() => setSegment('al_dia')}
-              >
-                🛍️ Al día ({counts.alDia})
-              </button>
-              <button
-                type="button"
-                className={`chip ${segment === 'con_fiado' ? 'active' : ''}`}
-                onClick={() => setSegment('con_fiado')}
-              >
-                📒 Con fiado ({counts.conFiado})
-              </button>
+              {vMeta.creditMode !== 'none' && (
+                <>
+                  <button
+                    type="button"
+                    className={`chip ${segment === 'al_dia' ? 'active' : ''}`}
+                    onClick={() => setSegment('al_dia')}
+                  >
+                    🛍️ Al día ({counts.alDia})
+                  </button>
+                  <button
+                    type="button"
+                    className={`chip ${segment === 'con_fiado' ? 'active' : ''}`}
+                    onClick={() => setSegment('con_fiado')}
+                  >
+                    📒 {vMeta.creditMode === 'separe' ? 'Con Separe' : 'Con fiado'} ({counts.conFiado})
+                  </button>
+                </>
+              )}
             </div>
           )}
 
@@ -639,7 +752,11 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
             <input
               type="search"
               className="search-input"
-              placeholder="Buscar vecino por nombre, WhatsApp o producto..."
+              placeholder={
+                resolvedVertical === 'tienda'
+                  ? 'Buscar vecino por nombre, WhatsApp o producto...'
+                  : 'Buscar cliente por nombre, WhatsApp o favorito...'
+              }
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -674,15 +791,17 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
                               😴 Hace {item.diasSinVenir}d
                             </span>
                           )}
-                          {item.isConFiado ? (
-                            <span className="crm-badge fiado">
-                              Fiado {formatCOP(c.saldoDeuda)}
-                            </span>
-                          ) : (
-                            <span className="crm-badge ok">
-                              <CheckCircle2 size={11} /> Al día
-                            </span>
-                          )}
+                          {vMeta.creditMode !== 'none' &&
+                            (item.isConFiado ? (
+                              <span className="crm-badge fiado">
+                                {vMeta.creditMode === 'separe' ? 'Separe' : 'Fiado'}{' '}
+                                {formatCOP(c.saldoDeuda)}
+                              </span>
+                            ) : (
+                              <span className="crm-badge ok">
+                                <CheckCircle2 size={11} /> Al día
+                              </span>
+                            ))}
                         </div>
                       </div>
 
@@ -692,7 +811,7 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
                           <>
                             <span>·</span>
                             <span>
-                              Comprado: <strong className="tabular">{formatCOP(item.totalComprado)}</strong> ({item.numCompras} vtas)
+                              Comprado: <strong className="tabular">{formatCOP(item.totalComprado)}</strong> ({item.numCompras} {vMeta.hasKitchenOrders ? 'ped.' : 'vtas'})
                             </span>
                           </>
                         )}
@@ -749,7 +868,7 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
             <span className="plan-pill tier-pro" style={{ marginBottom: 6 }}>
               <Lock size={11} /> POTENCIA TU BASE DE CLIENTES
             </span>
-            <h3>Ya estás acumulando los WhatsApp de tus vecinos — ahora conviértelos en más ventas</h3>
+            <h3>Ya estás acumulando los WhatsApp de tus clientes — ahora conviértelos en más ventas</h3>
             <p>
               Con <strong>Plan Pro</strong> descubres quiénes son tus <strong>Clientes VIP</strong>, quiénes llevan +10 días sin volver y exportas tu base a Excel. Con <strong>Plan Top + IA</strong> lanzas campañas de promos por WhatsApp en 1 toque.
             </p>
@@ -771,7 +890,7 @@ export const ClientesPromosView: React.FC<ClientesPromosViewProps> = ({
             </span>
             <h3>¿Quieres enviar promociones a tus {counts.autorizados} clientes autorizados en minutos?</h3>
             <p>
-              El <strong>Plan Top + IA</strong> incluye el <strong>Lanzador Rápido de Promos 1 a 1</strong> con mensajes listos para mover tu stock quieto y traer de vuelta a tus clientes dormidos, sin riesgo de bloqueo.
+              El <strong>Plan Top + IA</strong> incluye el <strong>Lanzador Rápido de Promos 1 a 1</strong> con mensajes listos para tu negocio y traer de vuelta a tus clientes dormidos, sin riesgo de bloqueo.
             </p>
           </div>
           <button type="button" className="btn btn-amber btn-sm" onClick={() => requestUpgrade('top')}>

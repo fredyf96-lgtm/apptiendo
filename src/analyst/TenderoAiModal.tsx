@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import {
   createTenderoAiEngine,
-  TENDERO_COACH_QUESTIONS,
+  getCoachQuestionsForVertical,
   type AiAction,
   type AiMessage,
   type StoreContextData,
@@ -56,6 +56,15 @@ export const TenderoAiModal: React.FC<TenderoAiModalProps> = ({
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const engine = useMemo(() => createTenderoAiEngine(context), [context]);
+  const coachQuestions = useMemo(
+    () => getCoachQuestionsForVertical(context.tienda.rubro),
+    [context.tienda.rubro]
+  );
+
+  useEffect(() => {
+    setCoachAnswers(null);
+    setMessages([]);
+  }, [context.tienda.rubro]);
 
   useEffect(() => {
     if (isOpen && messages.length === 0) {
@@ -109,7 +118,8 @@ export const TenderoAiModal: React.FC<TenderoAiModalProps> = ({
     if (action.type === 'coach_answer' && action.coachValue) {
       const current = coachAnswers || [];
       const stepIdx = current.length;
-      const q = TENDERO_COACH_QUESTIONS[stepIdx];
+      const q = coachQuestions[stepIdx];
+      if (!q) return;
       const nextAnswers = [...current, action.coachValue];
       const userMsg: AiMessage = {
         id: `u-${Date.now()}`,
@@ -124,7 +134,7 @@ export const TenderoAiModal: React.FC<TenderoAiModalProps> = ({
           ? q.tipMid
           : q.tipLow;
 
-      if (nextAnswers.length < TENDERO_COACH_QUESTIONS.length) {
+      if (nextAnswers.length < coachQuestions.length) {
         setCoachAnswers(nextAnswers);
         const nextQ = engine.buildCoachQuestion(nextAnswers.length, feedback);
         setMessages((prev) => [...prev, userMsg, nextQ]);
@@ -169,7 +179,7 @@ export const TenderoAiModal: React.FC<TenderoAiModalProps> = ({
                 Coach IA APPTIENDO
               </h3>
               <div style={{ fontSize: '0.74rem', color: 'rgba(255,255,255,0.82)' }}>
-                Plan Top · Conectado en vivo con tu tienda
+                Plan Top · Conectado en vivo con tu negocio
               </div>
             </div>
           </div>
@@ -257,7 +267,18 @@ export const TenderoAiModal: React.FC<TenderoAiModalProps> = ({
         <div className="ai-quick-strip">
           {[
             { id: 'radiografia', label: 'Radiografía hoy' },
-            { id: 'cobro_fiados', label: 'Cobrar fiados' },
+            ...(context.tienda.rubro === 'comidas_rapidas' ||
+            context.tienda.rubro === 'restaurante'
+              ? []
+              : [
+                  {
+                    id: 'cobro_fiados',
+                    label:
+                      context.tienda.rubro === 'moda'
+                        ? 'Cobrar Separes'
+                        : 'Cobrar fiados',
+                  },
+                ]),
             { id: 'pedido_proveedor', label: 'Pedido proveedor' },
             { id: 'promos_wa', label: 'Promo WhatsApp' },
             { id: 'cierre_caja', label: 'Cierre de caja' },
@@ -278,7 +299,14 @@ export const TenderoAiModal: React.FC<TenderoAiModalProps> = ({
           <input
             type="text"
             className="input"
-            placeholder="Pregúntale a tu Coach (ej: quién me debe más, promo de arroz, cierre de caja)..."
+            placeholder={
+              context.tienda.rubro === 'comidas_rapidas' ||
+              context.tienda.rubro === 'restaurante'
+                ? 'Pregúntale a tu Coach (ej: promo de combos, insumos bajos, cierre de caja)...'
+                : context.tienda.rubro === 'moda'
+                ? 'Pregúntale a tu Coach (ej: separes pendientes, promo de pijamas, pedido proveedor)...'
+                : 'Pregúntale a tu Coach (ej: quién me debe más, promo de arroz, cierre de caja)...'
+            }
             value={input}
             onChange={(e) => setInput(e.target.value)}
           />

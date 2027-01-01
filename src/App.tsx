@@ -571,14 +571,18 @@ export function App() {
     }
   }
 
-  // Merge store display name from admin-assigned profile & owner-only PIN hash
+  // Merge store display name from admin-assigned profile, active vertical & owner-only PIN hash
   const resolvedTienda = useMemo<TiendaConfig>(() => {
     const resolvedPin = isCashierAccount
       ? ''
       : ownerPinHash !== null
       ? ownerPinHash
       : tienda.pinDueno || '';
-    const base: TiendaConfig = { ...tienda, pinDueno: resolvedPin };
+    const base: TiendaConfig = {
+      ...tienda,
+      rubro: effectiveVertical,
+      pinDueno: resolvedPin,
+    };
     if (
       myAccessProfile?.nombreTienda &&
       (base.nombreNegocio === 'APPTIENDO' ||
@@ -597,7 +601,7 @@ export function App() {
       };
     }
     return base;
-  }, [tienda, myAccessProfile, ownerPinHash, isCashierAccount]);
+  }, [tienda, effectiveVertical, myAccessProfile, ownerPinHash, isCashierAccount]);
 
   async function ensureSignedIn(): Promise<User | null> {
     if (auth.currentUser) return auth.currentUser;
@@ -1498,6 +1502,7 @@ export function App() {
               <div>
                 {verticalMeta.creditMode === 'none' ? (
                   <ClientesPromosView
+                    vertical={effectiveVertical}
                     plan={effectivePlan}
                     tienda={resolvedTienda}
                     clientes={clientes}
@@ -1545,6 +1550,7 @@ export function App() {
                       />
                     ) : (
                       <ClientesPromosView
+                        vertical={effectiveVertical}
                         plan={effectivePlan}
                         tienda={resolvedTienda}
                         clientes={clientes}
