@@ -36,7 +36,13 @@ import type {
 } from '../types';
 import { ADMIN_WHATSAPP, hasPlanAccess, PLANS } from '../config/plans';
 import { getVerticalMeta } from '../config/verticals';
-import { daysSince, formatCOP, formatShortDateTime, isSameLocalDay } from '../utils/format';
+import {
+  daysSince,
+  formatCOP,
+  formatShortDateTime,
+  isSameLocalDay,
+  normalizeWhatsappCO,
+} from '../utils/format';
 import { buildSaleReceiptMessage, openWhatsapp } from '../utils/whatsapp';
 import {
   downloadSalesDashboardPdf,
@@ -55,6 +61,7 @@ import {
   DeleteTransactionsModal,
   type DeleteTransactionsRequest,
 } from './DeleteTransactionsModal';
+import { ReportsMacroHub, type ReportSectionId } from './ReportsMacroHub';
 import {
   BrandSalesChart,
   CategorySalesChart,
@@ -157,6 +164,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
   onDeleteTransactions,
 }) => {
   const vMeta = getVerticalMeta(vertical);
+  const [activeSection, setActiveSection] = useState<ReportSectionId>('hub');
   const [period, setPeriod] = useState<ReportPeriodKey>('7d');
   const [recentMethodFilter, setRecentMethodFilter] = useState<'todos' | MetodoPago>('todos');
   const [deleteModalState, setDeleteModalState] = useState<{
@@ -1251,6 +1259,34 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
   const pctEfectivoRounded =
     kpis.totalVentas > 0 ? Math.round((kpis.efectivo / kpis.totalVentas) * 100) : 0;
 
+  const hubStats = useMemo(() => {
+    const capturedInPeriod = filteredSales.filter(
+      (v) => normalizeWhatsappCO(v.clienteWhatsapp || '').length >= 7
+    ).length;
+    const captureRatePct =
+      filteredSales.length > 0 ? Math.round((capturedInPeriod / filteredSales.length) * 100) : 0;
+    const clientsWithWa = clientes.filter(
+      (c) => normalizeWhatsappCO(c.whatsapp || '').length >= 7
+    );
+    const authorizedPromos = clientsWithWa.filter((c) => c.aceptaPromos !== false).length;
+    const totalStockUnits = inventario.reduce((acc, i) => acc + Math.max(0, i.stock || 0), 0);
+    const invAlertCount = isFood ? kitchenStats.low : lowStockItems.length;
+    const sortedCierres = [...cierres].sort(
+      (a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0)
+    );
+    const lastCierre = sortedCierres[0] || null;
+
+    return {
+      capturedInPeriod,
+      captureRatePct,
+      clientsWithWaCount: clientsWithWa.length,
+      authorizedPromos,
+      totalStockUnits,
+      invAlertCount,
+      lastCierreDiff: lastCierre ? lastCierre.diferenciaCaja : null,
+    };
+  }, [filteredSales, clientes, inventario, isFood, kitchenStats.low, lowStockItems.length, cierres]);
+
   return (
     <div>
       {/* Header + Period Filter (Día / Semana / 15 días / Mes / Todo / Por fecha) */}
@@ -1274,17 +1310,6 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
             {plan === 'pro' && <Sparkles size={12} />}
             {PLANS[plan].nombre}
           </span>
-          {onDeleteTransactions && (ventas.length > 0 || movimientos.length > 0 || cierres.length > 0) && (
-            <button
-              type="button"
-              className="btn btn-danger-outline btn-sm"
-              onClick={() => setDeleteModalState({ open: true, initialSaleId: null })}
-              title="Borrar 1 transacción, varias, un día completo o un corte de días"
-            >
-              <Trash2 size={14} />
-              Borrar transacciones
-            </button>
-          )}
         </div>
 
         <div className="subtabs" role="tablist" aria-label="Filtrar ventas por período">
@@ -1384,59 +1409,97 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         </div>
       )}
 
-      {/* PDF Dashboard Report Export & Send Bar */}
-      <div className="pdf-report-bar">
-        <div className="pdf-report-info">
-          <div className="pdf-icon-box">
-            <FileText size={19} />
-          </div>
-          <div>
-            <strong>
-              Reporte Dashboard PDF ({vMeta.nombreCorto}) · {activePeriodLabel}
-            </strong>
-            <span>{pdfSummaryLine}</span>
-          </div>
-        </div>
-        <div className="pdf-report-actions">
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={handleSharePdf}
-            disabled={exportingPdf !== null}
-          >
-            <Send size={14} />
-            {exportingPdf === 'share'
-              ? 'Generando PDF...'
-              : `Enviar PDF (${activePeriodShort})`}
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={handleDownloadPdf}
-            disabled={exportingPdf !== null}
-          >
-            <Download size={14} />
-            {exportingPdf === 'download' ? 'Descargando...' : 'Descargar PDF'}
-          </button>
-          {isPro && (
-            <button
-              type="button"
-              className="btn btn-wa btn-sm"
-              onClick={sendDailyCloseWhatsapp}
-            >
-              <MessageCircle size={14} />
-              Texto WhatsApp
-            </button>
-          )}
-        </div>
-      </div>
+      {/* Macro Menu Hub (when activeSection === 'hub') OR Quick Back + 4-Pillar Switcher */}
+      <ReportsMacroHub
+        activeSection={activeSection}
+        onSelectSection={setActiveSection}
+        activePeriodLabel={activePeriodLabel}
+        isFood={isFood}
+        isModa={isModa}
+        isSepare={isSepare}
+        hasCredit={hasCredit}
+        isTop={isTop}
+        totalVentas={kpis.totalVentas}
+        numVentas={kpis.numVentas}
+        ticketPromedio={kpis.ticketPromedio}
+        metaPct={metaPct}
+        trendPct={comparisons.activeTrend?.hasPrev ? comparisons.activeTrend.pct : null}
+        captureRatePct={hubStats.captureRatePct}
+        capturedInPeriod={hubStats.capturedInPeriod}
+        clientsWithWaCount={hubStats.clientsWithWaCount}
+        authorizedPromos={hubStats.authorizedPromos}
+        carteraTotal={kpis.carteraTotal}
+        inventarioCount={inventario.length}
+        totalStockUnits={hubStats.totalStockUnits}
+        invAlertCount={hubStats.invAlertCount}
+        providerCount={providerStats.length}
+        sizeCount={sizeStats.length}
+        cierresCount={cierres.length}
+        lastCierreDiff={hubStats.lastCierreDiff}
+      />
 
-      {pdfNotice && (
-        <div className="pdf-notice-banner" role="status">
-          {pdfNotice}
-        </div>
+      {/* PDF Dashboard Report Export & Send Bar (Hub + Comerciales) */}
+      {(activeSection === 'hub' || activeSection === 'comerciales') && (
+        <>
+          <div className="pdf-report-bar">
+            <div className="pdf-report-info">
+              <div className="pdf-icon-box">
+                <FileText size={19} />
+              </div>
+              <div>
+                <strong>
+                  Reporte Dashboard PDF ({vMeta.nombreCorto}) · {activePeriodLabel}
+                </strong>
+                <span>{pdfSummaryLine}</span>
+              </div>
+            </div>
+            <div className="pdf-report-actions">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={handleSharePdf}
+                disabled={exportingPdf !== null}
+              >
+                <Send size={14} />
+                {exportingPdf === 'share'
+                  ? 'Generando PDF...'
+                  : `Enviar PDF (${activePeriodShort})`}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleDownloadPdf}
+                disabled={exportingPdf !== null}
+              >
+                <Download size={14} />
+                {exportingPdf === 'download' ? 'Descargando...' : 'Descargar PDF'}
+              </button>
+              {isPro && (
+                <button
+                  type="button"
+                  className="btn btn-wa btn-sm"
+                  onClick={sendDailyCloseWhatsapp}
+                >
+                  <MessageCircle size={14} />
+                  Texto WhatsApp
+                </button>
+              )}
+            </div>
+          </div>
+
+          {pdfNotice && (
+            <div className="pdf-notice-banner" role="status">
+              {pdfNotice}
+            </div>
+          )}
+        </>
       )}
 
+      {/* =========================================================
+          PILLAR 1: COMERCIALES
+         ========================================================= */}
+      {activeSection === 'comerciales' && (
+        <>
       {/* Main KPI Strip (Available in ALL plans: Básico, Pro, Top — Customized per vertical) */}
       <div className="daily-strip">
         <div className="strip-card">
@@ -1689,17 +1752,6 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
             </div>
           </section>
 
-          {/* Data Capture & CRM Management Analytics (Pro & Top+IA) */}
-          <DataCaptureAnalyticsPanel
-            vertical={vertical}
-            isTop={isTop}
-            periodLabel={activePeriodLabel}
-            ventasPeriodo={filteredSales}
-            allVentas={ventas}
-            clientes={clientes}
-            onOpenAiCoach={onOpenAiCoach}
-          />
-
           {/* Chart 2 & 3: Tailored per vertical!
               - Food: Top Categorías de Carta + Canales de Pedido (En local / Para llevar / Domicilio)
               - Moda: Top Líneas de Ropa/Pijamas + Top Marcas/Colecciones
@@ -1776,125 +1828,21 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
             )}
           </div>
 
-          {/* Chart 4: Semáforo Inteligente (Food: Cocina Insumos vs Carta | Moda: Tallas Estrella vs Quietas | Tienda: Estante) */}
+          {/* Chart 4: Peak Hours */}
           <section className="panel" style={{ marginTop: 16 }}>
             <div className="panel-header">
               <h3 className="panel-title">
-                <TrendingUp size={18} />
-                {isFood
-                  ? 'Semáforo de Cocina: Insumos Críticos vs. Platos por Impulsar'
-                  : isModa
-                  ? 'Semáforo de Boutique: Tallas Estrella vs. Stock Quieto'
-                  : 'Semáforo Inteligente: Ventas vs. Inventario'}
+                <Clock size={18} />
+                {isFood ? 'Horarios Pico de Cocina' : 'Horarios de Mayor Movimiento'}
               </h3>
-              <span className="plan-pill tier-pro">
-                {isFood ? 'Control cocina' : isModa ? 'Clave para tallas' : 'Clave para surtir'}
-              </span>
             </div>
             <div className="panel-body">
-              <InventoryVelocityChart
-                vertical={vertical}
-                highSalesLowStock={kpis.highSalesLowStock}
-                highStockLowSales={kpis.highStockLowSales}
-                kitchenLowStock={kitchenStats.lowList}
-                slowDishes={kpis.slowDishes}
-                onGoToInventario={onGoToInventario}
+              <PeakHoursChart
+                slots={kpis.slotCounts}
+                unitLabel={isFood ? 'ped.' : 'vtas'}
               />
             </div>
           </section>
-
-          {/* Chart 5 & 6: Peak Hours + (Food: Resumen Insumos Cocina | Moda: Salud Plan Separe | Tienda: Salud Cartera Fiada) */}
-          <div className="kpi-two-col">
-            <section className="panel">
-              <div className="panel-header">
-                <h3 className="panel-title">
-                  <Clock size={18} />
-                  {isFood ? 'Horarios Pico de Cocina' : 'Horarios de Mayor Movimiento'}
-                </h3>
-              </div>
-              <div className="panel-body">
-                <PeakHoursChart
-                  slots={kpis.slotCounts}
-                  unitLabel={isFood ? 'ped.' : 'vtas'}
-                />
-              </div>
-            </section>
-
-            {isFood ? (
-              <section className="panel">
-                <div className="panel-header">
-                  <h3 className="panel-title">
-                    <UtensilsCrossed size={18} />
-                    Salud del Inventario de Insumos
-                  </h3>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={onGoToInventario}
-                  >
-                    Ir a conteo
-                  </button>
-                </div>
-                <div className="panel-body">
-                  <div className="aging-grid">
-                    <div className="aging-box ok">
-                      <span>Insumos al día</span>
-                      <strong className="tabular">{kitchenStats.ok}</strong>
-                    </div>
-                    <div className="aging-box warn">
-                      <span>Por surtir</span>
-                      <strong className="tabular">{kitchenStats.low}</strong>
-                    </div>
-                    <div className="aging-box" style={{ background: '#f0f9ff', borderColor: '#bae6fd' }}>
-                      <span>Total contados</span>
-                      <strong className="tabular" style={{ color: 'var(--sky-ink)' }}>
-                        {kitchenStats.total}
-                      </strong>
-                    </div>
-                  </div>
-                  <p style={{ margin: '12px 0 0', fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
-                    {kitchenStats.low > 0
-                      ? `Tienes ${kitchenStats.low} insumos por debajo del mínimo. Revisa abajo la sugerencia de pedido por proveedor.`
-                      : '¡Excelente control de cocina! Todos tus insumos están abastecidos por encima del mínimo.'}
-                  </p>
-                </div>
-              </section>
-            ) : (
-              <section className="panel">
-                <div className="panel-header">
-                  <h3 className="panel-title">
-                    <TrendingUp size={18} />
-                    {isSepare ? 'Salud de tu Plan Separe' : 'Salud de tu Cartera Fiada'}
-                  </h3>
-                </div>
-                <div className="panel-body">
-                  <div className="aging-grid">
-                    <div className="aging-box ok">
-                      <span>{isSepare ? 'Al día (en plazo)' : 'Al día (0–3 d)'}</span>
-                      <strong className="tabular">{formatCOP(proTrend.sana)}</strong>
-                    </div>
-                    <div className="aging-box warn">
-                      <span>{isSepare ? 'Próximos (≤3 d)' : 'Atención (4–6 d)'}</span>
-                      <strong className="tabular">{formatCOP(proTrend.atencion)}</strong>
-                    </div>
-                    <div className="aging-box late">
-                      <span>{isSepare ? 'Vencidos / +7 d' : 'En mora (+7 d)'}</span>
-                      <strong className="tabular">{formatCOP(proTrend.mora)}</strong>
-                    </div>
-                  </div>
-                  <p style={{ margin: '12px 0 0', fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
-                    {proTrend.mora > 0
-                      ? isSepare
-                        ? `Tienes ${formatCOP(proTrend.mora)} en Plan Separe vencidos o con más de 7 días. Envía un recordatorio amable hoy.`
-                        : `Tienes ${formatCOP(proTrend.mora)} con más de 7 días. Envía un recordatorio amable por WhatsApp hoy.`
-                      : isSepare
-                      ? '¡Excelente gestión! Todos tus Plan Separe están dentro de la fecha compromiso.'
-                      : '¡Excelente manejo de cartera! No tienes saldos vencidos mayores a 7 días.'}
-                  </p>
-                </div>
-              </section>
-            )}
-          </div>
 
           {/* Upgrade Teaser for Plan Pro → Plan Top + IA (Vertical-tailored) */}
           {!isTop && (
@@ -1970,138 +1918,436 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
         </section>
       )}
 
-      {/* Top Selling Products/Dishes/Garments + Action Alerts (All plans) */}
-      <div className="kpi-two-col">
-        <section className="panel">
-          <div className="panel-header">
-            <h3 className="panel-title">
-              <Award size={18} />
-              {isFood
-                ? 'Platos y combos más pedidos'
-                : isModa
-                ? 'Prendas y pijamas más vendidas'
-                : 'Qué estás vendiendo más'}
-            </h3>
-          </div>
-          <div className="panel-body">
-            {kpis.topProducts.length === 0 ? (
-              <div className="empty-state" style={{ padding: '20px 10px' }}>
-                <p>
-                  {isFood
-                    ? 'Registra pedidos en caja para ver tus platos estrella aquí.'
-                    : isModa
-                    ? 'Registra ventas en caja para ver tus prendas estrella aquí.'
-                    : 'Registra ventas en el POS para ver tus productos estrella aquí.'}
-                </p>
-              </div>
-            ) : (
-              kpis.topProducts.slice(0, isPro ? 8 : 5).map((p, idx) => (
-                <div key={`${p.nombre}-${idx}`} className="rank-row">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                    <span className={`rank-num ${idx < 3 ? 'top3' : ''}`}>{idx + 1}</span>
-                    <div style={{ minWidth: 0 }}>
-                      <div
-                        style={{
-                          fontWeight: 700,
-                          fontSize: '0.86rem',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {p.nombre}
-                      </div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
-                        {p.unidades}{' '}
-                        {isFood
-                          ? 'pedidos vendidos'
-                          : isModa
-                          ? 'prendas vendidas'
-                          : 'unidades vendidas'}
-                      </div>
+      {/* Top Selling Products/Dishes/Garments (Comerciales — All plans) */}
+      <section className="panel" style={{ marginTop: 16 }}>
+        <div className="panel-header">
+          <h3 className="panel-title">
+            <Award size={18} />
+            {isFood
+              ? 'Platos y combos más pedidos'
+              : isModa
+              ? 'Prendas y pijamas más vendidas'
+              : 'Qué estás vendiendo más'}
+          </h3>
+        </div>
+        <div className="panel-body">
+          {kpis.topProducts.length === 0 ? (
+            <div className="empty-state" style={{ padding: '20px 10px' }}>
+              <p>
+                {isFood
+                  ? 'Registra pedidos en caja para ver tus platos estrella aquí.'
+                  : isModa
+                  ? 'Registra ventas en caja para ver tus prendas estrella aquí.'
+                  : 'Registra ventas en el POS para ver tus productos estrella aquí.'}
+              </p>
+            </div>
+          ) : (
+            kpis.topProducts.slice(0, isPro ? 8 : 5).map((p, idx) => (
+              <div key={`${p.nombre}-${idx}`} className="rank-row">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                  <span className={`rank-num ${idx < 3 ? 'top3' : ''}`}>{idx + 1}</span>
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontWeight: 700,
+                        fontSize: '0.86rem',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {p.nombre}
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
+                      {p.unidades}{' '}
+                      {isFood
+                        ? 'pedidos vendidos'
+                        : isModa
+                        ? 'prendas vendidas'
+                        : 'unidades vendidas'}
                     </div>
                   </div>
-                  <strong className="tabular" style={{ color: 'var(--brand-emerald-dark)' }}>
-                    {formatCOP(p.ingresos)}
-                  </strong>
                 </div>
-              ))
+                <strong className="tabular" style={{ color: 'var(--brand-emerald-dark)' }}>
+                  {formatCOP(p.ingresos)}
+                </strong>
+              </div>
+            ))
+          )}
+        </div>
+      </section>
+        </>
+      )}
+
+      {/* =========================================================
+          PILLAR 2: CRM (Captura de Datos, Recompra y Cartera / Separe)
+         ========================================================= */}
+      {activeSection === 'crm' && (
+        <>
+          <div className="daily-strip">
+            <div className="strip-card">
+              <div className="strip-label">Base con WhatsApp</div>
+              <div className="strip-value emerald tabular">{hubStats.clientsWithWaCount}</div>
+              <div className="strip-sub">
+                {hubStats.authorizedPromos} autorizados para promos (Ley 1581)
+              </div>
+            </div>
+            <div className="strip-card">
+              <div className="strip-label">Captura · {activePeriodShort}</div>
+              <div className="strip-value tabular">{hubStats.captureRatePct}%</div>
+              <div className="strip-sub">
+                {hubStats.capturedInPeriod} de {filteredSales.length}{' '}
+                {isFood ? 'pedidos' : 'ventas'} identificados
+              </div>
+            </div>
+            {hasCredit && (
+              <div
+                className="strip-card"
+                style={{ cursor: 'pointer' }}
+                onClick={onGoToFiados}
+                title={isSepare ? 'Ir a Plan Separe' : 'Ir a Fiados'}
+              >
+                <div className="strip-label">
+                  {isSepare ? 'Plan Separe por cobrar' : 'Cartera por cobrar'}
+                </div>
+                <div className="strip-value amber tabular">{formatCOP(kpis.carteraTotal)}</div>
+                <div className="strip-sub">
+                  {kpis.clientesConFiado}{' '}
+                  {isSepare ? 'clientes con Separe' : 'clientes con saldo'} · Toca para gestionar
+                </div>
+              </div>
             )}
           </div>
-        </section>
 
-        <section className="panel">
-          <div className="panel-header">
-            <h3 className="panel-title">
-              <AlertTriangle size={18} />
-              {isFood
-                ? 'Alertas de cocina hoy'
-                : isModa
-                ? 'Alertas de tu boutique hoy'
-                : 'Alertas para actuar hoy'}
-            </h3>
+          {isPro ? (
+            <DataCaptureAnalyticsPanel
+              vertical={vertical}
+              isTop={isTop}
+              periodLabel={activePeriodLabel}
+              ventasPeriodo={filteredSales}
+              allVentas={ventas}
+              clientes={clientes}
+              onOpenAiCoach={onOpenAiCoach}
+            />
+          ) : (
+            <section className="upgrade-tier-showcase pro-teaser" style={{ marginTop: 16 }}>
+              <div className="upgrade-tier-head">
+                <div>
+                  <span className="plan-pill tier-pro" style={{ marginBottom: 6 }}>
+                    <Lock size={11} /> CRM AVANZADO EN PLAN PRO Y TOP + IA ({PLANS.pro.precioSugerido})
+                  </span>
+                  <h3>Mide cuántos datos captura cada cajero por día y haz volver a tus clientes</h3>
+                  <p>
+                    Activa el Plan Pro o Top + IA para ver efectividad de captura de WhatsApp por día,
+                    ranking por cajero, tasa de recompra, ticket con dato vs anónimo y diagnóstico IA.
+                  </p>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => requestUpgrade('pro')}
+                >
+                  <Sparkles size={15} />
+                  Activar Plan Pro
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-amber"
+                  onClick={() => requestUpgrade('top')}
+                >
+                  <Crown size={15} />
+                  Activar Plan Top + IA
+                </button>
+              </div>
+            </section>
+          )}
+
+          {hasCredit && (
+            <div className="kpi-two-col">
+              <section className="panel">
+                <div className="panel-header">
+                  <h3 className="panel-title">
+                    <TrendingUp size={18} />
+                    {isSepare ? 'Salud de tu Plan Separe' : 'Salud de tu Cartera Fiada'}
+                  </h3>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={onGoToFiados}
+                  >
+                    {isSepare ? 'Ir a Separes' : 'Ir a Fiados'}
+                  </button>
+                </div>
+                <div className="panel-body">
+                  <div className="aging-grid">
+                    <div className="aging-box ok">
+                      <span>{isSepare ? 'Al día (en plazo)' : 'Al día (0–3 d)'}</span>
+                      <strong className="tabular">{formatCOP(proTrend.sana)}</strong>
+                    </div>
+                    <div className="aging-box warn">
+                      <span>{isSepare ? 'Próximos (≤3 d)' : 'Atención (4–6 d)'}</span>
+                      <strong className="tabular">{formatCOP(proTrend.atencion)}</strong>
+                    </div>
+                    <div className="aging-box late">
+                      <span>{isSepare ? 'Vencidos / +7 d' : 'En mora (+7 d)'}</span>
+                      <strong className="tabular">{formatCOP(proTrend.mora)}</strong>
+                    </div>
+                  </div>
+                  <p style={{ margin: '12px 0 0', fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
+                    {proTrend.mora > 0
+                      ? isSepare
+                        ? `Tienes ${formatCOP(proTrend.mora)} en Plan Separe vencidos o con más de 7 días. Envía un recordatorio amable hoy.`
+                        : `Tienes ${formatCOP(proTrend.mora)} con más de 7 días. Envía un recordatorio amable por WhatsApp hoy.`
+                      : isSepare
+                      ? '¡Excelente gestión! Todos tus Plan Separe están dentro de la fecha compromiso.'
+                      : '¡Excelente manejo de cartera! No tienes saldos vencidos mayores a 7 días.'}
+                  </p>
+                </div>
+              </section>
+
+              <section className="panel">
+                <div className="panel-header">
+                  <h3 className="panel-title">
+                    <AlertTriangle size={18} />
+                    {isSepare ? 'Separes que requieren seguimiento' : 'Clientes en mora (+7 días)'}
+                  </h3>
+                </div>
+                <div className="panel-body">
+                  {overdueClients.length === 0 ? (
+                    <div className="empty-state" style={{ padding: '18px 10px' }}>
+                      <p>
+                        {isSepare
+                          ? 'Sin Plan Separe vencidos hoy. ¡Todo al día!'
+                          : 'Sin clientes en mora mayor a 7 días.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {overdueClients.map((c) => (
+                        <div key={c.id} className="history-item">
+                          <div>
+                            <div style={{ fontWeight: 700 }}>{c.nombre}</div>
+                            <div style={{ fontSize: '0.74rem', color: 'var(--crimson-ink)' }}>
+                              {formatCOP(c.saldoDeuda)}
+                              {isSepare && c.separeFechaCompromiso
+                                ? ` · Compromiso: ${c.separeFechaCompromiso}`
+                                : ` · Hace ${daysSince(c.ultimoFiadoAt || c.updatedAt)} días`}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-wa btn-sm"
+                            onClick={onGoToFiados}
+                          >
+                            {isSepare ? 'Gestionar' : 'Cobrar'}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* =========================================================
+          PILLAR 3: INVENTARIO (Rotación, Stock Bajo, Tallas y Proveedores)
+         ========================================================= */}
+      {activeSection === 'inventario' && (
+        <>
+          <div className="daily-strip">
+            <div className="strip-card">
+              <div className="strip-label">
+                {isFood ? 'Insumos / Carta contados' : isModa ? 'Tallas / Referencias' : 'Referencias contadas'}
+              </div>
+              <div className="strip-value emerald tabular">{inventario.length}</div>
+              <div className="strip-sub">
+                {hubStats.totalStockUnits.toLocaleString('es-CO')} unidades totales
+              </div>
+            </div>
+
+            <div
+              className="strip-card"
+              style={{ cursor: 'pointer' }}
+              onClick={onGoToInventario}
+              title="Ir a conteo de inventario"
+            >
+              <div className="strip-label">Alertas por surtir</div>
+              <div
+                className={`strip-value tabular ${hubStats.invAlertCount > 0 ? 'amber' : 'emerald'}`}
+              >
+                {hubStats.invAlertCount}
+              </div>
+              <div className="strip-sub">
+                {hubStats.invAlertCount > 0
+                  ? 'Debajo del mínimo · Toca para ir a conteo'
+                  : 'Sin agotados urgentes hoy'}
+              </div>
+            </div>
+
+            <div className="strip-card">
+              <div className="strip-label">Stock quieto estimado</div>
+              <div className="strip-value tabular">{formatCOP(kpis.slowStockValue)}</div>
+              <div className="strip-sub">
+                {isFood
+                  ? `${kpis.slowDishes.length} platos con baja rotación`
+                  : `${kpis.highStockLowSales.length} referencias con alta existencia`}
+              </div>
+            </div>
           </div>
-          <div className="panel-body">
-            {lowStockItems.length === 0 && overdueClients.length === 0 ? (
-              <div className="empty-state" style={{ padding: '20px 10px' }}>
-                <p>
+
+          {isPro ? (
+            <section className="panel" style={{ marginTop: 16 }}>
+              <div className="panel-header">
+                <h3 className="panel-title">
+                  <TrendingUp size={18} />
                   {isFood
-                    ? 'Cocina al día: sin alertas urgentes de insumos por debajo del mínimo.'
+                    ? 'Semáforo de Cocina: Insumos Críticos vs. Platos por Impulsar'
                     : isModa
-                    ? 'Todo bajo control: sin alertas urgentes de tallas bajas ni Plan Separe vencidos.'
-                    : 'Todo bajo control: sin alertas urgentes de inventario ni mora mayor a 7 días.'}
+                    ? 'Semáforo de Boutique: Tallas Estrella vs. Stock Quieto'
+                    : 'Semáforo Inteligente: Ventas vs. Inventario'}
+                </h3>
+                <span className="plan-pill tier-pro">
+                  {isFood ? 'Control cocina' : isModa ? 'Clave para tallas' : 'Clave para surtir'}
+                </span>
+              </div>
+              <div className="panel-body">
+                <InventoryVelocityChart
+                  vertical={vertical}
+                  highSalesLowStock={kpis.highSalesLowStock}
+                  highStockLowSales={kpis.highStockLowSales}
+                  kitchenLowStock={kitchenStats.lowList}
+                  slowDishes={kpis.slowDishes}
+                  onGoToInventario={onGoToInventario}
+                />
+              </div>
+            </section>
+          ) : (
+            <section className="upgrade-tier-showcase pro-teaser" style={{ marginTop: 16 }}>
+              <div className="upgrade-tier-head">
+                <div>
+                  <span className="plan-pill tier-pro" style={{ marginBottom: 6 }}>
+                    <Lock size={11} /> SEMÁFORO DE ROTACIÓN EN PLAN PRO ({PLANS.pro.precioSugerido})
+                  </span>
+                  <h3>Descubre qué se te está agotando y dónde tienes plata quieta</h3>
+                  <p>
+                    El Plan Pro cruza ventas contra stock para mostrarte qué surtir urgente y qué
+                    poner en promoción hoy mismo.
+                  </p>
+                </div>
+              </div>
+              <div style={{ marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => requestUpgrade('pro')}
+                >
+                  <Sparkles size={15} />
+                  Activar Plan Pro
+                </button>
+              </div>
+            </section>
+          )}
+
+          {isFood && (
+            <section className="panel" style={{ marginTop: 16 }}>
+              <div className="panel-header">
+                <h3 className="panel-title">
+                  <UtensilsCrossed size={18} />
+                  Salud del Inventario de Insumos
+                </h3>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={onGoToInventario}
+                >
+                  Ir a conteo
+                </button>
+              </div>
+              <div className="panel-body">
+                <div className="aging-grid">
+                  <div className="aging-box ok">
+                    <span>Insumos al día</span>
+                    <strong className="tabular">{kitchenStats.ok}</strong>
+                  </div>
+                  <div className="aging-box warn">
+                    <span>Por surtir</span>
+                    <strong className="tabular">{kitchenStats.low}</strong>
+                  </div>
+                  <div className="aging-box" style={{ background: '#f0f9ff', borderColor: '#bae6fd' }}>
+                    <span>Total contados</span>
+                    <strong className="tabular" style={{ color: 'var(--sky-ink)' }}>
+                      {kitchenStats.total}
+                    </strong>
+                  </div>
+                </div>
+                <p style={{ margin: '12px 0 0', fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
+                  {kitchenStats.low > 0
+                    ? `Tienes ${kitchenStats.low} insumos por debajo del mínimo. Revisa abajo la sugerencia de pedido por proveedor.`
+                    : '¡Excelente control de cocina! Todos tus insumos están abastecidos por encima del mínimo.'}
                 </p>
               </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {overdueClients.map((c) => (
-                  <div key={c.id} className="history-item">
-                    <div>
-                      <div style={{ fontWeight: 700 }}>
-                        {isSepare ? 'Plan Separe pendiente' : 'Fiado en mora'}: {c.nombre}
+            </section>
+          )}
+
+          <section className="panel" style={{ marginTop: 16 }}>
+            <div className="panel-header">
+              <h3 className="panel-title">
+                <AlertTriangle size={18} />
+                {isFood
+                  ? 'Sugerencias de pedido de insumos hoy'
+                  : isModa
+                  ? 'Prendas y tallas con stock bajo hoy'
+                  : 'Sugerencias para surtir hoy'}
+              </h3>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={onGoToInventario}
+              >
+                Ir a conteo
+              </button>
+            </div>
+            <div className="panel-body">
+              {lowStockItems.length === 0 ? (
+                <div className="empty-state" style={{ padding: '18px 10px' }}>
+                  <p>
+                    {isFood
+                      ? 'Cocina al día: sin alertas urgentes de insumos por debajo del mínimo.'
+                      : 'Todo bajo control: sin referencias urgentes por debajo del stock mínimo.'}
+                  </p>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {lowStockItems.map((i) => (
+                    <div key={i.id} className="history-item">
+                      <div>
+                        <div style={{ fontWeight: 700 }}>
+                          {isFood ? 'Sugerido pedir insumo' : 'Sugerido surtir'}: {i.nombre}
+                          {i.talla ? ` (Talla ${i.talla})` : ''}
+                        </div>
+                        <div style={{ fontSize: '0.74rem', color: 'var(--amber-ink)' }}>
+                          Quedan {i.stock} (mín. {i.stockMinimo})
+                          {i.proveedor ? ` · Prov: ${i.proveedor}` : ''}
+                        </div>
                       </div>
-                      <div style={{ fontSize: '0.74rem', color: 'var(--crimson-ink)' }}>
-                        {formatCOP(c.saldoDeuda)}
-                        {isSepare && c.separeFechaCompromiso
-                          ? ` · Compromiso: ${c.separeFechaCompromiso}`
-                          : ` · Hace ${daysSince(c.ultimoFiadoAt || c.updatedAt)} días`}
-                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={onGoToInventario}
+                      >
+                        {isFood ? 'Ver insumos' : 'Ver conteo'}
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-wa btn-sm"
-                      onClick={onGoToFiados}
-                    >
-                      {isSepare ? 'Gestionar' : 'Cobrar'}
-                    </button>
-                  </div>
-                ))}
-                {lowStockItems.map((i) => (
-                  <div key={i.id} className="history-item">
-                    <div>
-                      <div style={{ fontWeight: 700 }}>
-                        {isFood ? 'Sugerido pedir insumo' : 'Sugerido surtir'}: {i.nombre}
-                        {i.talla ? ` (Talla ${i.talla})` : ''}
-                      </div>
-                      <div style={{ fontSize: '0.74rem', color: 'var(--amber-ink)' }}>
-                        Quedan {i.stock} (mín. {i.stockMinimo})
-                        {i.proveedor ? ` · Prov: ${i.proveedor}` : ''}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={onGoToInventario}
-                    >
-                      {isFood ? 'Ver insumos' : 'Ver conteo'}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-      </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
 
       {/* Análisis por Proveedor + Sugerencia de Surtido & Análisis por Talla (Moda) */}
       {(providerStats.length > 0 || sizeStats.length > 0) && (
@@ -2258,6 +2504,44 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
           )}
         </div>
       )}
+        </>
+      )}
+
+      {/* =========================================================
+          PILLAR 4: AUDITORÍA (Cierres de Caja, Operadores, Últimas 10 Ventas y Borrado)
+         ========================================================= */}
+      {activeSection === 'auditoria' && (
+        <>
+          <div className="audit-actions-strip">
+            <div style={{ minWidth: 0 }}>
+              <strong>Control de Caja y Transacciones</strong>
+              <span>
+                Audita cierres, revisa tus últimas ventas o borra 1, varias, un día o un corte de días.
+              </span>
+            </div>
+            <div style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={onOpenCierreModal}
+              >
+                <Lock size={14} />
+                Cerrar Caja
+              </button>
+              {onDeleteTransactions &&
+                (ventas.length > 0 || movimientos.length > 0 || cierres.length > 0) && (
+                  <button
+                    type="button"
+                    className="btn btn-danger-outline btn-sm"
+                    onClick={() => setDeleteModalState({ open: true, initialSaleId: null })}
+                    title="Borrar 1 transacción, varias, un día completo o un corte de días"
+                  >
+                    <Trash2 size={14} />
+                    Borrar transacciones
+                  </button>
+                )}
+            </div>
+          </div>
 
       {/* Owner Daily Audit & Cash Close History */}
       <AuditoriaPanel
@@ -2518,6 +2802,8 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
           )}
         </div>
       </section>
+        </>
+      )}
 
       {deleteModalState.open && onDeleteTransactions && (
         <DeleteTransactionsModal
