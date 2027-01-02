@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
   ArrowUpRight,
   Boxes,
+  Building2,
   CheckCircle2,
   ChevronDown,
   Compass,
@@ -37,9 +39,10 @@ interface LoginHeroGateProps {
 
 type PlanInterestId = 'basico' | 'pro' | 'top';
 type IntelNodeId = 'ia' | 'stock' | 'ticket';
+type VerticalSlideId = 'tienda' | 'moda' | 'comidas_rapidas' | 'restaurante';
 
 interface LivePreviewSlide {
-  id: 'tienda' | 'moda' | 'comidas_rapidas' | 'restaurante';
+  id: VerticalSlideId;
   tabLabel: string;
   shortVertical: string;
   storeName: string;
@@ -69,6 +72,104 @@ interface LivePreviewSlide {
     }
   >;
 }
+
+const TRIAL_BUSINESS_OPTIONS: {
+  id: VerticalSlideId;
+  label: string;
+  activityPhrase: string;
+  storePlaceholder: string;
+  analysisHook: string;
+  benefits: { title: string; desc: string }[];
+}[] = [
+  {
+    id: 'tienda',
+    label: 'Tienda de Barrio',
+    activityPhrase: 'Tienda de Barrio',
+    storePlaceholder: 'Ej: Tienda La Esquina',
+    analysisHook:
+      'analizar qué rota cada día, cuidar tu inventario y cobrar fiados a tiempo marca la diferencia entre sobrevivir y crecer.',
+    benefits: [
+      {
+        title: 'Facturación ágil en 3 clics',
+        desc: 'Top 6 ventas rápidas, +20.000 productos base y Ticket PDF automático al WhatsApp.',
+      },
+      {
+        title: 'Inventario y fiados sin fugas',
+        desc: 'Alertas claras de qué surtir hoy y recordatorios amables de cartera en 1 toque.',
+      },
+      {
+        title: 'Decisiones claras + clientes frecuentes',
+        desc: 'Reportes fáciles, Coach IA con tus datos reales y promos por WhatsApp a tus vecinos.',
+      },
+    ],
+  },
+  {
+    id: 'moda',
+    label: 'Ropa y Pijamas',
+    activityPhrase: 'Ropa y Pijamas',
+    storePlaceholder: 'Ej: Dulce Sueño Pijamas',
+    analysisHook:
+      'medir qué estilos y tallas rotan primero, ordenar el Plan Separe y evitar mercancía quieta dispara tu rentabilidad.',
+    benefits: [
+      {
+        title: 'Control exacto por estilo y talla',
+        desc: 'Factura rápido, lleva Plan Separe con regla de 5 días y entrega Ticket PDF por WhatsApp.',
+      },
+      {
+        title: 'Catálogo base + lectura de inventario',
+        desc: 'Arranca con 36 estilos sugeridos de pijamas y sabe exactamente qué tallas reponer.',
+      },
+      {
+        title: 'Clientas fieles que vuelven',
+        desc: 'Base de clientas VIP, Coach IA de rotación y campañas directas por WhatsApp.',
+      },
+    ],
+  },
+  {
+    id: 'comidas_rapidas',
+    label: 'Comidas Rápidas',
+    activityPhrase: 'Comidas Rápidas',
+    storePlaceholder: 'Ej: Burger & Perros El Punto',
+    analysisHook:
+      'dominar tus horas pico, controlar los insumos clave de cocina y mover combos rentables te hace vender más con menos estrés.',
+    benefits: [
+      {
+        title: 'Pedidos en segundos y caja cuadrada',
+        desc: 'Toma pedidos rápido, entrega comprobante PDF y audita cada turno con cierre de caja.',
+      },
+      {
+        title: 'Platos e insumos bajo control',
+        desc: 'Base lista con 30 platos comunes y 24 insumos clave para no quedarte sin pan ni queso.',
+      },
+      {
+        title: 'Clientes que repiten pedido',
+        desc: 'Horarios pico claros, Coach IA de combos y promos nocturnas por WhatsApp.',
+      },
+    ],
+  },
+  {
+    id: 'restaurante',
+    label: 'Restaurante / Comidas',
+    activityPhrase: 'Restaurante y Comidas',
+    storePlaceholder: 'Ej: Restaurante Sabor Criollo',
+    analysisHook:
+      'controlar insumos de cocina, conocer tus platos estrella y llenar mesas en horas clave transforma tu ganancia diaria.',
+    benefits: [
+      {
+        title: 'Servicio ágil y cierre diario exacto',
+        desc: 'Facturación clara, Ticket PDF por WhatsApp y control total por dueño o cajero.',
+      },
+      {
+        title: 'Carta e insumos desde el día 1',
+        desc: 'Base sugerida con 28 platos típicos y 24 insumos esenciales para comprar con precisión.',
+      },
+      {
+        title: 'Mesas llenas y clientes fieles',
+        desc: 'Análisis de almuerzos vs cenas, Coach IA y envío del menú diario por WhatsApp.',
+      },
+    ],
+  },
+];
 
 const PLAN_OPTIONS: {
   id: PlanInterestId;
@@ -323,6 +424,15 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
   const [visitorName, setVisitorName] = useState('');
   const [missionOpen, setMissionOpen] = useState(false);
 
+  // 2-step "Queremos conocerte" Trial Concierge Modal
+  const [trialModalOpen, setTrialModalOpen] = useState(false);
+  const [trialStep, setTrialStep] = useState<1 | 2>(1);
+  const [trialName, setTrialName] = useState('');
+  const [trialStoreName, setTrialStoreName] = useState('');
+  const [trialVertical, setTrialVertical] = useState<VerticalSlideId>('tienda');
+  const [trialPlan, setTrialPlan] = useState<PlanInterestId>('top');
+  const [trialError, setTrialError] = useState('');
+
   // Auth form state
   const [tab, setTab] = useState<'tienda' | 'admin'>('tienda');
   const [username, setUsername] = useState('');
@@ -332,13 +442,16 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!missionOpen) return;
+    if (!missionOpen && !trialModalOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMissionOpen(false);
+      if (e.key === 'Escape') {
+        setMissionOpen(false);
+        setTrialModalOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [missionOpen]);
+  }, [missionOpen, trialModalOpen]);
 
   useEffect(() => {
     const prefersReduced =
@@ -379,6 +492,17 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
     ? cleanName.charAt(0).toUpperCase() + cleanName.slice(1)
     : '';
 
+  const selectedTrialProfile =
+    TRIAL_BUSINESS_OPTIONS.find((opt) => opt.id === trialVertical) ||
+    TRIAL_BUSINESS_OPTIONS[0];
+  const selectedTrialPlanMeta =
+    PLAN_OPTIONS.find((p) => p.id === trialPlan) || PLAN_OPTIONS[2];
+  const formattedTrialName = (() => {
+    const raw = trialName.trim().split(/\s+/)[0] || '';
+    return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : '';
+  })();
+  const formattedTrialStore = trialStoreName.trim();
+
   const displayedError = localError || errorMessage;
   const contentRevealed = introPhase !== 'brand';
 
@@ -408,16 +532,47 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
     }
   }
 
-  function handleRequestDemoWhatsapp(planOverride?: PlanInterestId, isTrialRequest = true) {
-    const planKey = planOverride || openPlan || 'top';
-    const meta = PLAN_OPTIONS.find((p) => p.id === planKey) || PLAN_OPTIONS[2];
-    const intro = formattedName
-      ? `Hola 👋 Soy *${formattedName}*, estuve viendo *APPTIENDO*`
-      : 'Hola 👋 Estuve viendo *APPTIENDO*';
-    const msg = isTrialRequest
-      ? `${intro} y quiero solicitar mi *prueba guiada de 7 días* (${meta.label}) para *${activeSlide.shortVertical}*.`
-      : `${intro} y me interesa el *Plan ${meta.label}* para *${activeSlide.shortVertical}*. Quisiera solicitar acceso.`;
-    openWhatsapp(ADMIN_WHATSAPP, msg);
+  function openTrialWizard(planOverride?: PlanInterestId) {
+    setAutoCycle(false);
+    setMissionOpen(false);
+    setTrialPlan(planOverride || openPlan || 'top');
+    setTrialVertical(activeSlide.id);
+    if (!trialName.trim() && formattedName) {
+      setTrialName(formattedName);
+    }
+    setTrialError('');
+    setTrialStep(1);
+    setTrialModalOpen(true);
+  }
+
+  function handleTrialContinue(e: React.FormEvent) {
+    e.preventDefault();
+    setTrialError('');
+    if (trialName.trim().length < 2) {
+      setTrialError('Cuéntanos cómo te llamas (tu primer nombre).');
+      return;
+    }
+    if (trialStoreName.trim().length < 2) {
+      setTrialError('Escribe el nombre de tu negocio para personalizar tu propuesta.');
+      return;
+    }
+    setTrialStep(2);
+  }
+
+  function handleSendPersonalizedTrialWhatsapp() {
+    const person = formattedTrialName || trialName.trim();
+    const store = formattedTrialStore || 'mi negocio';
+    const lines = [
+      `¡Hola equipo *APPTIENDO*! 👋`,
+      `Soy *${person}* y quiero activar mi *prueba guiada de 7 días*.`,
+      '',
+      `🏪 *Negocio:* ${store}`,
+      `📌 *Actividad:* ${selectedTrialProfile.label}`,
+      `✨ *Plan de interés:* ${selectedTrialPlanMeta.label}`,
+      '',
+      `Quiero pasar de solo facturar a analizar mi negocio, cuidar mi inventario y fidelizar a mis clientes.`,
+    ];
+    openWhatsapp(ADMIN_WHATSAPP, lines.join('\n'));
   }
 
   function toggleNode(node: IntelNodeId) {
@@ -651,9 +806,10 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
 
             <div className="gate-auth-footer">
               <button
+                id="gate-trial-btn"
                 type="button"
                 className="gate-wa-btn"
-                onClick={() => handleRequestDemoWhatsapp(undefined, true)}
+                onClick={() => openTrialWizard()}
               >
                 <MessageCircle size={15} />
                 <span>
@@ -986,7 +1142,7 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
                     <button
                       type="button"
                       className="gate-plan-cta"
-                      onClick={() => handleRequestDemoWhatsapp(openPlan, true)}
+                      onClick={() => openTrialWizard(openPlan)}
                     >
                       <MessageCircle size={14} />
                       <span>
@@ -1096,7 +1252,7 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
               <button
                 type="button"
                 className="gate-mission-cta"
-                onClick={() => handleRequestDemoWhatsapp(openPlan || 'top', true)}
+                onClick={() => openTrialWizard(openPlan || 'top')}
               >
                 <MessageCircle size={16} />
                 <span>Solicitar prueba guiada (7 días)</span>
@@ -1110,6 +1266,221 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
                 Cerrar
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2-Step Personalized Trial Concierge Modal: "Queremos conocerte" */}
+      {trialModalOpen && (
+        <div
+          className="gate-mission-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="gate-trial-title"
+          onClick={() => setTrialModalOpen(false)}
+        >
+          <div className="gate-mission-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="gate-mission-top">
+              <div>
+                <div className="gate-mission-eyebrow">
+                  <Sparkles size={11} />
+                  {trialStep === 1
+                    ? 'PRUEBA GUIADA · 7 DÍAS'
+                    : 'PROPUESTA PERSONALIZADA LISTA'}
+                </div>
+                <h2 id="gate-trial-title" className="gate-mission-title">
+                  {trialStep === 1 ? (
+                    <>
+                      Queremos <span>conocerte</span>
+                    </>
+                  ) : (
+                    <>
+                      Hola <span>{formattedTrialName}</span>, un gusto conocerte.
+                    </>
+                  )}
+                </h2>
+                {trialStep === 1 && (
+                  <p className="gate-mission-sub">
+                    Responde 3 datos sencillos y te mostramos exactamente cómo APPTIENDO impulsa tu
+                    negocio.
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                className="gate-mission-close"
+                onClick={() => setTrialModalOpen(false)}
+                aria-label="Cerrar"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="gate-trial-progress" aria-label="Progreso de solicitud">
+              <span className={`gate-trial-step-pill ${trialStep === 1 ? 'active' : ''}`}>
+                <span className="gate-trial-step-dot" />
+                1. Tus 3 datos
+              </span>
+              <span className={`gate-trial-step-pill ${trialStep === 2 ? 'active' : ''}`}>
+                <span className="gate-trial-step-dot" />
+                2. Tu plan + WhatsApp
+              </span>
+            </div>
+
+            {trialStep === 1 ? (
+              <form className="gate-trial-form" onSubmit={handleTrialContinue} noValidate>
+                <div className="gate-field">
+                  <label htmlFor="trial-person-name">1. ¿Cómo te llamas?</label>
+                  <div className="gate-input-wrap">
+                    <User size={15} className="gate-input-icon" />
+                    <input
+                      id="trial-person-name"
+                      type="text"
+                      className="gate-input"
+                      placeholder="Ej: Juan"
+                      maxLength={40}
+                      value={trialName}
+                      onChange={(e) => {
+                        setTrialName(e.target.value);
+                        if (trialError) setTrialError('');
+                      }}
+                      autoFocus
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="gate-field">
+                  <label htmlFor="trial-store-name">2. ¿Cómo se llama tu negocio?</label>
+                  <div className="gate-input-wrap">
+                    <Building2 size={15} className="gate-input-icon" />
+                    <input
+                      id="trial-store-name"
+                      type="text"
+                      className="gate-input"
+                      placeholder={selectedTrialProfile.storePlaceholder}
+                      maxLength={60}
+                      value={trialStoreName}
+                      onChange={(e) => {
+                        setTrialStoreName(e.target.value);
+                        if (trialError) setTrialError('');
+                      }}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="gate-field">
+                  <label htmlFor="trial-business-type">3. ¿A qué se dedica tu negocio?</label>
+                  <div className="gate-trial-select-wrap">
+                    <Store size={15} className="gate-input-icon" />
+                    <select
+                      id="trial-business-type"
+                      className="gate-trial-select"
+                      value={trialVertical}
+                      onChange={(e) => setTrialVertical(e.target.value as VerticalSlideId)}
+                    >
+                      {TRIAL_BUSINESS_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown size={16} className="gate-trial-select-chev" />
+                  </div>
+                </div>
+
+                {trialError && (
+                  <div className="gate-error-box" role="alert">
+                    <span>{trialError}</span>
+                  </div>
+                )}
+
+                <div className="gate-mission-footer" style={{ marginTop: 4 }}>
+                  <button
+                    id="trial-continue-btn"
+                    type="submit"
+                    className="gate-mission-cta"
+                  >
+                    <Sparkles size={16} />
+                    <span>Ver mi propuesta personalizada</span>
+                    <ArrowRight size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="gate-mission-dismiss"
+                    onClick={() => setTrialModalOpen(false)}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="gate-trial-brief" role="region" aria-live="polite">
+                <div className="gate-trial-welcome-card">
+                  <p className="gate-trial-copy">
+                    Gracias por depositar tu confianza en <strong>APPTIENDO</strong>. Con seguridad
+                    llevaremos <strong>{formattedTrialStore}</strong> a otro nivel.
+                  </p>
+                  <p className="gate-trial-copy">
+                    En un negocio de <strong>{selectedTrialProfile.activityPhrase}</strong> como{' '}
+                    <strong>{formattedTrialStore}</strong>, el análisis lo cambia todo:{' '}
+                    {selectedTrialProfile.analysisHook}
+                  </p>
+                </div>
+
+                <div className="gate-trial-benefits">
+                  {selectedTrialProfile.benefits.map((item, idx) => (
+                    <div key={item.title} className="gate-trial-benefit-row">
+                      <div className="gate-mission-ico" aria-hidden="true">
+                        {idx === 0 ? (
+                          <Zap size={15} />
+                        ) : idx === 1 ? (
+                          <Boxes size={15} />
+                        ) : (
+                          <HeartHandshake size={15} />
+                        )}
+                      </div>
+                      <div>
+                        <strong>{item.title}</strong>
+                        <p>{item.desc}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="gate-trial-reassure">
+                  <ShieldCheck size={15} />
+                  <span>
+                    Prueba guiada 7 días · Catálogo base listo desde el día 1 · Acompañamiento por
+                    WhatsApp oficial.
+                  </span>
+                </div>
+
+                <div className="gate-mission-footer">
+                  <button
+                    id="trial-send-wa-btn"
+                    type="button"
+                    className="gate-mission-cta"
+                    onClick={handleSendPersonalizedTrialWhatsapp}
+                  >
+                    <MessageCircle size={16} />
+                    <span>Activar mi prueba por WhatsApp</span>
+                    <ArrowRight size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="gate-mission-dismiss"
+                    onClick={() => setTrialStep(1)}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <ArrowLeft size={14} />
+                      Editar
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
