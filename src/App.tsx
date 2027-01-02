@@ -1070,7 +1070,29 @@ export function App() {
         <div className="gate-atmosphere" aria-hidden="true" />
         <div className="gate-splash-core">
           <div className="gate-splash-mark" aria-hidden="true">
-            <Store size={26} strokeWidth={2.3} />
+            <svg
+              width="28"
+              height="28"
+              viewBox="0 0 24 24"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="M4 18.5L10.6 5.2C11.15 4.1 12.85 4.1 13.4 5.2L20 18.5"
+                stroke="currentColor"
+                strokeWidth="2.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M7.6 14.2H12.2L14 11.4L16.4 14.2"
+                stroke="#6ee7b7"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle cx="12" cy="18.2" r="1.5" fill="#6ee7b7" />
+            </svg>
           </div>
           <div className="gate-splash-brand">APPTIENDO</div>
           <div className="gate-splash-sub">Verificando acceso protegido...</div>
