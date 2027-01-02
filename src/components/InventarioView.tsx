@@ -5,8 +5,10 @@ import {
   Check,
   ChefHat,
   ClipboardCheck,
+  Minus,
   Package,
   PackagePlus,
+  Plus,
   Search,
   Shirt,
   ShoppingCart,
@@ -782,12 +784,22 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                     hasStock &&
                     typeof item.stockMinimo === 'number' &&
                     item.stock! <= item.stockMinimo;
+                  const invMatch = item.inventarioId
+                    ? inventario.find((i) => i.id === item.inventarioId)
+                    : undefined;
                   return (
-                    <button
+                    <div
                       key={item.key}
-                      type="button"
-                      className="register-tile"
+                      role="button"
+                      tabIndex={0}
+                      className={`register-tile ${hasStock && (item.stock ?? 0) > 0 ? 'in-cart' : ''}`}
                       onClick={() => openQuickCount(item)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openQuickCount(item);
+                        }
+                      }}
                     >
                       <div className="register-tile-top">
                         <span className="register-brand-tag">{item.marca}</span>
@@ -811,11 +823,37 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                         <span className="register-tile-price tabular">
                           {item.tipoItem === 'insumo' ? item.tamano || 'Insumo' : formatCOP(item.precio)}
                         </span>
-                        <span className="register-add-btn" aria-hidden="true">
-                          <ClipboardCheck size={16} />
-                        </span>
+                        {invMatch ? (
+                          <div
+                            className="register-tile-stepper"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              className="register-step-btn minus"
+                              aria-label={`Restar 1 a ${item.nombre}`}
+                              disabled={invMatch.stock <= 0}
+                              onClick={() => onAdjustStock(invMatch, -1)}
+                            >
+                              <Minus size={14} />
+                            </button>
+                            <span className="register-step-qty tabular">{invMatch.stock}</span>
+                            <button
+                              type="button"
+                              className="register-step-btn plus"
+                              aria-label={`Sumar 1 a ${item.nombre}`}
+                              onClick={() => onAdjustStock(invMatch, 1)}
+                            >
+                              <Plus size={14} />
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="register-add-btn" aria-hidden="true">
+                            <ClipboardCheck size={16} />
+                          </span>
+                        )}
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -840,6 +878,22 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
           catalogStats={catalogStats}
           inventario={inventario}
           onSelectProduct={openQuickCount}
+          onDecrementProduct={(sel) => {
+            const invMatch = sel.inventarioId
+              ? inventario.find((i) => i.id === sel.inventarioId)
+              : undefined;
+            if (invMatch && invMatch.stock > 0) {
+              onAdjustStock(invMatch, -1);
+            }
+          }}
+          onQuickIncrementStock={(sel) => {
+            const invMatch = sel.inventarioId
+              ? inventario.find((i) => i.id === sel.inventarioId)
+              : undefined;
+            if (invMatch) {
+              onAdjustStock(invMatch, 1);
+            }
+          }}
         />
       ) : null}
 
@@ -1051,10 +1105,30 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                           </span>
                         </td>
                         <td>
-                          <div style={{ display: 'inline-flex', gap: 5, flexWrap: 'wrap' }}>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <div className="register-tile-stepper">
+                              <button
+                                type="button"
+                                className="register-step-btn minus"
+                                aria-label={`Restar 1 a ${item.nombre}`}
+                                onClick={() => onAdjustStock(item, -1)}
+                                disabled={item.stock <= 0}
+                              >
+                                <Minus size={14} />
+                              </button>
+                              <span className="register-step-qty tabular">{item.stock}</span>
+                              <button
+                                type="button"
+                                className="register-step-btn plus"
+                                aria-label={`Sumar 1 a ${item.nombre}`}
+                                onClick={() => onAdjustStock(item, 1)}
+                              >
+                                <Plus size={14} />
+                              </button>
+                            </div>
                             <button
                               type="button"
-                              className="btn btn-primary btn-sm"
+                              className="btn btn-secondary btn-sm"
                               onClick={() =>
                                 openQuickCount({
                                   key: `inv:${item.id}`,
@@ -1075,21 +1149,6 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                             >
                               <ClipboardCheck size={13} />
                               Contar
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => onAdjustStock(item, -1)}
-                              disabled={item.stock <= 0}
-                            >
-                              -1
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => onAdjustStock(item, 1)}
-                            >
-                              +1
                             </button>
                           </div>
                         </td>

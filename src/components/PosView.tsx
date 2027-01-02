@@ -8,6 +8,7 @@ import {
   FileText,
   Flame,
   Inbox,
+  Lock,
   MessageCircle,
   Minus,
   Pencil,
@@ -16,6 +17,7 @@ import {
   RotateCcw,
   Search,
   Share2,
+  ShieldCheck,
   ShoppingBag,
   Smartphone,
   Trash2,
@@ -74,6 +76,7 @@ interface PosViewProps {
   savingSale: boolean;
   operadorNombre?: string;
   onNotify?: (msg: string) => void;
+  onOpenCierreModal?: () => void;
   onCompleteSale: (payload: {
     cart: CartItem[];
     metodoPago: MetodoPago;
@@ -151,6 +154,7 @@ export const PosView: React.FC<PosViewProps> = ({
   savingSale,
   operadorNombre,
   onNotify,
+  onOpenCierreModal,
   onCompleteSale,
 }) => {
   const vMeta = getVerticalMeta(vertical);
@@ -809,13 +813,15 @@ export const PosView: React.FC<PosViewProps> = ({
         }
       : undefined;
 
+    const shouldSendWhatsapp = (sendWhatsapp || isStructuredSepare) && normalizedPhone.length >= 7;
+
     const res = await onCompleteSale({
       cart: finalCart,
       metodoPago: effectiveMetodo,
       existingCustomer: matchedCustomer,
       whatsappInput,
       customerNameInput,
-      sendWhatsapp: sendWhatsapp && normalizedPhone.length >= 7,
+      sendWhatsapp: shouldSendWhatsapp,
       nota: saleNote,
       separeInfo: separePayload,
     });
@@ -862,8 +868,8 @@ export const PosView: React.FC<PosViewProps> = ({
         });
       }
 
-      // 3. WhatsApp receipt + 80mm Ticket PDF
-      if (sendWhatsapp && normalizedPhone.length >= 7) {
+      // 3. WhatsApp receipt + 80mm Ticket PDF (always sent on Plan Separe!)
+      if (shouldSendWhatsapp) {
         const clienteLabel =
           matchedCustomer?.nombre || customerNameInput.trim() || 'Cliente';
         const saleDateIso = res.createdAt || new Date().toISOString();
@@ -948,11 +954,18 @@ export const PosView: React.FC<PosViewProps> = ({
       item.stock <= item.stockMinimo;
 
     return (
-      <button
+      <div
         key={item.key}
-        type="button"
+        role="button"
+        tabIndex={0}
         className={`register-tile ${inCartQty > 0 ? 'in-cart' : ''}`}
         onClick={() => addItemToCart(item)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            addItemToCart(item);
+          }
+        }}
       >
         <div className="register-tile-top">
           {typeof rank === 'number' ? (
@@ -984,11 +997,36 @@ export const PosView: React.FC<PosViewProps> = ({
 
         <div className="register-tile-foot">
           <span className="register-tile-price tabular">{formatCOP(item.precio)}</span>
-          <span className="register-add-btn" aria-hidden="true">
-            <Plus size={18} />
-          </span>
+          {inCartQty > 0 ? (
+            <div
+              className="register-tile-stepper"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="register-step-btn minus"
+                aria-label={`Restar 1 ${item.nombre}`}
+                onClick={() => updateQty(item.key, -1)}
+              >
+                <Minus size={14} />
+              </button>
+              <span className="register-step-qty tabular">{inCartQty}</span>
+              <button
+                type="button"
+                className="register-step-btn plus"
+                aria-label={`Sumar 1 ${item.nombre}`}
+                onClick={() => addItemToCart(item)}
+              >
+                <Plus size={14} />
+              </button>
+            </div>
+          ) : (
+            <span className="register-add-btn" aria-hidden="true">
+              <Plus size={18} />
+            </span>
+          )}
         </div>
-      </button>
+      </div>
     );
   };
 
@@ -1338,6 +1376,26 @@ export const PosView: React.FC<PosViewProps> = ({
                 )}
               </strong>
             </div>
+
+            <div className="separe-policy-box" role="note">
+              <div className="separe-policy-head">
+                <ShieldCheck size={14} />
+                <span>Política corta Plan Separe (leer al cliente)</span>
+              </div>
+              <ul className="separe-policy-list">
+                <li>
+                  Se aparta la prenda con el abono inicial hasta la <strong>fecha compromiso</strong>.
+                </li>
+                <li>
+                  <strong>Plazo de gracia:</strong> si después de <strong>5 días</strong> de la fecha
+                  de compromiso no se completa el saldo, <strong>el producto quedará disponible nuevamente para la venta</strong>.
+                </li>
+                <li>
+                  Al confirmar, llega automáticamente el comprobante y esta política al{' '}
+                  <strong>WhatsApp del cliente</strong>.
+                </li>
+              </ul>
+            </div>
           </div>
         )}
       </div>
@@ -1389,7 +1447,16 @@ export const PosView: React.FC<PosViewProps> = ({
           </div>
           {metodoPago === 'fiado' && (
             <span style={{ fontWeight: 800, fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
-              Queda: {formatCOP(matchedCustomer.saldoDeuda + cartTotal)}
+              Queda:{' '}
+              {formatCOP(
+                matchedCustomer.saldoDeuda +
+                  (vMeta.creditMode === 'separe'
+                    ? Math.max(
+                        0,
+                        cartTotal - Math.min(cartTotal, Math.max(0, Math.round(Number(separeAbono) || 0)))
+                      )
+                    : cartTotal)
+              )}
             </span>
           )}
         </div>
@@ -1444,19 +1511,31 @@ export const PosView: React.FC<PosViewProps> = ({
 
       {normalizedPhone.length >= 7 && (
         <div style={{ marginBottom: 8 }}>
-          <label className="wa-toggle" style={{ marginBottom: 4 }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-              <MessageCircle size={17} />
-              Enviar WhatsApp + Ticket PDF
-            </span>
-            <input
-              type="checkbox"
-              checked={sendWhatsapp}
-              onChange={(e) => setSendWhatsapp(e.target.checked)}
-            />
-          </label>
+          {vMeta.creditMode === 'separe' && metodoPago === 'fiado' ? (
+            <div className="wa-toggle" style={{ marginBottom: 4 }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700 }}>
+                <MessageCircle size={17} />
+                Envío automático al WhatsApp + Ticket PDF (Plan Separe)
+              </span>
+              <Check size={16} />
+            </div>
+          ) : (
+            <label className="wa-toggle" style={{ marginBottom: 4 }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                <MessageCircle size={17} />
+                Enviar WhatsApp + Ticket PDF
+              </span>
+              <input
+                type="checkbox"
+                checked={sendWhatsapp}
+                onChange={(e) => setSendWhatsapp(e.target.checked)}
+              />
+            </label>
+          )}
           <div style={{ fontSize: '0.7rem', color: 'var(--ink-muted)', padding: '0 4px' }}>
-            Genera ticket digital en PDF (80 mm) + mensaje con aviso legal Ley 1581.
+            {vMeta.creditMode === 'separe' && metodoPago === 'fiado'
+              ? 'Incluye prenda, abono, saldo, fecha compromiso, política de 5 días y aviso Ley 1581.'
+              : 'Genera ticket digital en PDF (80 mm) + mensaje con aviso legal Ley 1581.'}
           </div>
         </div>
       )}
@@ -1685,6 +1764,17 @@ export const PosView: React.FC<PosViewProps> = ({
               <Plus size={16} />
               <span>Valor libre</span>
             </button>
+            {onOpenCierreModal && (
+              <button
+                type="button"
+                className="btn btn-cierre-quick register-free-btn"
+                onClick={onOpenCierreModal}
+                title="Cerrar turno y enviar arqueo de caja por WhatsApp"
+              >
+                <Lock size={15} />
+                <span>Cerrar Caja</span>
+              </button>
+            )}
           </div>
 
           {showQuickAdd && (
@@ -1773,7 +1863,7 @@ export const PosView: React.FC<PosViewProps> = ({
                     <Flame size={18} color="var(--amber)" />
                     Los 6 que más vendes
                   </h2>
-                  <span className="register-section-hint">1 toque para sumar</span>
+                  <span className="register-section-hint">1 toque para sumar · − para restar</span>
                 </div>
                 <div className="register-grid">
                   {top6Items.map((item, idx) => renderProductTile(item, idx + 1))}
@@ -1789,6 +1879,7 @@ export const PosView: React.FC<PosViewProps> = ({
                 inventario={sellableInventario}
                 cartQtyByKey={cartQtyByKey}
                 onSelectProduct={addItemToCart}
+                onDecrementProduct={(sel) => updateQty(sel.key, -1)}
               />
             ) : (
               <section className="drilldown-card" aria-label="Catálogo por categoría">
@@ -1862,22 +1953,36 @@ export const PosView: React.FC<PosViewProps> = ({
                                 const low = typeof item.stock === 'number' && item.stock <= (item.stockMinimo ?? 2);
                                 const out = typeof item.stock === 'number' && item.stock <= 0;
                                 return (
-                                  <button
+                                  <div
                                     key={item.key}
-                                    type="button"
-                                    className={`moda-size-tap-btn ${inCart > 0 ? 'in-cart' : ''} ${low ? 'low' : ''}`}
-                                    onClick={() => addItemToCart(item)}
-                                    title={`Agregar Talla ${size} · Stock: ${item.stock ?? 0}`}
+                                    className={`moda-size-tap-wrap ${inCart > 0 ? 'in-cart' : ''}`}
                                   >
-                                    <strong>{size}</strong>
-                                    <span>
-                                      {inCart > 0
-                                        ? `✓ ${inCart}`
-                                        : out
-                                        ? '0'
-                                        : `${item.stock ?? 0}`}
-                                    </span>
-                                  </button>
+                                    {inCart > 0 && (
+                                      <button
+                                        type="button"
+                                        className="moda-size-minus-btn"
+                                        aria-label={`Restar 1 talla ${size} de ${group.nombre}`}
+                                        onClick={() => updateQty(item.key, -1)}
+                                      >
+                                        <Minus size={13} />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className={`moda-size-tap-btn ${inCart > 0 ? 'in-cart' : ''} ${low ? 'low' : ''}`}
+                                      onClick={() => addItemToCart(item)}
+                                      title={`Sumar Talla ${size} · Stock: ${item.stock ?? 0}`}
+                                    >
+                                      <strong>{size}</strong>
+                                      <span>
+                                        {inCart > 0
+                                          ? `✓ ${inCart} (+)`
+                                          : out
+                                          ? '0'
+                                          : `${item.stock ?? 0}`}
+                                      </span>
+                                    </button>
+                                  </div>
                                 );
                               })}
                             </div>

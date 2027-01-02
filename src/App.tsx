@@ -1122,12 +1122,13 @@ export function App() {
                 {user && !isLicensePaused && (
                   <button
                     type="button"
-                    className="btn btn-secondary btn-sm topbar-cierre-btn"
+                    className="btn btn-cierre-quick btn-sm topbar-cierre-btn"
                     onClick={() => setShowCierreModal(true)}
                     title="Confirmar Cierre de Caja y enviar informe al dueño por WhatsApp"
                   >
                     <Lock size={13} />
-                    <span className="cierre-label-full">Cierre</span>
+                    <span className="cierre-label-full">Cerrar Caja</span>
+                    <span className="cierre-label-short">Cierre</span>
                   </button>
                 )}
                 {canUseAiCoach && !isLicensePaused && (
@@ -1250,6 +1251,17 @@ export function App() {
                     {allProfiles.filter((p) => p.rol !== 'cajero').length}
                   </span>
                 )}
+              </button>
+            )}
+            {user && !isLicensePaused && (
+              <button
+                type="button"
+                className="nav-tab nav-cierre-tab"
+                onClick={() => setShowCierreModal(true)}
+                title="Confirmar Cierre de Caja y enviar arqueo por WhatsApp"
+              >
+                <Lock size={15} />
+                Cerrar Caja
               </button>
             )}
           </nav>
@@ -1497,6 +1509,7 @@ export function App() {
                 savingSale={savingSale}
                 operadorNombre={operador.nombre}
                 onNotify={(msg) => showToast(msg)}
+                onOpenCierreModal={user && !isLicensePaused ? () => setShowCierreModal(true) : undefined}
               />
             )}
 

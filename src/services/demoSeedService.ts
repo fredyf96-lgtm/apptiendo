@@ -414,19 +414,26 @@ function buildVerticalSpec(vertical: BusinessVertical): VerticalDemoSpec {
 async function commitInChunks<T>(
   items: T[],
   chunkSize: number,
-  applyOp: (batch: ReturnType<typeof writeBatch>, item: T) => void
+  applyOp: (batch: ReturnType<typeof writeBatch>, item: T) => void,
+  maxConcurrency = 5
 ): Promise<void> {
   if (items.length === 0) return;
-  const promises: Promise<void>[] = [];
+  const chunks: T[][] = [];
   for (let i = 0; i < items.length; i += chunkSize) {
-    const batch = writeBatch(db);
-    const slice = items.slice(i, i + chunkSize);
-    for (const item of slice) {
-      applyOp(batch, item);
-    }
-    promises.push(batch.commit());
+    chunks.push(items.slice(i, i + chunkSize));
   }
-  await Promise.all(promises);
+  for (let i = 0; i < chunks.length; i += maxConcurrency) {
+    const wave = chunks.slice(i, i + maxConcurrency);
+    await Promise.all(
+      wave.map((slice) => {
+        const batch = writeBatch(db);
+        for (const item of slice) {
+          applyOp(batch, item);
+        }
+        return batch.commit();
+      })
+    );
+  }
 }
 
 export async function clearAdminDemoStore(uid: string): Promise<void> {
@@ -711,7 +718,8 @@ export async function seedAdminDemoStore(
       });
     }
 
-    await commitInChunks(dependentWrites, 12, (batch, w) => {
+    // Max 4 docs per batch keeps security-rule getAfter/existsAfter calls strictly <= 16 (< 20 limit)
+    await commitInChunks(dependentWrites, 4, (batch, w) => {
       batch.set(w.ref, w.data);
     });
   } catch (err) {

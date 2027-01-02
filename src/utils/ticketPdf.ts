@@ -180,6 +180,13 @@ export async function generateSaleTicketPdfBlob(
   const separeProdLines = data.separeInfo?.producto
     ? (measureDoc.splitTextToSize(safePdfText(data.separeInfo.producto, 130), contentW - 5) as string[]).slice(0, 3)
     : [];
+  const separePolicyText =
+    'Politica Plan Separe: Si despues de 5 dias de la fecha de compromiso no se completa el saldo, el producto quedara disponible nuevamente para la venta.';
+  measureDoc.setFont('helvetica', 'normal');
+  measureDoc.setFontSize(6.2);
+  const separePolicyLines = data.separeInfo
+    ? (measureDoc.splitTextToSize(separePolicyText, contentW - 5) as string[])
+    : [];
 
   measureDoc.setFont('helvetica', 'bold');
   measureDoc.setFontSize(7.4);
@@ -212,7 +219,7 @@ export async function generateSaleTicketPdfBlob(
   }
   estH += 19.5; // total box + payment method
   if (data.separeInfo) {
-    estH += 22 + separeProdLines.length * 3.4;
+    estH += 24 + separeProdLines.length * 3.4 + separePolicyLines.length * 2.9;
   } else if (data.metodoPago === 'fiado' && typeof data.saldoFiadoActual === 'number') {
     estH += 13.5;
   }
@@ -385,7 +392,7 @@ export async function generateSaleTicketPdfBlob(
 
   // Structured Plan Separe box (Moda) or Fiado balance box (Tienda)
   if (data.separeInfo) {
-    const sepBoxH = 18.5 + separeProdLines.length * 3.4;
+    const sepBoxH = 21 + separeProdLines.length * 3.4 + separePolicyLines.length * 2.9;
     doc.setFillColor(255, 247, 237);
     doc.setDrawColor(245, 158, 11);
     doc.setLineWidth(0.32);
@@ -428,6 +435,14 @@ export async function generateSaleTicketPdfBlob(
         margin + 2.5,
         sy
       );
+      sy += 3.4;
+    }
+
+    if (separePolicyLines.length > 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.2);
+      doc.setTextColor(146, 64, 14);
+      doc.text(separePolicyLines, margin + 2.5, sy);
     }
 
     y += sepBoxH + 2.5;

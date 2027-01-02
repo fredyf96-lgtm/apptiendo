@@ -108,6 +108,10 @@ export function buildSaleReceiptMessage(params: {
     if (separeInfo.fechaCompromiso) {
       lines.push(`*Fecha compromiso de pago:* ${formatShortDate(separeInfo.fechaCompromiso)}`);
     }
+    lines.push('');
+    lines.push(
+      `📌 *Política Plan Separe:* Si después de *5 días* de la fecha de compromiso no se completa el saldo total, el producto quedará disponible nuevamente para la venta.`
+    );
   } else {
     lines.push(`*Total:* ${formatCOP(total)}`);
     lines.push(`*Forma de pago:* ${labelMetodo(metodoPago)}`);

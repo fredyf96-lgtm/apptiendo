@@ -4517,6 +4517,10 @@ body,
   flex-shrink: 0;
 }
 
+.cierre-label-short {
+  display: none;
+}
+
 .cajero-mode-bar {
   background: #0c4a6e;
   color: #f0f9ff;
@@ -4525,13 +4529,17 @@ body,
 
 @media (max-width: 680px) {
   .topbar-cierre-btn {
-    padding: 6px 8px;
-    font-size: 0.74rem;
-    gap: 3px;
+    padding: 6px 9px;
+    font-size: 0.75rem;
+    gap: 4px;
   }
 
   .cierre-label-full {
     display: none;
+  }
+
+  .cierre-label-short {
+    display: inline;
   }
 }
 
@@ -6030,5 +6038,158 @@ body,
   .recent-sales-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* =========================================================
+   UNIFIED INLINE STEPPER (POS + INVENTARIO) & MODA MINUS
+   ========================================================= */
+.register-tile-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: #fff;
+  border: 1.5px solid rgba(15, 110, 79, 0.35);
+  border-radius: 10px;
+  padding: 2px;
+  box-shadow: 0 2px 6px rgba(15, 110, 79, 0.08);
+}
+
+.register-step-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: none;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.1s ease, background 0.14s ease;
+}
+
+.register-step-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.register-step-btn.minus {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.register-step-btn.minus:hover:not(:disabled) {
+  background: #fee2e2;
+}
+
+.register-step-btn.minus:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.register-step-btn.plus {
+  background: var(--brand-emerald);
+  color: #fff;
+}
+
+.register-step-btn.plus:hover {
+  background: var(--brand-emerald-dark);
+}
+
+.register-step-qty {
+  min-width: 22px;
+  text-align: center;
+  font-weight: 900;
+  font-size: 0.84rem;
+  color: var(--ink-primary);
+}
+
+.moda-size-tap-wrap {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 3px;
+}
+
+.moda-size-minus-btn {
+  width: 28px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(185, 28, 28, 0.32);
+  background: #fef2f2;
+  color: #b91c1c;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, transform 0.1s ease;
+}
+
+.moda-size-minus-btn:hover {
+  background: #fee2e2;
+}
+
+.moda-size-minus-btn:active {
+  transform: scale(0.93);
+}
+
+/* =========================================================
+   SHORT PLAN SEPARE POLICY BOX (CHECKOUT + LIBRETA)
+   ========================================================= */
+.separe-policy-box {
+  margin-top: 10px;
+  padding: 10px 11px;
+  border-radius: 11px;
+  background: #fffbeb;
+  border: 1.5px solid rgba(217, 119, 6, 0.38);
+  color: #78350f;
+}
+
+.separe-policy-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.77rem;
+  font-weight: 900;
+  color: #92400e;
+  margin-bottom: 5px;
+}
+
+.separe-policy-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.74rem;
+  line-height: 1.38;
+}
+
+.separe-policy-list strong {
+  color: #78350f;
+}
+
+/* =========================================================
+   HIGH-VISIBILITY CIERRE DE CAJA BUTTONS
+   ========================================================= */
+.btn-cierre-quick {
+  background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%);
+  color: #78350f;
+  border: 1.5px solid rgba(217, 119, 6, 0.45);
+  font-weight: 800;
+  box-shadow: 0 2px 6px rgba(217, 119, 6, 0.14);
+}
+
+.btn-cierre-quick:hover {
+  background: linear-gradient(135deg, #fde68a 0%, #fcd34d 100%);
+  color: #451a03;
+  border-color: rgba(180, 83, 9, 0.6);
+}
+
+.nav-cierre-tab {
+  margin-left: auto;
+  background: #fffbeb;
+  color: #92400e !important;
+  border: 1.5px solid rgba(217, 119, 6, 0.4) !important;
+  font-weight: 800;
+}
+
+.nav-cierre-tab:hover {
+  background: #fef3c7 !important;
+  color: #78350f !important;
 }
 

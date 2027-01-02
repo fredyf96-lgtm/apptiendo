@@ -4,6 +4,7 @@ import {
   Check,
   ChevronRight,
   FolderOpen,
+  Minus,
   Package,
   Plus,
   ShoppingBasket,
@@ -32,6 +33,8 @@ interface CatalogDrilldownProps {
   inventario: ProductoInventario[];
   cartQtyByKey?: Map<string, number>;
   onSelectProduct: (item: DrilldownSelection) => void;
+  onDecrementProduct?: (item: DrilldownSelection) => void;
+  onQuickIncrementStock?: (item: DrilldownSelection) => void;
 }
 
 interface TypeOption {
@@ -56,6 +59,8 @@ export const CatalogDrilldown: React.FC<CatalogDrilldownProps> = ({
   inventario,
   cartQtyByKey,
   onSelectProduct,
+  onDecrementProduct,
+  onQuickIncrementStock,
 }) => {
   const [selectedCat, setSelectedCat] = useState<string | null>(null);
   const [selectedType, setSelectedType] = useState<TypeOption | null>(null);
@@ -392,13 +397,27 @@ export const CatalogDrilldown: React.FC<CatalogDrilldownProps> = ({
                   hasStock &&
                   typeof item.stockMinimo === 'number' &&
                   item.stock! <= item.stockMinimo;
+                const showPosStepper = mode === 'pos' && qty > 0 && Boolean(onDecrementProduct);
+                const showInvStepper =
+                  mode === 'inventory' &&
+                  hasStock &&
+                  Boolean(item.inventarioId) &&
+                  Boolean(onDecrementProduct) &&
+                  Boolean(onQuickIncrementStock);
 
                 return (
-                  <button
+                  <div
                     key={item.key}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     className={`register-tile ${qty > 0 ? 'in-cart' : ''}`}
                     onClick={() => onSelectProduct(item)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectProduct(item);
+                      }
+                    }}
                   >
                     <div className="register-tile-top">
                       <span className="register-brand-tag">{item.marca}</span>
@@ -408,7 +427,7 @@ export const CatalogDrilldown: React.FC<CatalogDrilldownProps> = ({
                         </span>
                       ) : hasStock ? (
                         <span className={`stock-pill ${isLow ? 'low' : ''}`}>
-                          Stock: {item.stock}
+                          Conteo: {item.stock}
                         </span>
                       ) : null}
                     </div>
@@ -418,11 +437,60 @@ export const CatalogDrilldown: React.FC<CatalogDrilldownProps> = ({
                       <span className="register-tile-price tabular">
                         {formatCOP(item.precio)}
                       </span>
-                      <span className="register-add-btn" aria-hidden="true">
-                        {mode === 'pos' ? <Plus size={18} /> : <Package size={16} />}
-                      </span>
+                      {showPosStepper ? (
+                        <div
+                          className="register-tile-stepper"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            className="register-step-btn minus"
+                            aria-label={`Restar 1 ${item.nombre}`}
+                            onClick={() => onDecrementProduct?.(item)}
+                          >
+                            <Minus size={14} />
+                          </button>
+                          <span className="register-step-qty tabular">{qty}</span>
+                          <button
+                            type="button"
+                            className="register-step-btn plus"
+                            aria-label={`Sumar 1 ${item.nombre}`}
+                            onClick={() => onSelectProduct(item)}
+                          >
+                            <Plus size={14} />
+                          </button>
+                        </div>
+                      ) : showInvStepper ? (
+                        <div
+                          className="register-tile-stepper"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            className="register-step-btn minus"
+                            aria-label={`Restar 1 unidad a ${item.nombre}`}
+                            disabled={(item.stock ?? 0) <= 0}
+                            onClick={() => onDecrementProduct?.(item)}
+                          >
+                            <Minus size={14} />
+                          </button>
+                          <span className="register-step-qty tabular">{item.stock}</span>
+                          <button
+                            type="button"
+                            className="register-step-btn plus"
+                            aria-label={`Sumar 1 unidad a ${item.nombre}`}
+                            onClick={() => onQuickIncrementStock?.(item)}
+                          >
+                            <Plus size={14} />
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="register-add-btn" aria-hidden="true">
+                          {mode === 'pos' ? <Plus size={18} /> : <Package size={16} />}
+                        </span>
+                      )}
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>

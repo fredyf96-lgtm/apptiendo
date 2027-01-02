@@ -12,6 +12,7 @@ import {
   Plus,
   Search,
   Share2,
+  ShieldCheck,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -22,6 +23,7 @@ import {
   canNativeSharePdfFiles,
   deliverTicketPdfAndWhatsapp,
   generateAbonoTicketPdfBlob,
+  generateSaleTicketPdfBlob,
   sharePreparedTicketNative,
   triggerTicketPdfDownload,
   type PreparedTicketPdf,
@@ -37,6 +39,7 @@ import {
 import {
   buildDebtReminderMessage,
   buildPaymentReceiptMessage,
+  buildSaleReceiptMessage,
   openWhatsapp,
   type ReminderTone,
 } from '../utils/whatsapp';
@@ -265,22 +268,83 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
     if (!fiadoCliente) return;
     const monto = Math.round(Number(fiadoMonto) || 0);
     if (monto <= 0) return;
+    const productoLabel =
+      fiadoDetalle.trim() ||
+      (isSepareMode ? 'Prenda en Plan Separe' : 'Fiado anotado en libreta');
+    const abonoInicial = isSepareMode
+      ? Math.min(monto, Math.max(0, Math.round(Number(separeAbonoInicial) || 0)))
+      : 0;
+    const fechaCompromiso = separeFecha;
+    const targetCliente = fiadoCliente;
+
     const ok = await onRegisterManualFiado({
-      cliente: fiadoCliente,
+      cliente: targetCliente,
       monto,
-      detalle:
-        fiadoDetalle.trim() ||
-        (isSepareMode ? 'Prenda en Plan Separe' : 'Fiado anotado en libreta'),
+      detalle: productoLabel,
       separeInfo: isSepareMode
         ? {
-            productoResumen: fiadoDetalle.trim() || 'Prenda en Plan Separe',
-            abonoInicial: Math.min(monto, Math.max(0, Math.round(Number(separeAbonoInicial) || 0))),
+            productoResumen: productoLabel,
+            abonoInicial,
             metodoAbono: separeMetodoInicial,
-            fechaCompromiso: separeFecha,
+            fechaCompromiso,
           }
         : undefined,
     });
     if (ok) {
+      if (isSepareMode && targetCliente.whatsapp) {
+        const saldoRestante = Math.max(0, monto - abonoInicial);
+        const nowIso = new Date().toISOString();
+        const item = {
+          codigo: 'SEPARE',
+          nombre: productoLabel,
+          cantidad: 1,
+          precioUnitario: monto,
+          costoUnitario: monto,
+          subtotal: monto,
+        };
+        const separeTicketInfo = {
+          producto: productoLabel,
+          totalPrenda: monto,
+          abonoInicial,
+          saldoRestante,
+          fechaCompromiso,
+        };
+        const msg = buildSaleReceiptMessage({
+          tienda,
+          clienteNombre: targetCliente.nombre,
+          items: [item],
+          total: monto,
+          metodoPago: 'fiado',
+          separeInfo: separeTicketInfo,
+          fechaIso: nowIso,
+          includePdfNote: true,
+        });
+        try {
+          const { blob, filename } = await generateSaleTicketPdfBlob({
+            tienda,
+            clienteNombre: targetCliente.nombre,
+            clienteWhatsapp: targetCliente.whatsapp,
+            items: [item],
+            total: monto,
+            metodoPago: 'fiado',
+            separeInfo: separeTicketInfo,
+            fechaIso: nowIso,
+          });
+          const delivered = await deliverTicketPdfAndWhatsapp({
+            blob,
+            filename,
+            title: `Plan Separe · ${tienda.nombreNegocio || 'APPTIENDO'}`,
+            phone: targetCliente.whatsapp,
+            message: msg,
+            summaryLabel: `${targetCliente.nombre} · ${formatCOP(monto)}`,
+            tryNativeFirst: true,
+          });
+          setLastTicketPdf(delivered.prepared);
+        } catch {
+          openWhatsapp(targetCliente.whatsapp, msg);
+        }
+      }
+
       setFiadoCliente(null);
       setFiadoMonto('');
       setFiadoDetalle('');
@@ -1072,6 +1136,27 @@ export const FiadosView: React.FC<FiadosViewProps> = ({
                         onChange={(e) => setSepareFecha(e.target.value)}
                         required
                       />
+                    </div>
+                    <div className="separe-policy-box" role="note" style={{ marginTop: 4 }}>
+                      <div className="separe-policy-head">
+                        <ShieldCheck size={14} />
+                        <span>Política corta Plan Separe (leer al cliente)</span>
+                      </div>
+                      <ul className="separe-policy-list">
+                        <li>
+                          La prenda queda apartada con el abono inicial hasta la{' '}
+                          <strong>fecha compromiso</strong>.
+                        </li>
+                        <li>
+                          <strong>Plazo de gracia:</strong> si después de <strong>5 días</strong> de
+                          la fecha de compromiso no se completa el saldo,{' '}
+                          <strong>el producto quedará disponible nuevamente para la venta</strong>.
+                        </li>
+                        <li>
+                          Al guardar, se enviará el comprobante y esta política al{' '}
+                          <strong>WhatsApp del cliente</strong>.
+                        </li>
+                      </ul>
                     </div>
                   </>
                 )}
