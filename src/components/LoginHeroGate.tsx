@@ -309,10 +309,11 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
   const [minIntroDone, setMinIntroDone] = useState(false);
   const [introPhase, setIntroPhase] = useState<'brand' | 'handoff' | 'ready'>('brand');
 
-  // Interactive showcase state (starts clean & minimal; expands kinetically on interaction)
+  // Interactive showcase state:
+  // Coach IA starts open to showcase live AI & signal interactivity; Inventario, Ticket PDF & Planes unfold on tap
   const [slideIdx, setSlideIdx] = useState(0);
   const [autoCycle, setAutoCycle] = useState(true);
-  const [openNode, setOpenNode] = useState<IntelNodeId | null>(null);
+  const [openNode, setOpenNode] = useState<IntelNodeId | null>('ia');
   const [openPlan, setOpenPlan] = useState<PlanInterestId | null>(null);
   const [visitorName, setVisitorName] = useState('');
 
@@ -469,7 +470,7 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
 
       {/* Minimalist Kinetic Stage */}
       <main className="gate-stage">
-        {/* TOP-LEFT / FIRST: Whisper-Clean Editorial Headline (Zero Paragraph Clutter) */}
+        {/* TOP-LEFT / FIRST: Crisp Headline + 1-Line Commercial Clarity */}
         <section
           className="gate-intro"
           aria-label="Plataforma comercial inteligente APPTIENDO"
@@ -479,16 +480,22 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
             Tu negocio,
             <span className="gate-headline-accent"> en tiempo real.</span>
           </h1>
+          <p className="gate-lead">
+            Factura en segundos, controla tu inventario y cobra con Ticket PDF por WhatsApp.
+          </p>
         </section>
 
-        {/* RIGHT / SECOND: Ultra-Clean Translucent Glass Login Card */}
+        {/* RIGHT / SECOND: Balanced Translucent Glass Login Card */}
         <section className="gate-auth-col" aria-label="Inicio de sesión protegido">
           <div className="gate-auth-card">
             <div className="gate-auth-head">
               <div className="gate-auth-lock">
                 <Lock size={16} />
               </div>
-              <h2 className="gate-auth-title">Iniciar sesión</h2>
+              <div>
+                <h2 className="gate-auth-title">Iniciar sesión</h2>
+                <p className="gate-auth-sub">Acceso seguro para Dueño y Cajero</p>
+              </div>
             </div>
 
             <div className="gate-role-tabs" role="tablist" aria-label="Tipo de acceso">
@@ -855,10 +862,13 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
             </div>
           </div>
 
-          {/* Kinetic Expandable Plan Explorer Bar (Starts ultra-compact -> unfolds personalized drawer on click!) */}
+          {/* Kinetic Expandable Plan Explorer Bar (Starts compact -> unfolds personalized drawer on tap!) */}
           <div className={`gate-plan-dock ${openPlan ? 'is-open' : ''}`}>
             <div className="gate-plan-dock-bar">
-              <span className="gate-plan-dock-label">Planes</span>
+              <div className="gate-plan-dock-meta">
+                <span className="gate-plan-dock-label">Explora tu plan</span>
+                <span className="gate-plan-dock-hint">Toca para ver detalles</span>
+              </div>
               <div className="gate-plan-pills" role="tablist" aria-label="Explorar planes">
                 {PLAN_OPTIONS.map((plan) => (
                   <button

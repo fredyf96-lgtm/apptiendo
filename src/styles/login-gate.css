@@ -404,7 +404,7 @@
   color: #2ee6c5;
 }
 
-/* Main Seamless Minimalist Stage */
+/* Main Seamless Balanced Stage */
 .gate-stage {
   position: relative;
   z-index: 2;
@@ -412,7 +412,7 @@
   width: 100%;
   max-width: 1220px;
   margin: 0 auto;
-  padding: 26px 36px 36px;
+  padding: 18px 36px 24px;
   display: grid;
   grid-template-columns: minmax(0, 1.24fr) minmax(350px, 404px);
   grid-template-rows: auto auto;
@@ -420,7 +420,7 @@
     'intro auth'
     'showcase auth';
   column-gap: 44px;
-  row-gap: 18px;
+  row-gap: 14px;
   align-content: center;
   align-items: start;
 }
@@ -429,14 +429,14 @@
   grid-area: intro;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
 }
 
 .gate-showcase {
   grid-area: showcase;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 11px;
 }
 
 .gate-auth-col {
@@ -448,7 +448,7 @@
   justify-content: flex-end;
 }
 
-/* Whisper-Clean Editorial Headline */
+/* Balanced Editorial Headline + 1-Line Clarity */
 .gate-eyebrow {
   font-size: 0.7rem;
   font-weight: 700;
@@ -459,7 +459,7 @@
 
 .gate-headline {
   margin: 0;
-  font-size: clamp(2.15rem, 3.6vw, 3.25rem);
+  font-size: clamp(2.05rem, 3.45vw, 3.1rem);
   font-weight: 800;
   line-height: 1.03;
   letter-spacing: -0.04em;
@@ -468,6 +468,14 @@
 
 .gate-headline-accent {
   color: #2ee6c5;
+}
+
+.gate-lead {
+  margin: 2px 0 0;
+  font-size: 0.91rem;
+  line-height: 1.44;
+  color: rgba(203, 222, 236, 0.82);
+  max-width: 54ch;
 }
 
 /* Interactive 4-Vertical Tabs */
@@ -948,15 +956,29 @@
 .gate-plan-dock-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
+}
+
+.gate-plan-dock-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex-shrink: 0;
 }
 
 .gate-plan-dock-label {
-  font-size: 0.72rem;
+  font-size: 0.71rem;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: rgba(148, 182, 206, 0.86);
+  letter-spacing: 0.1em;
+  color: #e2f1f8;
+  white-space: nowrap;
+}
+
+.gate-plan-dock-hint {
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: rgba(125, 232, 236, 0.76);
   white-space: nowrap;
 }
 
@@ -1156,10 +1178,17 @@
 
 .gate-auth-title {
   margin: 0;
-  font-size: 1.18rem;
+  font-size: 1.16rem;
   font-weight: 800;
   letter-spacing: -0.025em;
   color: #f8fafc;
+}
+
+.gate-auth-sub {
+  margin: 1px 0 0;
+  font-size: 0.73rem;
+  font-weight: 500;
+  color: rgba(148, 182, 206, 0.86);
 }
 
 /* Mode Switcher */
@@ -1450,11 +1479,16 @@
   }
 
   .gate-headline {
-    font-size: clamp(1.85rem, 7vw, 2.45rem);
+    font-size: clamp(1.78rem, 6.8vw, 2.35rem);
+  }
+
+  .gate-lead {
+    font-size: 0.83rem;
+    line-height: 1.4;
   }
 
   .gate-auth-card {
-    padding: 20px 18px 17px;
+    padding: 19px 18px 16px;
   }
 }
 
@@ -1504,7 +1538,13 @@
   .gate-plan-dock-bar {
     flex-direction: column;
     align-items: stretch;
-    gap: 8px;
+    gap: 9px;
+  }
+
+  .gate-plan-dock-meta {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
   }
 
   .gate-plan-pills {
@@ -1512,13 +1552,9 @@
   }
 
   .gate-plan-pill {
-    padding: 8px 6px;
-    font-size: 0.73rem;
-    justify-content: center;
-  }
-
-  .gate-plan-chev {
-    display: none;
+    padding: 8px 7px;
+    font-size: 0.72rem;
+    gap: 3px;
   }
 
   .gate-name-input {
