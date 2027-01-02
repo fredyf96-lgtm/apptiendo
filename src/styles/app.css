@@ -6333,6 +6333,244 @@ body,
 }
 
 /* =========================================================
+   Delete Transactions Modal & Danger Controls
+   ========================================================= */
+.btn-danger {
+  background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+  color: #ffffff;
+  border: 1px solid #b91c1c;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+}
+
+.btn-danger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-danger-outline {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid rgba(220, 38, 38, 0.3);
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  background: #fee2e2;
+  border-color: #dc2626;
+}
+
+.delete-tx-modal {
+  max-width: 560px;
+}
+
+.delete-tx-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.delete-tx-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.delete-tx-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 6px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.delete-tx-tab.active {
+  background: var(--bg-surface);
+  color: #b91c1c;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.delete-tx-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.delete-tx-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.delete-tx-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 250px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.delete-tx-row {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-surface);
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.delete-tx-row:hover {
+  border-color: rgba(220, 38, 38, 0.35);
+}
+
+.delete-tx-row.selected {
+  border-color: #dc2626;
+  background: #fef2f2;
+}
+
+.delete-tx-check {
+  flex-shrink: 0;
+  margin-top: 2px;
+  display: inline-flex;
+}
+
+.delete-tx-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.delete-tx-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.delete-tx-row-top strong {
+  font-size: 0.83rem;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.delete-tx-amt {
+  font-size: 0.84rem;
+  font-weight: 900;
+  color: var(--ink-primary);
+  flex-shrink: 0;
+}
+
+.delete-tx-row-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-size: 0.71rem;
+  color: var(--ink-muted);
+}
+
+.delete-tx-row-items {
+  font-size: 0.72rem;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.delete-tx-empty,
+.delete-tx-more-note {
+  padding: 16px 12px;
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  background: var(--bg-elevated);
+  border-radius: 10px;
+}
+
+.delete-tx-options {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.delete-tx-checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  line-height: 1.35;
+}
+
+.delete-tx-checkbox input {
+  margin-top: 2px;
+  accent-color: #dc2626;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.delete-tx-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+}
+
+.delete-tx-summary.danger {
+  background: #fef2f2;
+  border-color: rgba(220, 38, 38, 0.35);
+  color: #991b1b;
+}
+
+.delete-tx-summary strong {
+  display: block;
+  font-size: 0.82rem;
+}
+
+.delete-tx-summary-sub {
+  margin-top: 2px;
+  font-size: 0.73rem;
+  opacity: 0.9;
+}
+
+/* =========================================================
    Structured Plan Separe Box (POS & FiadosView)
    ========================================================= */
 

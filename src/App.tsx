@@ -73,6 +73,7 @@ import {
   adjustInventoryStock,
   deleteInventoryItem,
   deletePerfilAcceso,
+  deleteTransactions,
   markWhatsappReminderSent,
   registerAbono,
   registerCierreCaja,
@@ -93,6 +94,7 @@ import {
 import { formatCOP, isSameLocalDay } from './utils/format';
 import { openWhatsapp } from './utils/whatsapp';
 import { PosView } from './components/PosView';
+import type { DeleteTransactionsRequest } from './components/DeleteTransactionsModal';
 import { FiadosView } from './components/FiadosView';
 import { ClientesPromosView } from './components/ClientesPromosView';
 import { InventarioView } from './components/InventarioView';
@@ -943,6 +945,48 @@ export function App() {
       showToast('Producto eliminado de tu inventario');
     } catch {
       showToast('No se pudo eliminar el producto.');
+    }
+  }
+
+  async function handleDeleteTransactions(req: DeleteTransactionsRequest): Promise<boolean> {
+    if (isCashierAccount || !isOwnerMode) {
+      showToast('Solo el dueño puede borrar transacciones.');
+      return false;
+    }
+    const u = await ensureSignedIn();
+    if (!u) return false;
+    try {
+      const result = await deleteTransactions({
+        uid: u.uid,
+        targetSales: req.targetSales,
+        allMovimientos: movimientos,
+        allInventario: inventario,
+        allClientes: clientes,
+        extraMovimientosToDelete: req.extraMovimientosToDelete,
+        extraCierresToDelete: req.extraCierresToDelete,
+        revertInventoryAndDebt: req.revertInventoryAndDebt,
+      });
+      const parts: string[] = [];
+      if (result.deletedSales > 0) {
+        parts.push(
+          `${result.deletedSales} ${result.deletedSales === 1 ? 'transacción borrada' : 'transacciones borradas'}`
+        );
+      }
+      if (result.deletedMovements > 0) {
+        parts.push(`${result.deletedMovements} mov. cartera`);
+      }
+      if (result.deletedCierres > 0) {
+        parts.push(`${result.deletedCierres} cierres`);
+      }
+      if (result.restoredUnits > 0) {
+        parts.push(`+${result.restoredUnits} uds devueltas`);
+      }
+      showToast(parts.length > 0 ? parts.join(' · ') : 'Registros eliminados.');
+      return true;
+    } catch (err) {
+      console.error('Error deleting transactions:', err);
+      showToast('No se pudieron borrar las transacciones. Intenta de nuevo.');
+      return false;
     }
   }
 
@@ -1799,6 +1843,7 @@ export function App() {
                 onGoToInventario={() => setActiveTab('inventario')}
                 onOpenAiCoach={() => setShowAiModal(true)}
                 onOpenCierreModal={() => setShowCierreModal(true)}
+                onDeleteTransactions={handleDeleteTransactions}
               />
             )}
 

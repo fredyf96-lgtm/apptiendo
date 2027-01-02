@@ -18,6 +18,7 @@ import {
   Sparkles,
   Tag,
   Target,
+  Trash2,
   TrendingUp,
   Truck,
   UtensilsCrossed,
@@ -51,6 +52,10 @@ import {
 import { AuditoriaPanel } from './AuditoriaPanel';
 import { DataCaptureAnalyticsPanel } from './DataCaptureAnalyticsPanel';
 import {
+  DeleteTransactionsModal,
+  type DeleteTransactionsRequest,
+} from './DeleteTransactionsModal';
+import {
   BrandSalesChart,
   CategorySalesChart,
   InventoryVelocityChart,
@@ -80,6 +85,7 @@ interface IndicadoresViewProps {
   onGoToInventario: () => void;
   onOpenAiCoach: () => void;
   onOpenCierreModal: () => void;
+  onDeleteTransactions?: (req: DeleteTransactionsRequest) => Promise<boolean>;
 }
 
 const FIXED_PERIOD_META: Record<
@@ -148,10 +154,15 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
   onGoToInventario,
   onOpenAiCoach,
   onOpenCierreModal,
+  onDeleteTransactions,
 }) => {
   const vMeta = getVerticalMeta(vertical);
   const [period, setPeriod] = useState<ReportPeriodKey>('7d');
   const [recentMethodFilter, setRecentMethodFilter] = useState<'todos' | MetodoPago>('todos');
+  const [deleteModalState, setDeleteModalState] = useState<{
+    open: boolean;
+    initialSaleId: string | null;
+  }>({ open: false, initialSaleId: null });
 
   // Custom date range defaults: last 7 days through today
   const [dateFrom, setDateFrom] = useState<string>(() => {
@@ -1263,6 +1274,17 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
             {plan === 'pro' && <Sparkles size={12} />}
             {PLANS[plan].nombre}
           </span>
+          {onDeleteTransactions && (ventas.length > 0 || movimientos.length > 0 || cierres.length > 0) && (
+            <button
+              type="button"
+              className="btn btn-danger-outline btn-sm"
+              onClick={() => setDeleteModalState({ open: true, initialSaleId: null })}
+              title="Borrar 1 transacción, varias, un día completo o un corte de días"
+            >
+              <Trash2 size={14} />
+              Borrar transacciones
+            </button>
+          )}
         </div>
 
         <div className="subtabs" role="tablist" aria-label="Filtrar ventas por período">
@@ -2257,7 +2279,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
               Mostrando {filteredRecentSales.length} de {filteredSales.length} en {activePeriodLabel}
             </div>
           </div>
-          <div style={{ display: 'inline-flex', gap: 5, flexWrap: 'wrap' }}>
+          <div style={{ display: 'inline-flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
             {(
               [
                 { id: 'todos', label: 'Todas' },
@@ -2278,6 +2300,18 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                 {opt.label}
               </button>
             ))}
+            {onDeleteTransactions && ventas.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-danger-outline btn-sm"
+                style={{ padding: '4px 9px', fontSize: '0.74rem' }}
+                onClick={() => setDeleteModalState({ open: true, initialSaleId: null })}
+                title="Borrar varias transacciones, un día o un corte de días"
+              >
+                <Trash2 size={13} />
+                Borrar varias / días
+              </button>
+            )}
           </div>
         </div>
         <div className="panel-body">
@@ -2460,6 +2494,19 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                               <FileText size={14} />
                               Ticket PDF
                             </button>
+                            {onDeleteTransactions && (
+                              <button
+                                type="button"
+                                className="btn btn-danger-outline btn-sm"
+                                title="Borrar esta transacción"
+                                onClick={() =>
+                                  setDeleteModalState({ open: true, initialSaleId: v.id })
+                                }
+                              >
+                                <Trash2 size={14} />
+                                Borrar
+                              </button>
+                            )}
                           </>
                         );
                       })()}
@@ -2471,6 +2518,18 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
           )}
         </div>
       </section>
+
+      {deleteModalState.open && onDeleteTransactions && (
+        <DeleteTransactionsModal
+          vertical={vertical}
+          ventas={ventas}
+          movimientos={movimientos}
+          cierres={cierres}
+          initialSaleId={deleteModalState.initialSaleId}
+          onConfirmDelete={onDeleteTransactions}
+          onClose={() => setDeleteModalState({ open: false, initialSaleId: null })}
+        />
+      )}
     </div>
   );
 };

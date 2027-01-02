@@ -20,11 +20,13 @@ import type {
   Cliente,
   InventoryItemType,
   MetodoPago,
+  MovimientoCartera,
   OperadorRol,
   PerfilAcceso,
   PlanTier,
   ProductoInventario,
   TiendaConfig,
+  Venta,
   VentaItem,
 } from '../types';
 import { normalizeWhatsappCO } from '../utils/format';
@@ -1015,3 +1017,195 @@ export async function deletePerfilAcceso(
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
+
+export interface DeleteTransactionsParams {
+  uid: string;
+  targetSales: Venta[];
+  allMovimientos: MovimientoCartera[];
+  allInventario: ProductoInventario[];
+  allClientes: Cliente[];
+  extraMovimientosToDelete?: MovimientoCartera[];
+  extraCierresToDelete?: CierreCaja[];
+  revertInventoryAndDebt?: boolean;
+}
+
+export interface DeleteTransactionsResult {
+  deletedSales: number;
+  deletedMovements: number;
+  deletedCierres: number;
+  restoredUnits: number;
+  adjustedClients: number;
+}
+
+/**
+ * Deletes 1, multiple, a full day, or a date-range of transactions in safe 4-op batches
+ * (staying strictly below Firestore's 20-lookup security-rule batch cap) while optionally
+ * restoring inventory stock/sales counters and reverting client Fiado / Plan Separe balances.
+ */
+export async function deleteTransactions(
+  params: DeleteTransactionsParams
+): Promise<DeleteTransactionsResult> {
+  const {
+    uid,
+    targetSales,
+    allMovimientos,
+    allInventario,
+    allClientes,
+    extraMovimientosToDelete = [],
+    extraCierresToDelete = [],
+    revertInventoryAndDebt = true,
+  } = params;
+
+  const ownedSales = targetSales.filter((s) => s.ownerId === uid);
+  const targetSaleIds = new Set(ownedSales.map((s) => s.id));
+
+  // Gather all movements linked to the deleted sales + any extra movements in day/range cleanup
+  const movsToDeleteMap = new Map<string, MovimientoCartera>();
+  for (const m of allMovimientos) {
+    if (m.ownerId !== uid) continue;
+    if (m.ventaId && targetSaleIds.has(m.ventaId)) {
+      movsToDeleteMap.set(m.id, m);
+    }
+  }
+  for (const m of extraMovimientosToDelete) {
+    if (m.ownerId === uid) {
+      movsToDeleteMap.set(m.id, m);
+    }
+  }
+  const movsToDelete = Array.from(movsToDeleteMap.values());
+  const cierresToDelete = extraCierresToDelete.filter((c) => c.ownerId === uid);
+
+  type BatchOp =
+    | { kind: 'delete'; col: 'ventas' | 'movimientos_cartera' | 'cierres_caja'; id: string }
+    | { kind: 'update'; col: 'inventario' | 'clientes'; id: string; payload: Record<string, unknown> };
+
+  const ops: BatchOp[] = [];
+  const now = new Date().toISOString();
+  let restoredUnits = 0;
+  let adjustedClients = 0;
+
+  // 1. Delete linked & extra movimientos first, then ventas, then cierres
+  for (const m of movsToDelete) {
+    ops.push({ kind: 'delete', col: 'movimientos_cartera', id: m.id });
+  }
+  for (const s of ownedSales) {
+    ops.push({ kind: 'delete', col: 'ventas', id: s.id });
+  }
+  for (const c of cierresToDelete) {
+    ops.push({ kind: 'delete', col: 'cierres_caja', id: c.id });
+  }
+
+  // 2. Optionally revert inventory stock & client Fiado / Plan Separe debt
+  if (revertInventoryAndDebt) {
+    const invById = new Map(allInventario.map((i) => [i.id, i]));
+    const invByCode = new Map(allInventario.map((i) => [i.codigo, i]));
+    const invDelta = new Map<string, number>();
+
+    for (const sale of ownedSales) {
+      for (const it of sale.items || []) {
+        const qty = Math.max(0, Math.round(it.cantidad || 0));
+        if (qty <= 0) continue;
+        const match =
+          (it.inventarioId ? invById.get(it.inventarioId) : undefined) ||
+          invByCode.get(it.codigo);
+        if (!match || match.ownerId !== uid) continue;
+        invDelta.set(match.id, (invDelta.get(match.id) || 0) + qty);
+        restoredUnits += qty;
+      }
+    }
+
+    for (const [invId, qty] of invDelta.entries()) {
+      const existing = invById.get(invId);
+      if (!existing) continue;
+      ops.push({
+        kind: 'update',
+        col: 'inventario',
+        id: invId,
+        payload: {
+          stock: Math.max(0, existing.stock + qty),
+          ventasTotales: Math.max(0, (existing.ventasTotales || 0) - qty),
+          updatedAt: now,
+        },
+      });
+    }
+
+    // Reconcile client debt delta from deleted movements (fiado reduces debt, abono increases debt)
+    const clientById = new Map(allClientes.map((c) => [c.id, c]));
+    const clientDebtDelta = new Map<string, number>();
+    const salesWithMovs = new Set<string>();
+
+    for (const m of movsToDelete) {
+      if (m.ventaId) salesWithMovs.add(m.ventaId);
+      if (!m.clienteId) continue;
+      const delta = m.tipo === 'fiado' ? -m.monto : m.monto;
+      clientDebtDelta.set(m.clienteId, (clientDebtDelta.get(m.clienteId) || 0) + delta);
+    }
+
+    // Fallback for any legacy fiado sale that had no linked movimiento
+    for (const s of ownedSales) {
+      if (s.metodoPago === 'fiado' && s.clienteId && !salesWithMovs.has(s.id)) {
+        clientDebtDelta.set(
+          s.clienteId,
+          (clientDebtDelta.get(s.clienteId) || 0) - s.total
+        );
+      }
+    }
+
+    for (const [clienteId, delta] of clientDebtDelta.entries()) {
+      const cliente = clientById.get(clienteId);
+      if (!cliente || cliente.ownerId !== uid || delta === 0) continue;
+      const nextSaldo = Math.max(0, Math.round(cliente.saldoDeuda + delta));
+      const clearSepare =
+        nextSaldo === 0 &&
+        Boolean(cliente.separeProducto || cliente.separeTotal || cliente.separeAbonado);
+      if (nextSaldo === cliente.saldoDeuda && !clearSepare) continue;
+      adjustedClients += 1;
+      ops.push({
+        kind: 'update',
+        col: 'clientes',
+        id: clienteId,
+        payload: {
+          saldoDeuda: nextSaldo,
+          ...(clearSepare
+            ? {
+                separeProducto: '',
+                separeTotal: 0,
+                separeAbonado: 0,
+                separeFechaCompromiso: '',
+              }
+            : {}),
+          updatedAt: now,
+        },
+      });
+    }
+  }
+
+  // Commit in chunks of 4 ops per writeBatch (safe under Firestore 20-lookup batch cap)
+  const CHUNK_SIZE = 4;
+  for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+    const chunk = ops.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    for (const op of chunk) {
+      const ref = doc(db, op.col, op.id);
+      if (op.kind === 'delete') {
+        batch.delete(ref);
+      } else {
+        batch.update(ref, op.payload);
+      }
+    }
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `ventas/batch_${i}`);
+    }
+  }
+
+  return {
+    deletedSales: ownedSales.length,
+    deletedMovements: movsToDelete.length,
+    deletedCierres: cierresToDelete.length,
+    restoredUnits,
+    adjustedClients,
+  };
+}
+

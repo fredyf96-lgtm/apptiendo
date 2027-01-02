@@ -595,7 +595,7 @@ service cloud.firestore {
           || (existsAfter(/databases/$(database)/documents/clientes/$(request.resource.data.clienteId))
             && getAfter(/databases/$(database)/documents/clientes/$(request.resource.data.clienteId)).data.ownerId == request.resource.data.ownerId));
       allow update: if false;
-      allow delete: if isAdmin() && isDocOwner();
+      allow delete: if isActiveOwnerOf(resource.data.ownerId);
     }
 
     match /movimientos_cartera/{movId} {
@@ -608,7 +608,7 @@ service cloud.firestore {
           || (existsAfter(/databases/$(database)/documents/ventas/$(request.resource.data.ventaId))
             && getAfter(/databases/$(database)/documents/ventas/$(request.resource.data.ventaId)).data.ownerId == request.resource.data.ownerId));
       allow update: if false;
-      allow delete: if isAdmin() && isDocOwner();
+      allow delete: if isActiveOwnerOf(resource.data.ownerId);
     }
 
     match /cierres_caja/{cierreId} {
@@ -616,7 +616,7 @@ service cloud.firestore {
       allow create: if isAllowedOperatorForCreate(request.resource.data)
         && isValidCierreCaja(request.resource.data);
       allow update: if false;
-      allow delete: if isAdmin() && isDocOwner();
+      allow delete: if isActiveOwnerOf(resource.data.ownerId);
     }
 
     // Native landing analytics & trial leads: written exclusively by Cloud Run server IAM, read only by Admin
