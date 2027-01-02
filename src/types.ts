@@ -208,3 +208,35 @@ export interface CartItem {
   inventarioId?: string;
   stockActual?: number;
 }
+
+export interface LandingAnalyticsDay {
+  id: string; // YYYY-MM-DD (America/Bogota)
+  date: string;
+  visitas?: number;
+  unicos?: number;
+  visitasMovil?: number;
+  visitasDesktop?: number;
+  quienesSomos?: number;
+  exploroPlanes?: number;
+  abrioPrueba?: number;
+  envioWhatsapp?: number;
+  rubro_tienda?: number;
+  rubro_moda?: number;
+  rubro_comidas_rapidas?: number;
+  rubro_restaurante?: number;
+  plan_basico?: number;
+  plan_pro?: number;
+  plan_top?: number;
+  updatedAt?: string;
+}
+
+export interface LandingTrialLead {
+  id: string;
+  nombre: string;
+  negocio: string;
+  rubro: BusinessVertical;
+  plan: PlanTier;
+  diasPrueba: number;
+  device: 'mobile' | 'desktop';
+  createdAt: string;
+}

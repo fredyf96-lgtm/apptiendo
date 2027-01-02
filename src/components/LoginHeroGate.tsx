@@ -27,6 +27,7 @@ import {
 import { getStandaloneBrowserUrl, isEmbeddedPreview } from '../firebase';
 import { ADMIN_WHATSAPP } from '../config/plans';
 import { openWhatsapp } from '../utils/whatsapp';
+import { trackLandingEvent, trackLandingPageView } from '../utils/landingAnalytics';
 
 interface LoginHeroGateProps {
   authReady?: boolean;
@@ -471,6 +472,11 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
   const [localError, setLocalError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  // Fire-and-forget non-blocking page view tracking (once per tab session)
+  useEffect(() => {
+    trackLandingPageView();
+  }, []);
+
   useEffect(() => {
     if (!missionOpen && !trialModalOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -563,21 +569,35 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
     }
   }
 
+  function openMissionModal() {
+    setMissionOpen(true);
+    trackLandingEvent('mission_open');
+  }
+
   function openTrialWizard(planOverride?: PlanInterestId) {
+    const targetPlan = planOverride || openPlan || 'top';
     setAutoCycle(false);
     setMissionOpen(false);
-    setTrialPlan(planOverride || openPlan || 'top');
+    setTrialPlan(targetPlan);
     setTrialVertical(activeSlide.id);
     if (!trialName.trim() && formattedName) {
       setTrialName(formattedName);
     }
     setTrialModalOpen(true);
+    trackLandingEvent('trial_open', { plan: targetPlan, vertical: activeSlide.id });
   }
 
   function handleSendPersonalizedTrialWhatsapp() {
     if (!isTrialReady) return;
     const person = formattedTrialName;
     const store = formattedTrialStore;
+    trackLandingEvent('whatsapp_lead', {
+      vertical: trialVertical,
+      plan: trialPlan,
+      nombre: person,
+      negocio: store,
+      diasPrueba: selectedTrialPlanMeta.trialDays,
+    });
     const lines = [
       `¡Hola equipo *APPTIENDO*! 👋`,
       `Soy *${person}* y quiero activar mi prueba exclusiva de *${selectedTrialPlanMeta.trialShort}* (*Plan ${selectedTrialPlanMeta.label}*).`,
@@ -598,7 +618,11 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
 
   function togglePlan(plan: PlanInterestId) {
     setAutoCycle(false);
-    setOpenPlan((prev) => (prev === plan ? null : plan));
+    setOpenPlan((prev) => {
+      const next = prev === plan ? null : plan;
+      if (next) trackLandingEvent('plan_click', { plan: next });
+      return next;
+    });
   }
 
   return (
@@ -654,7 +678,7 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
               id="gate-mission-btn"
               type="button"
               className="gate-mission-trigger"
-              onClick={() => setMissionOpen(true)}
+              onClick={openMissionModal}
             >
               <Compass size={13} />
               <span>Quiénes somos</span>
@@ -837,7 +861,7 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
               <button
                 type="button"
                 className="gate-auth-mission-link"
-                onClick={() => setMissionOpen(true)}
+                onClick={openMissionModal}
               >
                 <ShieldCheck size={13} />
                 <span>¿Por qué APPTIENDO? · Canal oficial verificado</span>
@@ -867,6 +891,7 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
                 onClick={() => {
                   setAutoCycle(false);
                   setSlideIdx(idx);
+                  trackLandingEvent('vertical_click', { vertical: slide.id });
                 }}
               >
                 {slide.tabLabel}

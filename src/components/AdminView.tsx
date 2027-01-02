@@ -22,14 +22,24 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { BusinessVertical, OperadorRol, PerfilAcceso, PlanTier } from '../types';
+import type {
+  BusinessVertical,
+  LandingAnalyticsDay,
+  LandingTrialLead,
+  OperadorRol,
+  PerfilAcceso,
+  PlanTier,
+} from '../types';
 import { PLANS } from '../config/plans';
 import { getVerticalMeta, resolveVertical, VERTICAL_LIST } from '../config/verticals';
 import { formatShortDateTime, formatWhatsappDisplay, normalizeWhatsappCO } from '../utils/format';
 import { openWhatsapp } from '../utils/whatsapp';
+import { AdminLandingAnalytics } from './AdminLandingAnalytics';
 
 interface AdminViewProps {
   perfiles: PerfilAcceso[];
+  analyticsDays: LandingAnalyticsDay[];
+  analyticsLeads: LandingTrialLead[];
   previewPlan: PlanTier;
   onChangePreviewPlan: (plan: PlanTier) => void;
   previewVertical: BusinessVertical;
@@ -58,6 +68,7 @@ interface AdminViewProps {
   onConvertTrialToPaid: (perfil: PerfilAcceso) => Promise<void>;
   onExtendTrial: (perfil: PerfilAcceso, extraDays: number) => Promise<void>;
   onDeletePerfil: (storeUid: string) => Promise<void>;
+  onDeleteLead?: (leadId: string) => Promise<void>;
 }
 
 const TRIAL_DURATION_OPTIONS = [1, 3, 5, 7, 14] as const;
@@ -117,6 +128,8 @@ function getPerfilTrialStatus(p: PerfilAcceso): {
 
 export const AdminView: React.FC<AdminViewProps> = ({
   perfiles,
+  analyticsDays,
+  analyticsLeads,
   previewPlan,
   onChangePreviewPlan,
   previewVertical,
@@ -127,6 +140,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onConvertTrialToPaid,
   onExtendTrial,
   onDeletePerfil,
+  onDeleteLead,
 }) => {
   const [search, setSearch] = useState('');
   const [filterPlan, setFilterPlan] = useState<'todos' | 'prueba' | PlanTier>('todos');
@@ -249,6 +263,32 @@ export const AdminView: React.FC<AdminViewProps> = ({
       startAsTrial
         ? `Prueba ${PLANS[defaultPlan].badge} · ${defaultDays} ${defaultDays === 1 ? 'día' : 'días'}`
         : ''
+    );
+    setFormError('');
+    setModalOpen(true);
+  }
+
+  function openCreateStoreFromLead(lead: LandingTrialLead) {
+    const planKey: PlanTier =
+      lead.plan === 'basico' || lead.plan === 'pro' || lead.plan === 'top' ? lead.plan : 'top';
+    const days = lead.diasPrueba > 0 ? lead.diasPrueba : PLAN_DEFAULT_TRIAL_DAYS[planKey];
+    setModalRole('dueno');
+    setParentStore(null);
+    setIsEdit(false);
+    setEditUid('');
+    setUsuario('');
+    setPassword(generateQuickPin());
+    setNombreTienda(lead.negocio || '');
+    setNombrePropietario(lead.nombre || '');
+    setWhatsapp('');
+    setCiudad('');
+    setRubro(resolveVertical(lead.rubro));
+    setPlan(planKey);
+    setActivo(true);
+    setEsPrueba(true);
+    setTrialDays(days);
+    setNotasAdmin(
+      `Lead Inicio · Prueba ${PLANS[planKey].badge} (${days} ${days === 1 ? 'día' : 'días'})`
     );
     setFormError('');
     setModalOpen(true);
@@ -464,6 +504,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   return (
     <div>
+      {/* Native Live Landing Page Analytics (Admin Only) */}
+      <AdminLandingAnalytics
+        days={analyticsDays}
+        leads={analyticsLeads}
+        onCreateTrialFromLead={openCreateStoreFromLead}
+        onDeleteLead={onDeleteLead}
+      />
+
       {/* Admin Header & Commercial Demo Switcher */}
       <section className="panel" style={{ marginBottom: 16 }}>
         <div className="panel-header">

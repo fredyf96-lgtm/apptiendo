@@ -530,6 +530,204 @@ app.get('/api/catalogo/search', (req, res) => {
   });
 });
 
+// =========================================================================
+// Ultra-Lightweight Native Landing Analytics (/api/analytics/event)
+// Zero extra dependencies · Non-blocking 204 · Atomic daily Firestore counters
+// =========================================================================
+const firebaseCfg = (() => {
+  try {
+    return JSON.parse(
+      fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf-8')
+    );
+  } catch {
+    return {};
+  }
+})();
+
+const ANALYTICS_PROJECT_ID =
+  process.env.GOOGLE_CLOUD_PROJECT || firebaseCfg.projectId || 'kempt-surf-z3zd3';
+const ANALYTICS_DATABASE_ID = firebaseCfg.firestoreDatabaseId || 'apptiendo-db';
+const ALLOWED_VERTICALS = new Set(['tienda', 'moda', 'comidas_rapidas', 'restaurante']);
+const ALLOWED_PLANS = new Set(['basico', 'pro', 'top']);
+const BOT_UA_REGEX = /bot|crawler|spider|slurp|facebookexternalhit|whatsapp|headless|curl|wget|pingdom|uptime|lighthouse|pagespeed/i;
+
+// Simple in-memory IP sliding-window rate limiter (max 35 events / 5 min per IP)
+const analyticsRateMap = new Map();
+function allowAnalyticsIp(ip) {
+  const now = Date.now();
+  const windowMs = 5 * 60 * 1000;
+  if (analyticsRateMap.size > 4000) {
+    for (const [k, entry] of analyticsRateMap) {
+      if (now - entry.start > windowMs) analyticsRateMap.delete(k);
+    }
+  }
+  const entry = analyticsRateMap.get(ip);
+  if (!entry || now - entry.start > windowMs) {
+    analyticsRateMap.set(ip, { start: now, count: 1 });
+    return true;
+  }
+  if (entry.count >= 35) return false;
+  entry.count += 1;
+  return true;
+}
+
+// Cached Cloud Run metadata server OAuth2 token for Firestore REST API
+let cachedGcpToken = { token: '', expiresAt: 0 };
+async function getGcpAccessToken() {
+  if (cachedGcpToken.token && Date.now() < cachedGcpToken.expiresAt) {
+    return cachedGcpToken.token;
+  }
+  if (!process.env.K_SERVICE && !process.env.GCP_METADATA_ENABLED) {
+    return '';
+  }
+  try {
+    const resp = await fetch(
+      'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',
+      { headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(2000) }
+    );
+    if (!resp.ok) return '';
+    const data = await resp.json();
+    if (data?.access_token) {
+      const ttlMs = Math.max(60, Number(data.expires_in || 1800) - 90) * 1000;
+      cachedGcpToken = { token: data.access_token, expiresAt: Date.now() + ttlMs };
+      return data.access_token;
+    }
+  } catch {
+    // Ignore metadata failures outside Cloud Run
+  }
+  return '';
+}
+
+function getBogotaDateId(now = new Date()) {
+  // Colombia is permanently UTC-5 (no DST)
+  const bogota = new Date(now.getTime() - 5 * 60 * 60 * 1000);
+  const y = bogota.getUTCFullYear();
+  const m = String(bogota.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(bogota.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+async function flushAnalyticsToFirestore(eventPayload) {
+  const token = await getGcpAccessToken();
+  if (!token) return;
+
+  const nowIso = new Date().toISOString();
+  const dayId = getBogotaDateId();
+  const docBase = `projects/${ANALYTICS_PROJECT_ID}/databases/${ANALYTICS_DATABASE_ID}/documents`;
+  const dayDocName = `${docBase}/analitica_inicio/${dayId}`;
+
+  const increments = [];
+  const addInc = (fieldPath) =>
+    increments.push({ fieldPath, increment: { integerValue: '1' } });
+
+  const { type, device, isNewDaily, vertical, plan, nombre, negocio, diasPrueba } = eventPayload;
+  const safeDevice = device === 'mobile' ? 'mobile' : 'desktop';
+  const safeVertical = ALLOWED_VERTICALS.has(vertical) ? vertical : '';
+  const safePlan = ALLOWED_PLANS.has(plan) ? plan : '';
+
+  if (type === 'page_view') {
+    addInc('visitas');
+    addInc(safeDevice === 'mobile' ? 'visitasMovil' : 'visitasDesktop');
+    if (isNewDaily) addInc('unicos');
+  } else if (type === 'mission_open') {
+    addInc('quienesSomos');
+  } else if (type === 'plan_click') {
+    addInc('exploroPlanes');
+    if (safePlan) addInc(`plan_${safePlan}`);
+  } else if (type === 'vertical_click') {
+    if (safeVertical) addInc(`rubro_${safeVertical}`);
+  } else if (type === 'trial_open') {
+    addInc('abrioPrueba');
+  } else if (type === 'whatsapp_lead') {
+    addInc('envioWhatsapp');
+    if (safeVertical) addInc(`rubro_${safeVertical}`);
+    if (safePlan) addInc(`plan_${safePlan}`);
+  } else {
+    return;
+  }
+
+  if (increments.length === 0) return;
+
+  const writes = [
+    {
+      update: {
+        name: dayDocName,
+        fields: {
+          date: { stringValue: dayId },
+          updatedAt: { stringValue: nowIso },
+        },
+      },
+      updateMask: { fieldPaths: ['date', 'updatedAt'] },
+      updateTransforms: increments,
+    },
+  ];
+
+  // Store compact sanitized trial lead record when user clicks WhatsApp CTA
+  if (type === 'whatsapp_lead' && nombre && negocio) {
+    const leadId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const cleanName = String(nombre).trim().slice(0, 50);
+    const cleanStore = String(negocio).trim().slice(0, 70);
+    const safeDays = Math.min(30, Math.max(1, Math.round(Number(diasPrueba) || 1)));
+    writes.push({
+      update: {
+        name: `${docBase}/analitica_leads/${leadId}`,
+        fields: {
+          nombre: { stringValue: cleanName },
+          negocio: { stringValue: cleanStore },
+          rubro: { stringValue: safeVertical || 'tienda' },
+          plan: { stringValue: safePlan || 'top' },
+          diasPrueba: { integerValue: String(safeDays) },
+          device: { stringValue: safeDevice },
+          createdAt: { stringValue: nowIso },
+        },
+      },
+    });
+  }
+
+  try {
+    const resp = await fetch(
+      `https://firestore.googleapis.com/v1/projects/${ANALYTICS_PROJECT_ID}/databases/${ANALYTICS_DATABASE_ID}/documents:commit`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ writes }),
+        signal: AbortSignal.timeout(4000),
+      }
+    );
+    if (!resp.ok) {
+      const errTxt = await resp.text().catch(() => '');
+      console.warn('[analytics] Firestore commit non-200:', resp.status, errTxt.slice(0, 200));
+    }
+  } catch (err) {
+    console.warn('[analytics] Firestore commit error:', err?.message || err);
+  }
+}
+
+app.post('/api/analytics/event', (req, res) => {
+  // Always return 204 immediately so tracking NEVER blocks the browser
+  res.status(204).end();
+
+  try {
+    const ua = String(req.headers['user-agent'] || '');
+    if (!ua || BOT_UA_REGEX.test(ua)) return;
+
+    const fwd = String(req.headers['x-forwarded-for'] || '');
+    const ip = (fwd.split(',')[0] || req.socket?.remoteAddress || 'unknown').trim();
+    if (!allowAnalyticsIp(ip)) return;
+
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    if (!body.type || typeof body.type !== 'string') return;
+
+    // Fire-and-forget async commit to Firestore
+    void flushAnalyticsToFirestore(body);
+  } catch {
+    // Never throw from analytics handler
+  }
+});
+
 // Serve static built frontend
 const distDir = path.join(__dirname, 'dist');
 app.use(

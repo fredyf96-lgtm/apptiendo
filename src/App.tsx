@@ -2,8 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
+  limit,
   onSnapshot,
+  orderBy,
   query,
   where,
   type Unsubscribe,
@@ -44,6 +47,8 @@ import type {
   CatalogStats,
   CierreCaja,
   Cliente,
+  LandingAnalyticsDay,
+  LandingTrialLead,
   MetodoPago,
   MovimientoCartera,
   OperadorActivo,
@@ -146,6 +151,8 @@ export function App() {
   const [profileResolved, setProfileResolved] = useState(false);
   const [allProfilesRaw, setAllProfilesRaw] = useState<PerfilAcceso[]>([]);
   const [adminNotesMap, setAdminNotesMap] = useState<Record<string, string>>({});
+  const [analyticsDays, setAnalyticsDays] = useState<LandingAnalyticsDay[]>([]);
+  const [analyticsLeads, setAnalyticsLeads] = useState<LandingTrialLead[]>([]);
   const [adminPreviewPlan, setAdminPreviewPlan] = useState<PlanTier>('top');
   const [adminPreviewVertical, setAdminPreviewVertical] = useState<BusinessVertical>('tienda');
 
@@ -296,6 +303,8 @@ export function App() {
         setProfileResolved(false);
         setAllProfilesRaw([]);
         setAdminNotesMap({});
+        setAnalyticsDays([]);
+        setAnalyticsLeads([]);
         setTienda(DEFAULT_TIENDA);
         setInventario([]);
         setClientes([]);
@@ -336,6 +345,45 @@ export function App() {
               setAdminNotesMap(nextMap);
             },
             (err) => handleFirestoreError(err, OperationType.LIST, 'admin_notas_perfiles')
+          )
+        );
+        unsubs.push(
+          onSnapshot(
+            query(
+              collection(db, 'analitica_inicio'),
+              orderBy('date', 'desc'),
+              limit(31)
+            ),
+            (snap) => {
+              const rows: LandingAnalyticsDay[] = snap.docs.map((d) => ({
+                id: d.id,
+                date: d.id,
+                ...(d.data() as Omit<LandingAnalyticsDay, 'id' | 'date'>),
+              }));
+              setAnalyticsDays(rows);
+            },
+            () => {
+              // Silent fallback if collection is empty or rules haven't propagated yet
+            }
+          )
+        );
+        unsubs.push(
+          onSnapshot(
+            query(
+              collection(db, 'analitica_leads'),
+              orderBy('createdAt', 'desc'),
+              limit(20)
+            ),
+            (snap) => {
+              const rows: LandingTrialLead[] = snap.docs.map((d) => ({
+                id: d.id,
+                ...(d.data() as Omit<LandingTrialLead, 'id'>),
+              }));
+              setAnalyticsLeads(rows);
+            },
+            () => {
+              // Silent fallback
+            }
           )
         );
       } else {
@@ -1749,6 +1797,8 @@ export function App() {
             {activeTab === 'admin' && isAdmin && isOwnerMode && (
               <AdminView
                 perfiles={allProfiles}
+                analyticsDays={analyticsDays}
+                analyticsLeads={analyticsLeads}
                 previewPlan={adminPreviewPlan}
                 onChangePreviewPlan={(p) => {
                   setAdminPreviewPlan(p);
@@ -1766,6 +1816,14 @@ export function App() {
                 onConvertTrialToPaid={handleConvertTrialToPaid}
                 onExtendTrial={handleExtendTrial}
                 onDeletePerfil={handleDeletePerfil}
+                onDeleteLead={async (leadId) => {
+                  try {
+                    await deleteDoc(doc(db, 'analitica_leads', leadId));
+                    showToast('Lead eliminado de la lista.');
+                  } catch {
+                    showToast('No se pudo eliminar el lead.');
+                  }
+                }}
               />
             )}
           </>
