@@ -1063,47 +1063,11 @@ export function App() {
     (isAdmin && isOwnerMode ? 1 : 0); // Admin
   const mobileNavColsClass = `cols-${mobileTabCount}`;
 
-  // Strict pre-app protection: never flash or expose internal POS/inventory/reports before authentication
-  if (!authReady) {
-    return (
-      <div className="gate-splash" role="status" aria-live="polite">
-        <div className="gate-atmosphere" aria-hidden="true" />
-        <div className="gate-splash-core">
-          <div className="gate-splash-mark" aria-hidden="true">
-            <svg
-              width="28"
-              height="28"
-              viewBox="0 0 24 24"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <path
-                d="M4 18.5L10.6 5.2C11.15 4.1 12.85 4.1 13.4 5.2L20 18.5"
-                stroke="currentColor"
-                strokeWidth="2.3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M7.6 14.2H12.2L14 11.4L16.4 14.2"
-                stroke="#6ee7b7"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <circle cx="12" cy="18.2" r="1.5" fill="#6ee7b7" />
-            </svg>
-          </div>
-          <div className="gate-splash-brand">APPTIENDO</div>
-          <div className="gate-splash-sub">Verificando acceso protegido...</div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!user) {
+  // Strict pre-app protection with a single unified tree (no abrupt unmount cut between splash & login)
+  if (!authReady || !user) {
     return (
       <LoginHeroGate
+        authReady={authReady}
         onStoreLogin={handleStoreLogin}
         onAdminLogin={handleAdminLogin}
         errorMessage={authNotice?.message}

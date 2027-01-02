@@ -55,7 +55,7 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background: var(--bg-canvas);
+  background: #061310;
   color: var(--ink-primary);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
@@ -86,6 +86,8 @@ button {
 /* App Shell */
 .app-shell {
   min-height: 100dvh;
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
   display: flex;
   flex-direction: column;
 }
@@ -6228,61 +6230,295 @@ body,
   }
 }
 
-@keyframes gateSplashPulse {
+@keyframes gateIntroDrawMain {
+  from {
+    stroke-dashoffset: 48;
+    opacity: 0.25;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes gateIntroDrawPulse {
+  from {
+    stroke-dashoffset: 24;
+    opacity: 0;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes gateIntroDotPop {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes gateIntroWordBloom {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+    letter-spacing: 0.28em;
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    letter-spacing: 0.16em;
+  }
+}
+
+@keyframes gateIntroTagFade {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes gateIntroProgressFill {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.35;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0.95;
+  }
+}
+
+@keyframes gateIntroHaloBreathe {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.34), 0 18px 40px rgba(0, 0, 0, 0.45);
+    transform: scale(0.95);
+    opacity: 0.55;
   }
   50% {
-    box-shadow: 0 0 0 14px rgba(52, 211, 153, 0), 0 18px 40px rgba(0, 0, 0, 0.45);
+    transform: scale(1.06);
+    opacity: 0.85;
   }
 }
 
-/* Pre-auth splash loader (zero white flash, zero UI leak) */
-.gate-splash {
-  position: relative;
-  min-height: 100vh;
-  min-height: 100dvh;
+/* Choreographed Opening Brand Reveal Overlay (fluid ~1.75s presence + 820ms handoff) */
+.gate-intro-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
   background: #061310;
-  color: #f8fafc;
   display: grid;
   place-items: center;
-  overflow: hidden;
-  padding: 24px;
+  padding: 28px;
+  cursor: pointer;
+  opacity: 1;
+  transition: opacity 0.74s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.gate-splash-core {
+.gate-intro-overlay.is-handoff {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.gate-intro-halo {
+  position: absolute;
+  width: min(440px, 84vw);
+  height: min(440px, 84vw);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(16, 185, 129, 0.24) 0%,
+    rgba(20, 184, 166, 0.08) 44%,
+    transparent 72%
+  );
+  filter: blur(22px);
+  pointer-events: none;
+  animation: gateIntroHaloBreathe 2.6s ease-in-out infinite;
+  transition: transform 0.78s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.65s ease;
+}
+
+.gate-intro-overlay.is-handoff .gate-intro-halo {
+  transform: scale(1.25);
+  opacity: 0;
+}
+
+.gate-intro-center {
   position: relative;
   z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
   text-align: center;
+  gap: 14px;
+  transition:
+    transform 0.76s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.54s ease,
+    filter 0.62s ease;
 }
 
-.gate-splash-mark {
-  width: 60px;
-  height: 60px;
-  border-radius: 18px;
-  background: linear-gradient(145deg, rgba(16, 185, 129, 0.28), rgba(6, 78, 59, 0.56));
+.gate-intro-overlay.is-handoff .gate-intro-center {
+  transform: translateY(-34px) scale(0.92);
+  opacity: 0;
+  filter: blur(6px);
+}
+
+.gate-intro-emblem {
+  width: 82px;
+  height: 82px;
+  border-radius: 24px;
+  background: linear-gradient(148deg, rgba(16, 185, 129, 0.26) 0%, rgba(6, 78, 59, 0.52) 100%);
   border: 1px solid rgba(110, 231, 183, 0.4);
-  color: #ecfdf5;
+  color: #f0fdfa;
   display: grid;
   place-items: center;
-  animation: gateSplashPulse 1.9s ease-in-out infinite;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 20px 52px rgba(0, 0, 0, 0.46),
+    0 0 42px rgba(16, 185, 129, 0.2);
 }
 
-.gate-splash-brand {
-  font-size: 1.3rem;
+.gate-intro-stroke-main {
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  animation: gateIntroDrawMain 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.08s forwards;
+}
+
+.gate-intro-stroke-pulse {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: gateIntroDrawPulse 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.38s forwards;
+}
+
+.gate-intro-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  animation: gateIntroDotPop 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.7s forwards;
+}
+
+.gate-intro-wordmark {
+  font-size: clamp(1.45rem, 4.4vw, 1.85rem);
   font-weight: 800;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.16em;
   color: #f8fafc;
+  opacity: 0;
+  animation: gateIntroWordBloom 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.28s forwards;
 }
 
-.gate-splash-sub {
+.gate-intro-tagline {
   font-size: 0.84rem;
   font-weight: 500;
-  color: rgba(203, 213, 225, 0.76);
+  letter-spacing: 0.03em;
+  color: rgba(167, 243, 208, 0.82);
+  margin-top: -6px;
+  opacity: 0;
+  animation: gateIntroTagFade 0.64s cubic-bezier(0.22, 1, 0.36, 1) 0.52s forwards;
+}
+
+.gate-intro-progress {
+  width: 132px;
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+  margin-top: 6px;
+}
+
+.gate-intro-progress-bar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.4) 0%, #5eead4 100%);
+  transform-origin: left center;
+  transform: scaleX(0);
+  animation: gateIntroProgressFill 1.55s cubic-bezier(0.22, 1, 0.36, 1) 0.18s forwards;
+}
+
+/* Staggered Fluid Reveal of LoginHeroGate Content during Handoff */
+.gate-shell.is-intro .gate-topbar,
+.gate-shell.is-intro .gate-intro,
+.gate-shell.is-intro .gate-auth-col,
+.gate-shell.is-intro .gate-showcase {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.gate-shell.is-intro .gate-topbar {
+  transform: translateY(-10px);
+}
+
+.gate-shell.is-intro .gate-intro,
+.gate-shell.is-intro .gate-auth-col,
+.gate-shell.is-intro .gate-showcase {
+  transform: translateY(18px);
+}
+
+.gate-shell.is-revealed .gate-topbar {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 0.64s cubic-bezier(0.22, 1, 0.36, 1) 0.04s,
+    transform 0.64s cubic-bezier(0.22, 1, 0.36, 1) 0.04s;
+}
+
+.gate-shell.is-revealed .gate-intro {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.14s,
+    transform 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.14s;
+}
+
+.gate-shell.is-revealed .gate-auth-col {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 0.74s cubic-bezier(0.22, 1, 0.36, 1) 0.22s,
+    transform 0.74s cubic-bezier(0.22, 1, 0.36, 1) 0.22s;
+}
+
+.gate-shell.is-revealed .gate-showcase {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 0.76s cubic-bezier(0.22, 1, 0.36, 1) 0.3s,
+    transform 0.76s cubic-bezier(0.22, 1, 0.36, 1) 0.3s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gate-intro-stroke-main,
+  .gate-intro-stroke-pulse,
+  .gate-intro-dot,
+  .gate-intro-wordmark,
+  .gate-intro-tagline,
+  .gate-intro-progress-bar,
+  .gate-intro-halo {
+    animation: none !important;
+    opacity: 1 !important;
+    stroke-dashoffset: 0 !important;
+    transform: none !important;
+  }
+
+  .gate-intro-overlay,
+  .gate-shell.is-revealed .gate-topbar,
+  .gate-shell.is-revealed .gate-intro,
+  .gate-shell.is-revealed .gate-auth-col,
+  .gate-shell.is-revealed .gate-showcase {
+    transition-duration: 0.25s !important;
+    transition-delay: 0s !important;
+  }
 }
 
 /* Full-screen calm obsidian-emerald canvas */

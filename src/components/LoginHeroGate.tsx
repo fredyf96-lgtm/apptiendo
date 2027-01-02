@@ -24,6 +24,7 @@ import { ADMIN_WHATSAPP } from '../config/plans';
 import { openWhatsapp } from '../utils/whatsapp';
 
 interface LoginHeroGateProps {
+  authReady?: boolean;
   onStoreLogin: (username: string, password: string) => Promise<string | null>;
   onAdminLogin: () => Promise<void>;
   errorMessage?: string;
@@ -346,11 +347,17 @@ const LIVE_SLIDES: LivePreviewSlide[] = [
 ];
 
 export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
+  authReady = true,
   onStoreLogin,
   onAdminLogin,
   errorMessage,
   needsExternalBrowser,
 }) => {
+  // Choreographed 3-phase fluid transition:
+  // 'brand' (centered APPTIENDO emblem draws & breathes ~1.7s) -> 'handoff' (780ms smooth dissolve upward into login) -> 'ready'
+  const [minIntroDone, setMinIntroDone] = useState(false);
+  const [introPhase, setIntroPhase] = useState<'brand' | 'handoff' | 'ready'>('brand');
+
   const [slideIdx, setSlideIdx] = useState(0);
   const [autoCycle, setAutoCycle] = useState(true);
 
@@ -366,13 +373,35 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
   const [localError, setLocalError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  // Guarantee the brand intro is seen calmly & naturally (never a <0.5s blink)
   useEffect(() => {
-    if (!autoCycle) return;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const minMs = prefersReduced ? 450 : 1750;
+    const t = window.setTimeout(() => setMinIntroDone(true), minMs);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  // Once auth is ready and minimum serene intro duration elapsed, perform silky handoff
+  useEffect(() => {
+    if (!authReady || !minIntroDone || introPhase !== 'brand') return;
+    setIntroPhase('handoff');
+  }, [authReady, minIntroDone, introPhase]);
+
+  useEffect(() => {
+    if (introPhase !== 'handoff') return;
+    const t = window.setTimeout(() => setIntroPhase('ready'), 820);
+    return () => window.clearTimeout(t);
+  }, [introPhase]);
+
+  useEffect(() => {
+    if (!autoCycle || introPhase !== 'ready') return;
     const timer = window.setInterval(() => {
       setSlideIdx((prev) => (prev + 1) % LIVE_SLIDES.length);
     }, 5200);
     return () => window.clearInterval(timer);
-  }, [autoCycle]);
+  }, [autoCycle, introPhase]);
 
   const activeSlide = LIVE_SLIDES[slideIdx];
   const activePlanPitch = activeSlide.planPitch[selectedPlan];
@@ -384,6 +413,7 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
     : '';
 
   const displayedError = localError || errorMessage;
+  const contentRevealed = introPhase !== 'brand';
 
   async function handleStoreSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -420,10 +450,66 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
   }
 
   return (
-    <div className="gate-shell">
+    <div className={`gate-shell ${contentRevealed ? 'is-revealed' : 'is-intro'}`}>
       {/* Calm organic ambient light & subtle grain — single harmonious atmosphere */}
       <div className="gate-atmosphere" aria-hidden="true" />
       <div className="gate-grain" aria-hidden="true" />
+
+      {/* Choreographed Opening Brand Reveal Overlay (natural ~1.75s presence + silky 820ms handoff) */}
+      {introPhase !== 'ready' && (
+        <div
+          className={`gate-intro-overlay ${introPhase === 'handoff' ? 'is-handoff' : ''}`}
+          role="status"
+          aria-live="polite"
+          onClick={() => {
+            if (authReady && introPhase === 'brand') setIntroPhase('handoff');
+          }}
+        >
+          <div className="gate-intro-halo" aria-hidden="true" />
+          <div className="gate-intro-center">
+            <div className="gate-intro-emblem" aria-hidden="true">
+              <svg
+                width="42"
+                height="42"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  className="gate-intro-stroke-main"
+                  d="M4 18.5L10.6 5.2C11.15 4.1 12.85 4.1 13.4 5.2L20 18.5"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  className="gate-intro-stroke-pulse"
+                  d="M7.6 14.2H12.2L14 11.4L16.4 14.2"
+                  stroke="#5eead4"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <circle
+                  className="gate-intro-dot"
+                  cx="12"
+                  cy="18.2"
+                  r="1.6"
+                  fill="#5eead4"
+                />
+              </svg>
+            </div>
+            <div className="gate-intro-wordmark">APPTIENDO</div>
+            <div className="gate-intro-tagline">
+              OS Comercial · Inteligencia en tiempo real
+            </div>
+            <div className="gate-intro-progress" aria-hidden="true">
+              <span className="gate-intro-progress-bar" />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Always-visible, fluid translucent Brand Header */}
       <header className="gate-topbar">
