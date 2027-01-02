@@ -37,6 +37,7 @@ import type {
   Venta,
 } from '../types';
 import { getVerticalMeta } from '../config/verticals';
+import { getSuggestedSellableCatalog } from '../data/verticalCatalogs';
 import { formatCOP, formatWhatsappDisplay, normalizeWhatsappCO } from '../utils/format';
 import { buildSaleReceiptMessage, openWhatsapp } from '../utils/whatsapp';
 import {
@@ -96,6 +97,7 @@ interface SellableItem extends DrilldownSelection {
   color?: string;
   stockMinimo?: number;
   isFromSales?: boolean;
+  isSuggested?: boolean;
 }
 
 type OrderServiceType = 'local' | 'llevar' | 'domicilio';
@@ -305,7 +307,71 @@ export const PosView: React.FC<PosViewProps> = ({
     [inventario]
   );
 
-  // Dynamic Top 6 (strictly 6 across ALL business verticals)
+  // Suggested base catalog items for Moda (36 Bogotá pijamas), Comidas Rápidas (30 platos), Restaurante (28 platos)
+  // Always available even before the business counts/saves its own inventory, just like Tienda's master catalog!
+  const suggestedSellableItems = useMemo<SellableItem[]>(() => {
+    if (vMeta.usesMasterCatalog) return [];
+    const rawCatalog = getSuggestedSellableCatalog(vertical);
+    if (rawCatalog.length === 0) return [];
+
+    const existingCodes = new Set(sellableInventario.map((i) => i.codigo.toUpperCase()));
+    const existingStyleNames = new Set(
+      sellableInventario.map((i) => i.nombre.trim().toLowerCase())
+    );
+    const out: SellableItem[] = [];
+
+    for (const entry of rawCatalog) {
+      if (vMeta.hasSizeColorVariants && entry.tallas && entry.tallas.length > 0) {
+        // If user already created this exact pijama style in real inventory, don't duplicate suggested variants
+        if (existingStyleNames.has(entry.nombre.trim().toLowerCase())) continue;
+        for (const sz of entry.tallas) {
+          const code = `${entry.codigo}-${sz}`.toUpperCase();
+          if (existingCodes.has(code)) continue;
+          out.push({
+            key: `sug:${code}`,
+            codigo: code,
+            nombre: entry.nombre,
+            marca: '',
+            proveedor: '',
+            talla: sz,
+            color: '',
+            categoria: entry.categoria,
+            tamano: `Talla ${sz}`,
+            precio: entry.precioVenta,
+            costo: entry.precioCosto,
+            vendidos: 0,
+            isFromSales: false,
+            isSuggested: true,
+          });
+        }
+      } else {
+        if (
+          existingCodes.has(entry.codigo.toUpperCase()) ||
+          existingStyleNames.has(entry.nombre.trim().toLowerCase())
+        ) {
+          continue;
+        }
+        out.push({
+          key: `sug:${entry.codigo}`,
+          codigo: entry.codigo,
+          nombre: entry.nombre,
+          marca: '',
+          proveedor: '',
+          categoria: entry.categoria,
+          tamano: entry.tamano,
+          precio: entry.precioVenta,
+          costo: entry.precioCosto,
+          vendidos: 0,
+          isFromSales: false,
+          isSuggested: true,
+        });
+      }
+    }
+
+    return out;
+  }, [vertical, vMeta.usesMasterCatalog, vMeta.hasSizeColorVariants, sellableInventario]);
+
+  // Dynamic Top 6 (strictly 6 across ALL business verticals — fills from suggested staples until real sales grow)
   const top6Items = useMemo<SellableItem[]>(() => {
     const unitsByCode = new Map<string, number>();
     for (const v of ventas) {
@@ -339,7 +405,40 @@ export const PosView: React.FC<PosViewProps> = ({
       .sort((a, b) => b.vendidos - a.vendidos || a.nombre.localeCompare(b.nombre));
 
     if (!vMeta.usesMasterCatalog) {
-      return fromInv.slice(0, 6);
+      const combined: SellableItem[] = [...fromInv.slice(0, 6)];
+      if (combined.length < 6) {
+        const usedNames = new Set(combined.map((c) => c.nombre.toLowerCase()));
+        const rawCatalog = getSuggestedSellableCatalog(vertical);
+        const prioritized = [
+          ...rawCatalog.filter((r) => r.starter),
+          ...rawCatalog.filter((r) => !r.starter),
+        ];
+        for (const entry of prioritized) {
+          if (combined.length >= 6) break;
+          if (usedNames.has(entry.nombre.toLowerCase())) continue;
+          usedNames.add(entry.nombre.toLowerCase());
+          const defaultSize = entry.tallas?.includes('M')
+            ? 'M'
+            : entry.tallas?.[0];
+          const code = defaultSize ? `${entry.codigo}-${defaultSize}` : entry.codigo;
+          combined.push({
+            key: `sug:${code}`,
+            codigo: code,
+            nombre: entry.nombre,
+            marca: '',
+            proveedor: '',
+            talla: defaultSize,
+            categoria: entry.categoria,
+            tamano: defaultSize ? `Talla ${defaultSize}` : entry.tamano,
+            precio: entry.precioVenta,
+            costo: entry.precioCosto,
+            vendidos: 0,
+            isFromSales: false,
+            isSuggested: true,
+          });
+        }
+      }
+      return combined.slice(0, 6);
     }
 
     const usedCodes = new Set(fromInv.map((i) => i.codigo));
@@ -364,36 +463,13 @@ export const PosView: React.FC<PosViewProps> = ({
     }
 
     return combined.slice(0, 6);
-  }, [sellableInventario, ventas, staples, vMeta.usesMasterCatalog]);
+  }, [sellableInventario, ventas, staples, vMeta.usesMasterCatalog, vertical]);
 
-  // Own-business catalog categories & filtered items (Moda, Comidas Rápidas, Restaurante)
-  const ownCatalogCategories = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const inv of sellableInventario) {
-      const cat = (inv.categoria || 'OTROS').toUpperCase();
-      counts.set(cat, (counts.get(cat) || 0) + 1);
-    }
-    const ordered: { name: string; count: number }[] = [];
-    for (const c of vMeta.categories) {
-      const cnt = counts.get(c) || 0;
-      if (cnt > 0) {
-        ordered.push({ name: c, count: cnt });
-        counts.delete(c);
-      }
-    }
-    for (const [name, count] of counts.entries()) {
-      ordered.push({ name, count });
-    }
-    return ordered;
-  }, [sellableInventario, vMeta.categories]);
-
-  const ownCatalogItems = useMemo<SellableItem[]>(() => {
-    return sellableInventario
-      .filter((inv) =>
-        selectedOwnCat === 'TODAS'
-          ? true
-          : (inv.categoria || 'OTROS').toUpperCase() === selectedOwnCat
-      )
+  // Combined sellable catalog (real store inventory first + vertical suggested base items)
+  const mergedNonMasterItems = useMemo<SellableItem[]>(() => {
+    if (vMeta.usesMasterCatalog) return [];
+    const realItems: SellableItem[] = sellableInventario
+      .slice()
       .sort((a, b) => (b.ventasTotales || 0) - (a.ventasTotales || 0) || a.nombre.localeCompare(b.nombre))
       .map((inv) => ({
         key: `inv:${inv.id}`,
@@ -412,10 +488,59 @@ export const PosView: React.FC<PosViewProps> = ({
         stockMinimo: inv.stockMinimo,
         inventarioId: inv.id,
         isFromSales: (inv.ventasTotales || 0) > 0,
+        isSuggested: false,
       }));
-  }, [sellableInventario, selectedOwnCat]);
+    return [...realItems, ...suggestedSellableItems];
+  }, [vMeta.usesMasterCatalog, sellableInventario, suggestedSellableItems]);
 
-  // Grouped styles with 1-tap size chips for Moda POS
+  // Reset category filter if vertical changes
+  useEffect(() => {
+    setSelectedOwnCat('TODAS');
+  }, [vertical]);
+
+  // Own-business + suggested catalog categories (Moda, Comidas Rápidas, Restaurante)
+  const ownCatalogCategories = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (vMeta.hasSizeColorVariants) {
+      // Count distinct styles per category so badges show e.g. "PIJAMAS TÉRMICAS (10)" instead of 40 size SKUs
+      const styleSets = new Map<string, Set<string>>();
+      for (const item of mergedNonMasterItems) {
+        const cat = (item.categoria || 'OTROS').toUpperCase();
+        if (!styleSets.has(cat)) styleSets.set(cat, new Set());
+        styleSets.get(cat)!.add(`${item.nombre.toLowerCase()}||${(item.color || '').toLowerCase()}`);
+      }
+      for (const [cat, set] of styleSets.entries()) {
+        counts.set(cat, set.size);
+      }
+    } else {
+      for (const item of mergedNonMasterItems) {
+        const cat = (item.categoria || 'OTROS').toUpperCase();
+        counts.set(cat, (counts.get(cat) || 0) + 1);
+      }
+    }
+    const ordered: { name: string; count: number }[] = [];
+    for (const c of vMeta.categories) {
+      const cnt = counts.get(c) || 0;
+      if (cnt > 0) {
+        ordered.push({ name: c, count: cnt });
+        counts.delete(c);
+      }
+    }
+    for (const [name, count] of counts.entries()) {
+      ordered.push({ name, count });
+    }
+    return ordered;
+  }, [mergedNonMasterItems, vMeta.categories, vMeta.hasSizeColorVariants]);
+
+  const ownCatalogItems = useMemo<SellableItem[]>(() => {
+    return mergedNonMasterItems.filter((item) =>
+      selectedOwnCat === 'TODAS'
+        ? true
+        : (item.categoria || 'OTROS').toUpperCase() === selectedOwnCat
+    );
+  }, [mergedNonMasterItems, selectedOwnCat]);
+
+  // Grouped styles with 1-tap size chips for Moda / Pijamas POS
   const modaPosStyleGroups = useMemo(() => {
     if (!vMeta.hasSizeColorVariants) return [];
     const map = new Map<
@@ -428,10 +553,15 @@ export const PosView: React.FC<PosViewProps> = ({
         color: string;
         categoria: string;
         precio: number;
+        isSuggested: boolean;
         variants: { size: string; item: SellableItem }[];
       }
     >();
-    const sizeOrder = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'ÚNICA', '6', '8', '10', '12', '14', '16', '35', '36', '37', '38', '39', '40', '41'];
+    const sizeOrder = [
+      '4', '6', '8', '10', '12', '14', '16',
+      'XS', 'S', 'M', 'L', 'XL', 'XXL', 'ÚNICA',
+      '35', '36', '37', '38', '39', '40', '41',
+    ];
     for (const item of ownCatalogItems) {
       const size =
         item.talla?.trim() ||
@@ -441,19 +571,21 @@ export const PosView: React.FC<PosViewProps> = ({
       const color =
         item.color?.trim() ||
         (item.tamano.includes('·') ? item.tamano.split('·')[1].trim() : '');
-      const groupKey = `${item.nombre.toLowerCase()}||${color.toLowerCase()}||${item.marca.toLowerCase()}`;
+      const groupKey = `${item.nombre.toLowerCase()}||${color.toLowerCase()}||${(item.marca || '').toLowerCase()}`;
       const existing = map.get(groupKey);
       if (existing) {
         existing.variants.push({ size, item });
+        if (!item.isSuggested) existing.isSuggested = false;
       } else {
         map.set(groupKey, {
           groupKey,
           nombre: item.nombre,
-          marca: item.marca || 'Propia',
+          marca: (item.marca || '').trim(),
           proveedor: item.proveedor || '',
           color,
           categoria: item.categoria,
           precio: item.precio,
+          isSuggested: Boolean(item.isSuggested),
           variants: [{ size, item }],
         });
       }
@@ -469,7 +601,7 @@ export const PosView: React.FC<PosViewProps> = ({
     }));
   }, [vMeta.hasSizeColorVariants, ownCatalogItems]);
 
-  // Text search combined results (includes proveedor, talla, color, marca)
+  // Text search combined results (includes real inventory + master catalog for Tienda OR vertical suggested base catalog)
   const textSearchItems = useMemo<SellableItem[]>(() => {
     if (!isSearching) return [];
     const q = searchText
@@ -506,7 +638,16 @@ export const PosView: React.FC<PosViewProps> = ({
         isFromSales: (inv.ventasTotales || 0) > 0,
       }));
 
-    if (!vMeta.usesMasterCatalog) return matchedInv;
+    if (!vMeta.usesMasterCatalog) {
+      const matchedSuggested = suggestedSellableItems.filter((item) => {
+        const hay = `${item.nombre} ${item.categoria} ${item.tamano} ${item.talla || ''} ${item.codigo}`
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase();
+        return q.split(/\s+/).every((tok) => hay.includes(tok));
+      });
+      return [...matchedInv, ...matchedSuggested].slice(0, 60);
+    }
 
     const invCodes = new Set(matchedInv.map((i) => i.codigo));
     const matchedCat: SellableItem[] = catalogResults
@@ -524,7 +665,14 @@ export const PosView: React.FC<PosViewProps> = ({
       }));
 
     return [...matchedInv, ...matchedCat];
-  }, [isSearching, searchText, sellableInventario, catalogResults, vMeta.usesMasterCatalog]);
+  }, [
+    isSearching,
+    searchText,
+    sellableInventario,
+    catalogResults,
+    vMeta.usesMasterCatalog,
+    suggestedSellableItems,
+  ]);
 
   const cartQtyByKey = useMemo(() => {
     const map = new Map<string, number>();
@@ -979,6 +1127,8 @@ export const PosView: React.FC<PosViewProps> = ({
             </span>
           ) : isLow ? (
             <span className="stock-pill low">Quedan {item.stock}</span>
+          ) : item.isSuggested ? (
+            <span className="suggested-pill">Sugerido</span>
           ) : null}
         </div>
 
@@ -988,10 +1138,7 @@ export const PosView: React.FC<PosViewProps> = ({
           {vMeta.hasSizeColorVariants && item.tamano ? (
             <span className="moda-variant-pill">{item.tamano}</span>
           ) : (
-            <>
-              {item.marca}
-              {item.tamano ? ` · ${item.tamano}` : ''}
-            </>
+            [item.marca, item.tamano].filter(Boolean).join(' · ')
           )}
         </div>
 
@@ -1887,17 +2034,17 @@ export const PosView: React.FC<PosViewProps> = ({
                   <h2 className="register-section-title">
                     <span>{vMeta.emoji}</span>
                     {vMeta.hasSizeColorVariants
-                      ? 'Estilos por categoría · Toca la talla'
+                      ? 'Pijamas y estilos por categoría · Toca la talla'
                       : `${vMeta.nombreCorto} · Carta por categoría`}
                   </h2>
                   <span className="register-section-hint">
                     {vMeta.hasSizeColorVariants
                       ? `${modaPosStyleGroups.length} estilos`
-                      : `${sellableInventario.length} platos`}
+                      : `${ownCatalogItems.length} platos`}
                   </span>
                 </div>
 
-                {sellableInventario.length === 0 ? (
+                {mergedNonMasterItems.length === 0 ? (
                   <div className="empty-state" style={{ padding: '24px 12px' }}>
                     <ShoppingBag size={30} />
                     <h3>
@@ -1919,7 +2066,11 @@ export const PosView: React.FC<PosViewProps> = ({
                         className={`chip ${selectedOwnCat === 'TODAS' ? 'active' : ''}`}
                         onClick={() => setSelectedOwnCat('TODAS')}
                       >
-                        Todas ({sellableInventario.length})
+                        Todas (
+                        {vMeta.hasSizeColorVariants
+                          ? ownCatalogCategories.reduce((acc, c) => acc + c.count, 0)
+                          : mergedNonMasterItems.length}
+                        )
                       </button>
                       {ownCatalogCategories.map((c) => (
                         <button
@@ -1938,20 +2089,38 @@ export const PosView: React.FC<PosViewProps> = ({
                         {modaPosStyleGroups.map((group) => (
                           <div key={group.groupKey} className="moda-pos-card">
                             <div className="moda-pos-card-top">
-                              <span className="register-brand-tag">{group.marca}</span>
-                              <span className="tabular moda-pos-price">{formatCOP(group.precio)}</span>
+                              <span className="register-brand-tag">
+                                {group.marca || group.categoria}
+                              </span>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                {group.isSuggested && (
+                                  <span className="suggested-pill">Sugerida</span>
+                                )}
+                                <span className="tabular moda-pos-price">
+                                  {formatCOP(group.precio)}
+                                </span>
+                              </div>
                             </div>
                             <div className="moda-pos-name">{group.nombre}</div>
-                            <div className="moda-pos-sub">
-                              {[group.color, group.proveedor ? `Prov: ${group.proveedor}` : '']
-                                .filter(Boolean)
-                                .join(' · ')}
-                            </div>
+                            {(group.color || group.proveedor) && (
+                              <div className="moda-pos-sub">
+                                {[group.color, group.proveedor ? `Prov: ${group.proveedor}` : '']
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </div>
+                            )}
                             <div className="moda-pos-sizes">
                               {group.variants.map(({ size, item }) => {
                                 const inCart = cartQtyByKey.get(item.key) || 0;
-                                const low = typeof item.stock === 'number' && item.stock <= (item.stockMinimo ?? 2);
-                                const out = typeof item.stock === 'number' && item.stock <= 0;
+                                const isSug = Boolean(item.isSuggested);
+                                const low =
+                                  !isSug &&
+                                  typeof item.stock === 'number' &&
+                                  item.stock <= (item.stockMinimo ?? 2);
+                                const out =
+                                  !isSug &&
+                                  typeof item.stock === 'number' &&
+                                  item.stock <= 0;
                                 return (
                                   <div
                                     key={item.key}
@@ -1971,12 +2140,18 @@ export const PosView: React.FC<PosViewProps> = ({
                                       type="button"
                                       className={`moda-size-tap-btn ${inCart > 0 ? 'in-cart' : ''} ${low ? 'low' : ''}`}
                                       onClick={() => addItemToCart(item)}
-                                      title={`Sumar Talla ${size} · Stock: ${item.stock ?? 0}`}
+                                      title={
+                                        isSug
+                                          ? `Sumar Talla ${size} (catálogo sugerido)`
+                                          : `Sumar Talla ${size} · Stock: ${item.stock ?? 0}`
+                                      }
                                     >
                                       <strong>{size}</strong>
                                       <span>
                                         {inCart > 0
                                           ? `✓ ${inCart} (+)`
+                                          : isSug
+                                          ? '+'
                                           : out
                                           ? '0'
                                           : `${item.stock ?? 0}`}

@@ -111,7 +111,7 @@ export async function saveInventoryItem(
     ownerId: uid,
     codigo: (item.codigo || `M-${Date.now().toString().slice(-6)}`).trim().slice(0, 40),
     nombre: item.nombre.trim().slice(0, 160),
-    marca: (item.marca || 'Genérica').trim().slice(0, 80),
+    marca: (item.marca ?? '').trim().slice(0, 80),
     proveedor: (item.proveedor || '').trim().slice(0, 80),
     ...(item.tipoItem ? { tipoItem: item.tipoItem } : {}),
     ...(item.talla !== undefined ? { talla: item.talla.trim().slice(0, 24) } : {}),
@@ -154,36 +154,55 @@ export async function saveInventoryBatch(
 ): Promise<void> {
   if (items.length === 0) return;
   const now = new Date().toISOString();
-  const batch = writeBatch(db);
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    const ref = item.id ? doc(db, 'inventario', item.id) : doc(collection(db, 'inventario'));
-    const payload = {
-      ownerId: uid,
-      codigo: (item.codigo || `M-${Date.now().toString().slice(-5)}${i}`).trim().slice(0, 40),
-      nombre: item.nombre.trim().slice(0, 160),
-      marca: (item.marca || 'Genérica').trim().slice(0, 80),
-      proveedor: (item.proveedor || '').trim().slice(0, 80),
-      ...(item.tipoItem ? { tipoItem: item.tipoItem } : {}),
-      ...(item.talla !== undefined ? { talla: item.talla.trim().slice(0, 24) } : {}),
-      ...(item.color !== undefined ? { color: item.color.trim().slice(0, 32) } : {}),
-      categoria: (item.categoria || 'PIJAMAS').trim().slice(0, 60),
-      tamano: (item.tamano || '').trim().slice(0, 60),
-      precioVenta: Math.max(0, Math.round(Number(item.precioVenta) || 0)),
-      precioCosto: Math.max(0, Math.round(Number(item.precioCosto) || 0)),
-      stock: Math.max(0, Math.round(Number(item.stock) || 0)),
-      stockMinimo: Math.max(0, Math.round(Number(item.stockMinimo) || 2)),
-      ventasTotales: Math.max(0, Math.round(Number(item.ventasTotales) || 0)),
-      updatedAt: now,
-    };
-    if (item.id) {
-      batch.update(ref, payload);
-    } else {
-      batch.set(ref, payload);
-    }
+  // Chunk into 4-doc batches so Firestore security-rule get()/exists() lookups never exceed the 20/batch cap
+  const CHUNK_SIZE = 4;
+  const chunks: InventoryItemInput[][] = [];
+  for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+    chunks.push(items.slice(i, i + CHUNK_SIZE));
   }
+
   try {
-    await batch.commit();
+    const WAVE_SIZE = 4;
+    for (let w = 0; w < chunks.length; w += WAVE_SIZE) {
+      const wave = chunks.slice(w, w + WAVE_SIZE);
+      await Promise.all(
+        wave.map((chunk, cIdx) => {
+          const batch = writeBatch(db);
+          chunk.forEach((item, idx) => {
+            const globalIdx = (w + cIdx) * CHUNK_SIZE + idx;
+            const ref = item.id
+              ? doc(db, 'inventario', item.id)
+              : doc(collection(db, 'inventario'));
+            const payload = {
+              ownerId: uid,
+              codigo: (item.codigo || `M-${Date.now().toString().slice(-5)}${globalIdx}`)
+                .trim()
+                .slice(0, 40),
+              nombre: item.nombre.trim().slice(0, 160),
+              marca: (item.marca ?? '').trim().slice(0, 80),
+              proveedor: (item.proveedor || '').trim().slice(0, 80),
+              ...(item.tipoItem ? { tipoItem: item.tipoItem } : {}),
+              ...(item.talla !== undefined ? { talla: item.talla.trim().slice(0, 24) } : {}),
+              ...(item.color !== undefined ? { color: item.color.trim().slice(0, 32) } : {}),
+              categoria: (item.categoria || 'PIJAMAS TÉRMICAS').trim().slice(0, 60),
+              tamano: (item.tamano || '').trim().slice(0, 60),
+              precioVenta: Math.max(0, Math.round(Number(item.precioVenta) || 0)),
+              precioCosto: Math.max(0, Math.round(Number(item.precioCosto) || 0)),
+              stock: Math.max(0, Math.round(Number(item.stock) || 0)),
+              stockMinimo: Math.max(0, Math.round(Number(item.stockMinimo) || 2)),
+              ventasTotales: Math.max(0, Math.round(Number(item.ventasTotales) || 0)),
+              updatedAt: now,
+            };
+            if (item.id) {
+              batch.update(ref, payload);
+            } else {
+              batch.set(ref, payload);
+            }
+          });
+          return batch.commit();
+        })
+      );
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'inventario');
   }

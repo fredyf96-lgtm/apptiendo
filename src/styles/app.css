@@ -6197,3 +6197,49 @@ body,
   background: #fef3c7 !important;
   color: #78350f !important;
 }
+
+/* =========================================================
+   SUGGESTED BASE CATALOG (Pijamas Bogotá, Comidas & Restaurante)
+   ========================================================= */
+.suggested-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.67rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sky-soft);
+  color: var(--sky-ink);
+  border: 1px solid rgba(7, 148, 184, 0.24);
+  white-space: nowrap;
+}
+
+.suggested-catalog-card {
+  background: linear-gradient(180deg, #f2fbfa 0%, #ffffff 44%);
+  border-color: rgba(7, 126, 126, 0.24);
+}
+
+.suggested-catalog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.suggested-catalog-sub {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+  line-height: 1.42;
+  max-width: 68ch;
+}
+
+.suggested-catalog-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+

@@ -4,6 +4,7 @@ import {
   Boxes,
   Check,
   ChefHat,
+  ChevronDown,
   ClipboardCheck,
   Minus,
   Package,
@@ -12,6 +13,7 @@ import {
   Search,
   Shirt,
   ShoppingCart,
+  Sparkles,
   Trash2,
   Truck,
   UtensilsCrossed,
@@ -25,6 +27,11 @@ import type {
   ProductoInventario,
 } from '../types';
 import { getVerticalMeta } from '../config/verticals';
+import {
+  getSuggestedInsumosCatalog,
+  getSuggestedSellableCatalog,
+  type SuggestedCatalogItem,
+} from '../data/verticalCatalogs';
 import type { InventoryItemInput } from '../services/storeService';
 import { formatCOP } from '../utils/format';
 import { CatalogDrilldown, type DrilldownSelection } from './CatalogDrilldown';
@@ -42,8 +49,12 @@ interface InventarioViewProps {
 
 const QUICK_COUNT_PACKS = [0, 1, 6, 12, 24, 30];
 
-const SIZE_SCALES: Record<'letras' | 'jeans' | 'calzado', { label: string; sizes: string[] }> = {
-  letras: { label: 'Ropa / Pijamas (XS - XXL)', sizes: ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'Única'] },
+const SIZE_SCALES: Record<
+  'letras' | 'infantil' | 'jeans' | 'calzado',
+  { label: string; sizes: string[] }
+> = {
+  letras: { label: 'Pijamas / Ropa (XS - XXL)', sizes: ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'Única'] },
+  infantil: { label: 'Infantil (4 - 14)', sizes: ['4', '6', '8', '10', '12', '14'] },
   jeans: { label: 'Pantalones / Jeans (6 - 16)', sizes: ['6', '8', '10', '12', '14', '16'] },
   calzado: { label: 'Calzado (35 - 41)', sizes: ['35', '36', '37', '38', '39', '40', '41'] },
 };
@@ -108,7 +119,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
   const [categoria, setCategoria] = useState(vMeta.categories[0] || 'ABARROTES');
   const [tamano, setTamano] = useState('');
   const [colorInput, setColorInput] = useState('');
-  const [sizeScale, setSizeScale] = useState<'letras' | 'jeans' | 'calzado'>('letras');
+  const [sizeScale, setSizeScale] = useState<'letras' | 'infantil' | 'jeans' | 'calzado'>('letras');
   const [sizeCounts, setSizeCounts] = useState<Record<string, string>>({
     S: '4',
     M: '6',
@@ -120,6 +131,11 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
   const [stockMinimo, setStockMinimo] = useState('3');
   const [savingManual, setSavingManual] = useState(false);
 
+  // Suggested base catalog UI state (for Moda/Pijamas, Comidas Rápidas, Restaurante)
+  const [suggestedCatFilter, setSuggestedCatFilter] = useState<string>('TODAS');
+  const [showSuggestedPanel, setShowSuggestedPanel] = useState<boolean>(true);
+  const [loadingSuggestedBase, setLoadingSuggestedBase] = useState<boolean>(false);
+
   const isSearching = searchText.trim().length > 0;
   const activeFoodMode = vMeta.usesKitchenIngredients ? foodSubTab : null;
 
@@ -127,13 +143,19 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
     setResultLimit(24);
   }, [searchText]);
 
-  // Reset food subtab to 'insumo' when switching into food verticals
+  // Reset food subtab & suggested filters when switching verticals
   useEffect(() => {
     if (vMeta.usesKitchenIngredients) {
       setFoodSubTab('insumo');
     }
     setOnlyLowStock(false);
+    setSuggestedCatFilter('TODAS');
+    setShowSuggestedPanel(true);
   }, [vertical, vMeta.usesKitchenIngredients]);
+
+  useEffect(() => {
+    setSuggestedCatFilter('TODAS');
+  }, [foodSubTab]);
 
   // Direct text search over the 20,000-item grocery catalog (ONLY for Tienda de Barrio)
   useEffect(() => {
@@ -195,7 +217,50 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
     [inventario]
   );
 
-  // Combined search results (store inventory first, then master catalog for tienda)
+  const existingScopedNames = useMemo(
+    () => new Set(scopedInventario.map((i) => i.nombre.trim().toLowerCase())),
+    [scopedInventario]
+  );
+
+  // Vertical-specific suggested base catalog (Moda 36 Bogotá pijamas, Food 24 insumos / 28-30 platos)
+  const suggestedCatalogList = useMemo<SuggestedCatalogItem[]>(() => {
+    if (vMeta.usesMasterCatalog) return [];
+    if (vMeta.usesKitchenIngredients) {
+      return foodSubTab === 'insumo'
+        ? getSuggestedInsumosCatalog(vertical)
+        : getSuggestedSellableCatalog(vertical);
+    }
+    return getSuggestedSellableCatalog(vertical);
+  }, [vMeta.usesMasterCatalog, vMeta.usesKitchenIngredients, foodSubTab, vertical]);
+
+  const suggestedCategories = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of suggestedCatalogList) {
+      const c = item.categoria.toUpperCase();
+      counts.set(c, (counts.get(c) || 0) + 1);
+    }
+    return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
+  }, [suggestedCatalogList]);
+
+  const filteredSuggestedList = useMemo(() => {
+    if (suggestedCatFilter === 'TODAS') return suggestedCatalogList;
+    return suggestedCatalogList.filter(
+      (i) => i.categoria.toUpperCase() === suggestedCatFilter
+    );
+  }, [suggestedCatalogList, suggestedCatFilter]);
+
+  const suggestedPendingStarterCount = useMemo(() => {
+    if (vMeta.hasSizeColorVariants) {
+      return suggestedCatalogList.filter(
+        (s) => s.starter && !existingScopedNames.has(s.nombre.trim().toLowerCase())
+      ).length;
+    }
+    return suggestedCatalogList.filter(
+      (s) => !existingScopedNames.has(s.nombre.trim().toLowerCase()) && !invByCode.has(s.codigo)
+    ).length;
+  }, [suggestedCatalogList, existingScopedNames, invByCode, vMeta.hasSizeColorVariants]);
+
+  // Combined search results (store inventory first, then master catalog for tienda OR vertical suggested catalog)
   const textSearchItems = useMemo(() => {
     if (!isSearching) return [];
     const q = searchText
@@ -229,9 +294,40 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
         stock: inv.stock,
         stockMinimo: inv.stockMinimo,
         inventarioId: inv.id,
+        suggestedRef: undefined as SuggestedCatalogItem | undefined,
       }));
 
-    if (!vMeta.usesMasterCatalog) return matchedInv;
+    if (!vMeta.usesMasterCatalog) {
+      const seenNames = new Set(matchedInv.map((m) => m.nombre.trim().toLowerCase()));
+      const matchedSug = suggestedCatalogList
+        .filter((s) => {
+          if (seenNames.has(s.nombre.trim().toLowerCase())) return false;
+          const hay = `${s.nombre} ${s.categoria} ${s.tamano} ${(s.tallas || []).join(' ')} ${s.codigo}`
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase();
+          return q.split(/\s+/).every((tok) => hay.includes(tok));
+        })
+        .map((s) => ({
+          key: `sug:${s.codigo}`,
+          codigo: s.codigo,
+          nombre: s.nombre,
+          marca: '',
+          proveedor: '',
+          tipoItem: s.tipoItem,
+          talla: undefined as string | undefined,
+          color: undefined as string | undefined,
+          categoria: s.categoria,
+          tamano: s.tallas ? `Tallas: ${s.tallas.join(', ')}` : s.tamano,
+          precio: s.precioVenta,
+          costo: s.precioCosto,
+          stock: undefined as number | undefined,
+          stockMinimo: s.stockMinimo,
+          inventarioId: undefined as string | undefined,
+          suggestedRef: s as SuggestedCatalogItem | undefined,
+        }));
+      return [...matchedInv, ...matchedSug];
+    }
 
     const seen = new Set(matchedInv.map((m) => m.codigo));
     const matchedCat = catalogResults
@@ -254,11 +350,20 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
           stock: inv?.stock,
           stockMinimo: inv?.stockMinimo,
           inventarioId: inv?.id,
+          suggestedRef: undefined as SuggestedCatalogItem | undefined,
         };
       });
 
     return [...matchedInv, ...matchedCat];
-  }, [isSearching, searchText, scopedInventario, vMeta.usesMasterCatalog, catalogResults, invByCode]);
+  }, [
+    isSearching,
+    searchText,
+    scopedInventario,
+    vMeta.usesMasterCatalog,
+    catalogResults,
+    invByCode,
+    suggestedCatalogList,
+  ]);
 
   const filteredStockList = useMemo(() => {
     return scopedInventario
@@ -288,7 +393,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
     for (const item of filteredStockList) {
       const color = extractColorFromItem(item);
       const size = extractSizeFromItem(item);
-      const groupKey = `${item.nombre.toLowerCase()}||${color.toLowerCase()}||${item.marca.toLowerCase()}`;
+      const groupKey = `${item.nombre.toLowerCase()}||${color.toLowerCase()}||${(item.marca || '').toLowerCase()}`;
       const existing = map.get(groupKey);
       if (existing) {
         existing.totalStock += item.stock;
@@ -299,7 +404,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
         map.set(groupKey, {
           groupKey,
           nombre: item.nombre,
-          marca: item.marca || 'Propia',
+          marca: (item.marca || '').trim(),
           proveedor: item.proveedor || '',
           categoria: item.categoria,
           color,
@@ -311,7 +416,11 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
       }
     }
 
-    const sizeOrder = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'ÚNICA', '6', '8', '10', '12', '14', '16', '35', '36', '37', '38', '39', '40', '41'];
+    const sizeOrder = [
+      '4', '6', '8', '10', '12', '14', '16',
+      'XS', 'S', 'M', 'L', 'XL', 'XXL', 'ÚNICA',
+      '35', '36', '37', '38', '39', '40', '41',
+    ];
     return Array.from(map.values())
       .map((g) => ({
         ...g,
@@ -418,7 +527,9 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
         id: countTarget.inventarioId,
         codigo: countTarget.codigo,
         nombre: countTarget.nombre,
-        marca: confirmBrand.trim() || countTarget.marca || 'Genérica',
+        marca:
+          confirmBrand.trim() ||
+          (vMeta.usesMasterCatalog ? countTarget.marca || 'Genérica' : ''),
         proveedor: confirmProvider.trim(),
         tipoItem:
           countTarget.tipoItem ||
@@ -461,6 +572,125 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
     setManualModalOpen(true);
   }
 
+  // Open pre-filled count/style modal from a suggested vertical catalog item (no brand/supplier forced)
+  function openFromSuggested(sug: SuggestedCatalogItem) {
+    if (vMeta.hasSizeColorVariants) {
+      const isKids = sug.tallas?.some((t) => ['4', '6', '8', '10', '12', '14'].includes(t));
+      const scale: 'letras' | 'infantil' = isKids ? 'infantil' : 'letras';
+      const initialCounts: Record<string, string> = {};
+      const targetSizes = sug.tallas && sug.tallas.length > 0 ? sug.tallas : ['S', 'M', 'L', 'XL'];
+      for (const sz of targetSizes) {
+        initialCounts[sz] = String(sug.stockSugerido || 3);
+      }
+      setCodigo(sug.codigo);
+      setNombre(sug.nombre);
+      setMarca('');
+      setProveedor('');
+      setCategoria(sug.categoria);
+      setTamano('');
+      setColorInput('');
+      setSizeScale(scale);
+      setSizeCounts(initialCounts);
+      setPrecioVenta(String(sug.precioVenta || 0));
+      setStock(String(sug.stockSugerido || 3));
+      setStockMinimo(String(sug.stockMinimo || 2));
+      setManualModalOpen(true);
+      return;
+    }
+
+    openQuickCount({
+      key: `sug:${sug.codigo}`,
+      codigo: sug.codigo,
+      nombre: sug.nombre,
+      marca: '',
+      proveedor: '',
+      tipoItem: sug.tipoItem,
+      categoria: sug.categoria,
+      tamano: sug.tamano,
+      precio: sug.precioVenta,
+      costo: sug.precioCosto,
+      stockMinimo: sug.stockMinimo,
+    });
+    setCountMode('exact');
+    setCountQty(String(sug.stockSugerido || 10));
+  }
+
+  // One-click starter pack loader into real store inventory (skips any already registered items)
+  async function handleLoadSuggestedStarter() {
+    if (loadingSuggestedBase || suggestedCatalogList.length === 0) return;
+    setLoadingSuggestedBase(true);
+    try {
+      const batchItems: InventoryItemInput[] = [];
+
+      if (vMeta.hasSizeColorVariants) {
+        // Load Top 12 starter Bogotá pijamas in sizes S, M, L (36 clean SKU records, no brand/supplier)
+        const starters = suggestedCatalogList.filter(
+          (s) => s.starter && !existingScopedNames.has(s.nombre.trim().toLowerCase())
+        );
+        for (const s of starters) {
+          const coreSizes =
+            s.tallas && s.tallas.length > 0
+              ? s.tallas.filter((sz) => ['S', 'M', 'L', 'Única'].includes(sz))
+              : ['S', 'M', 'L'];
+          const finalSizes = coreSizes.length > 0 ? coreSizes : s.tallas!.slice(0, 3);
+          for (const sz of finalSizes) {
+            const code = `${s.codigo}-${sz}`.slice(0, 40);
+            if (invByCode.has(code)) continue;
+            batchItems.push({
+              codigo: code,
+              nombre: s.nombre,
+              marca: '',
+              proveedor: '',
+              tipoItem: 'producto',
+              talla: sz,
+              color: '',
+              categoria: s.categoria,
+              tamano: `Talla ${sz}`,
+              precioVenta: s.precioVenta,
+              precioCosto: s.precioCosto,
+              stock: s.stockSugerido || 3,
+              stockMinimo: s.stockMinimo || 2,
+            });
+          }
+        }
+      } else {
+        for (const s of suggestedCatalogList) {
+          if (
+            existingScopedNames.has(s.nombre.trim().toLowerCase()) ||
+            invByCode.has(s.codigo)
+          ) {
+            continue;
+          }
+          batchItems.push({
+            codigo: s.codigo,
+            nombre: s.nombre,
+            marca: '',
+            proveedor: '',
+            tipoItem: s.tipoItem,
+            categoria: s.categoria,
+            tamano: s.tamano,
+            precioVenta: s.tipoItem === 'insumo' ? 0 : s.precioVenta,
+            precioCosto: s.precioCosto,
+            stock: s.stockSugerido,
+            stockMinimo: s.stockMinimo,
+          });
+        }
+      }
+
+      if (batchItems.length === 0) return;
+
+      if (onSaveBatch) {
+        await onSaveBatch(batchItems);
+      } else {
+        for (const bi of batchItems) {
+          await onSaveItem(bi);
+        }
+      }
+    } finally {
+      setLoadingSuggestedBase(false);
+    }
+  }
+
   async function handleSaveManual(e: React.FormEvent) {
     e.preventDefault();
     if (!nombre.trim() || savingManual) return;
@@ -494,12 +724,12 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
           return {
             codigo: `${codeBase}-${size.replace(/\s+/g, '')}`.slice(0, 40),
             nombre: nombre.trim(),
-            marca: marca.trim() || 'Propia',
+            marca: marca.trim(),
             proveedor: proveedor.trim(),
             tipoItem: 'producto',
             talla: size,
             color: cleanColor,
-            categoria: categoria.trim() || 'PIJAMAS',
+            categoria: categoria.trim() || 'PIJAMAS TÉRMICAS',
             tamano: labelTamano,
             precioVenta: Math.max(0, Math.round(Number(precioVenta) || 0)),
             precioCosto: 0,
@@ -527,7 +757,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
       const ok = await onSaveItem({
         codigo: codigo.trim(),
         nombre: nombre.trim(),
-        marca: marca.trim() || (isInsumo ? 'Estándar' : 'Cocina'),
+        marca: marca.trim(),
         proveedor: proveedor.trim(),
         tipoItem: itemType,
         categoria: categoria.trim() || vMeta.categories[0] || 'ABARROTES',
@@ -793,22 +1023,32 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                       role="button"
                       tabIndex={0}
                       className={`register-tile ${hasStock && (item.stock ?? 0) > 0 ? 'in-cart' : ''}`}
-                      onClick={() => openQuickCount(item)}
+                      onClick={() => {
+                        if (item.suggestedRef) {
+                          openFromSuggested(item.suggestedRef);
+                        } else {
+                          openQuickCount(item);
+                        }
+                      }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
-                          openQuickCount(item);
+                          if (item.suggestedRef) {
+                            openFromSuggested(item.suggestedRef);
+                          } else {
+                            openQuickCount(item);
+                          }
                         }
                       }}
                     >
                       <div className="register-tile-top">
-                        <span className="register-brand-tag">{item.marca}</span>
+                        <span className="register-brand-tag">{item.marca || item.categoria}</span>
                         {hasStock ? (
                           <span className={`stock-pill ${isLow ? 'low' : ''}`}>
                             Conteo: {item.stock}
                           </span>
                         ) : (
-                          <span className="register-rank">Catálogo</span>
+                          <span className="suggested-pill">Base sugerida</span>
                         )}
                       </div>
                       <div className="register-tile-name">{item.nombre}</div>
@@ -895,6 +1135,133 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
             }
           }}
         />
+      ) : suggestedCatalogList.length > 0 ? (
+        /* VERTICAL SUGGESTED BASE CATALOG (Pijamas Bogotá 36, Comidas Rápidas & Restaurante Insumos + Platos) */
+        <section className="drilldown-card suggested-catalog-card" aria-label="Inventario base sugerido">
+          <div className="suggested-catalog-head">
+            <div style={{ minWidth: 0 }}>
+              <h3 className="register-section-title" style={{ margin: 0 }}>
+                <Sparkles size={17} color="var(--brand-emerald)" />
+                {vMeta.hasSizeColorVariants
+                  ? `Pijamas sugeridas para Bogotá (${suggestedCatalogList.length} estilos)`
+                  : activeFoodMode === 'insumo'
+                  ? `Insumos base sugeridos para cocina (${suggestedCatalogList.length})`
+                  : `Platos y bebidas sugeridos (${suggestedCatalogList.length})`}
+              </h3>
+              <p className="suggested-catalog-sub">
+                {vMeta.hasSizeColorVariants
+                  ? 'Sin marca ni proveedor para arrancar rápido: toca cualquier estilo para contar sus tallas y editar marca o proveedor cuando quieras.'
+                  : activeFoodMode === 'insumo'
+                  ? 'Base de materia prima clave para tu cocina. Toca cualquiera para registrar cuánto tienes hoy o cárgala completa en 1 clic.'
+                  : 'Platos y bebidas de mayor rotación en Colombia. Toca cualquiera para confirmar precio o carga toda la carta base en 1 clic.'}
+              </p>
+            </div>
+            <div className="suggested-catalog-actions">
+              {suggestedPendingStarterCount > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={loadingSuggestedBase}
+                  onClick={handleLoadSuggestedStarter}
+                >
+                  <Sparkles size={14} />
+                  {loadingSuggestedBase
+                    ? 'Cargando base...'
+                    : vMeta.hasSizeColorVariants
+                    ? `Cargar Top ${suggestedPendingStarterCount} pijamas (S/M/L)`
+                    : activeFoodMode === 'insumo'
+                    ? `Cargar ${suggestedPendingStarterCount} insumos`
+                    : `Cargar ${suggestedPendingStarterCount} platos`}
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setShowSuggestedPanel((v) => !v)}
+                aria-expanded={showSuggestedPanel}
+              >
+                {showSuggestedPanel ? 'Ocultar base' : 'Ver catálogo base'}
+                <ChevronDown
+                  size={14}
+                  style={{
+                    transform: showSuggestedPanel ? 'rotate(180deg)' : 'rotate(0deg)',
+                    transition: 'transform 0.2s ease',
+                  }}
+                />
+              </button>
+            </div>
+          </div>
+
+          {showSuggestedPanel && (
+            <>
+              <div className="category-chips-scroll" style={{ marginTop: 12, marginBottom: 12 }}>
+                <button
+                  type="button"
+                  className={`chip ${suggestedCatFilter === 'TODAS' ? 'active' : ''}`}
+                  onClick={() => setSuggestedCatFilter('TODAS')}
+                >
+                  Todas ({suggestedCatalogList.length})
+                </button>
+                {suggestedCategories.map((c) => (
+                  <button
+                    key={c.name}
+                    type="button"
+                    className={`chip ${suggestedCatFilter === c.name ? 'active' : ''}`}
+                    onClick={() => setSuggestedCatFilter(c.name)}
+                  >
+                    {c.name} ({c.count})
+                  </button>
+                ))}
+              </div>
+
+              <div className="register-grid">
+                {filteredSuggestedList.map((sug) => {
+                  const alreadyAdded =
+                    existingScopedNames.has(sug.nombre.trim().toLowerCase()) ||
+                    invByCode.has(sug.codigo);
+                  return (
+                    <div
+                      key={sug.codigo}
+                      role="button"
+                      tabIndex={0}
+                      className={`register-tile ${alreadyAdded ? 'in-cart' : ''}`}
+                      onClick={() => openFromSuggested(sug)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openFromSuggested(sug);
+                        }
+                      }}
+                    >
+                      <div className="register-tile-top">
+                        <span className="register-brand-tag">{sug.categoria}</span>
+                        {alreadyAdded ? (
+                          <span className="stock-pill">✓ En tu inventario</span>
+                        ) : (
+                          <span className="suggested-pill">Sugerido</span>
+                        )}
+                      </div>
+                      <div className="register-tile-name">{sug.nombre}</div>
+                      <div className="register-tile-sub">
+                        {sug.tallas ? `Tallas: ${sug.tallas.join(' · ')}` : sug.tamano}
+                      </div>
+                      <div className="register-tile-foot">
+                        <span className="register-tile-price tabular">
+                          {sug.tipoItem === 'insumo'
+                            ? sug.tamano
+                            : formatCOP(sug.precioVenta)}
+                        </span>
+                        <span className="register-add-btn" aria-hidden="true">
+                          {alreadyAdded ? <Check size={16} /> : <Plus size={16} />}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </section>
       ) : null}
 
       {/* 3. CURRENT COUNT LIST (Grouped Style+Size Matrix for Moda, Table for others) */}
@@ -957,12 +1324,12 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                 {onlyLowStock
                   ? '¡Excelente! Todo tiene buen nivel en tu conteo.'
                   : activeFoodMode === 'insumo'
-                  ? 'Aún no has registrado insumos de cocina'
-                  : 'Aún no has contado productos en tu inventario'}
+                  ? 'Aún no has registrado insumos en tu conteo'
+                  : 'Aún no has guardado referencias en tu conteo'}
               </h3>
               <p>
-                {activeFoodMode === 'insumo'
-                  ? 'Toca "Nuevo insumo" para registrar queso, carne, pan, arroz y demás ingredientes.'
+                {suggestedCatalogList.length > 0
+                  ? 'Toca cualquier opción del catálogo base sugerido arriba para agregarla rápido, o crea una nueva.'
                   : 'Usa el buscador de arriba o crea tu primer registro para llevar conteo exacto.'}
               </p>
             </div>
@@ -974,8 +1341,12 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                   <div className="moda-style-head">
                     <div style={{ minWidth: 0 }}>
                       <div className="moda-style-meta">
-                        <span className="register-brand-tag">{group.marca}</span>
-                        <span>{group.categoria}</span>
+                        {group.marca && (
+                          <span className="register-brand-tag">{group.marca}</span>
+                        )}
+                        <span className={group.marca ? '' : 'register-brand-tag'}>
+                          {group.categoria}
+                        </span>
                         {group.color && <span>· Color: {group.color}</span>}
                         {group.proveedor && (
                           <span className="provider-chip">
@@ -1086,7 +1457,11 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                         <td>
                           <div style={{ fontWeight: 700 }}>{item.nombre}</div>
                           <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
-                            <span>Marca: <strong>{item.marca || 'Genérica'}</strong></span>
+                            {item.marca ? (
+                              <span>Marca: <strong>{item.marca}</strong></span>
+                            ) : (
+                              <span><strong>{item.categoria}</strong></span>
+                            )}
                             {item.proveedor && (
                               <span>· Prov: <strong>{item.proveedor}</strong></span>
                             )}
@@ -1202,7 +1577,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                 <div className="restock-product-banner">
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: '0.73rem', fontWeight: 800, color: 'var(--brand-emerald-dark)', textTransform: 'uppercase' }}>
-                      {countTarget.marca} · {countTarget.categoria}
+                      {[countTarget.marca, countTarget.categoria].filter(Boolean).join(' · ')}
                     </div>
                     <div style={{ fontWeight: 800, fontSize: '1rem', marginTop: 2 }}>
                       {countTarget.nombre}
@@ -1320,18 +1695,19 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                 {/* Step 3: Brand & Supplier for analytics */}
                 <div className="form-grid-2">
                   <div className="field" style={{ marginBottom: 0 }}>
-                    <label htmlFor="count-brand">Marca</label>
+                    <label htmlFor="count-brand">Marca (opcional)</label>
                     <input
                       id="count-brand"
                       type="text"
                       className="input"
+                      placeholder="Opcional · puedes editarla luego"
                       value={confirmBrand}
                       onChange={(e) => setConfirmBrand(e.target.value)}
                       maxLength={80}
                     />
                   </div>
                   <div className="field" style={{ marginBottom: 0 }}>
-                    <label htmlFor="count-provider">Proveedor</label>
+                    <label htmlFor="count-provider">Proveedor (opcional)</label>
                     <input
                       id="count-provider"
                       type="text"
@@ -1433,17 +1809,17 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
 
                 <div className="form-grid-2">
                   <div className="field">
-                    <label htmlFor="inv-brand">Marca</label>
+                    <label htmlFor="inv-brand">Marca (opcional)</label>
                     <input
                       id="inv-brand"
                       type="text"
                       className="input"
                       placeholder={
                         vMeta.hasSizeColorVariants
-                          ? 'Ej: Dulce Sueño, Urban Fit'
+                          ? 'Opcional · puedes agregarla luego'
                           : activeFoodMode === 'insumo'
-                          ? 'Ej: Alpina, Diana, Bimbo'
-                          : 'Ej: Diana, Colanta, Propia'
+                          ? 'Opcional · Ej: Alpina, Diana, Bimbo'
+                          : 'Opcional · Ej: Diana, Colanta'
                       }
                       value={marca}
                       onChange={(e) => setMarca(e.target.value)}
@@ -1451,7 +1827,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="inv-provider">Proveedor</label>
+                    <label htmlFor="inv-provider">Proveedor (opcional)</label>
                     <input
                       id="inv-provider"
                       type="text"
@@ -1483,12 +1859,12 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                 {vMeta.hasSizeColorVariants ? (
                   <div className="team-config-box" style={{ marginBottom: 12 }}>
                     <div className="field" style={{ marginBottom: 10 }}>
-                      <label htmlFor="inv-color">Color / Estampado del estilo</label>
+                      <label htmlFor="inv-color">Color / Estampado (opcional)</label>
                       <input
                         id="inv-color"
                         type="text"
                         className="input"
-                        placeholder="Ej: Rosado, Negro, Azul Cielo, Flores"
+                        placeholder="Ej: Rosado, Negro, Azul Cielo, Cuadros"
                         value={colorInput}
                         onChange={(e) => setColorInput(e.target.value)}
                         maxLength={32}
@@ -1499,7 +1875,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                       Curva de tallas (escribe cuántas unidades cuentas en cada talla):
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 10 }}>
-                      {(Object.keys(SIZE_SCALES) as ('letras' | 'jeans' | 'calzado')[]).map((sk) => (
+                      {(Object.keys(SIZE_SCALES) as ('letras' | 'infantil' | 'jeans' | 'calzado')[]).map((sk) => (
                         <button
                           key={sk}
                           type="button"
