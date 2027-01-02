@@ -495,16 +495,23 @@ service cloud.firestore {
 
     // Cashiers logging in with their own account can ONLY stamp operadorRol == 'cajero'
     // and their own profile's nombrePropietario (or usuario), preventing audit spoofing.
+    // Reuses the single selfDoc read so multi-doc batches (e.g. Plan Separe) never exceed lookup caps.
     function isAllowedOperatorForCreate(data) {
       let hasSelf = isAuthenticated()
         && exists(/databases/$(database)/documents/perfiles_acceso/$(request.auth.uid));
       let selfDoc = hasSelf
         ? get(/databases/$(database)/documents/perfiles_acceso/$(request.auth.uid)).data
         : null;
+      let isActiveSelfOwner = isAdmin()
+        || (hasSelf
+          && request.auth.uid == data.ownerId
+          && selfDoc.get('activo', false) == true
+          && isTrialStillValid(selfDoc)
+          && (!('rol' in selfDoc) || selfDoc.rol == 'dueno'));
       let expectedName = hasSelf && selfDoc.get('nombrePropietario', '').size() > 0
         ? selfDoc.nombrePropietario
         : (hasSelf ? selfDoc.get('usuario', '') : '');
-      return isActiveOwnerOf(data.ownerId)
+      return isActiveSelfOwner
         || (isActiveCashierOf(data.ownerId)
           && ('operadorRol' in data)
           && data.operadorRol == 'cajero'

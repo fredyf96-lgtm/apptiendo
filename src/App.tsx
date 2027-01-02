@@ -654,10 +654,18 @@ export function App() {
       : ownerPinHash !== null
       ? ownerPinHash
       : tienda.pinDueno || '';
+    const rawFooter = (tienda.mensajePieRecibo || '').trim();
+    const resolvedFooter =
+      !rawFooter ||
+      (effectiveVertical !== 'tienda' &&
+        rawFooter.toLowerCase() === '¡gracias por apoyar tu tienda de barrio!')
+        ? verticalMeta.labels.defaultReceiptFooter
+        : rawFooter;
     const base: TiendaConfig = {
       ...tienda,
       rubro: effectiveVertical,
       pinDueno: resolvedPin,
+      mensajePieRecibo: resolvedFooter,
     };
     if (
       myAccessProfile?.nombreTienda &&
@@ -677,7 +685,7 @@ export function App() {
       };
     }
     return base;
-  }, [tienda, effectiveVertical, myAccessProfile, ownerPinHash, isCashierAccount]);
+  }, [tienda, effectiveVertical, verticalMeta, myAccessProfile, ownerPinHash, isCashierAccount]);
 
   async function ensureSignedIn(): Promise<User | null> {
     if (auth.currentUser) return auth.currentUser;

@@ -335,12 +335,16 @@ export async function registerSale(params: {
     customerNameInput.trim().slice(0, 100) ||
     (cleanPhone ? `Cliente ${cleanPhone.slice(-4)}` : 'Cliente mostrador');
 
-  const batch = writeBatch(db);
+  const coreBatch = writeBatch(db);
   const ventaRef = doc(collection(db, 'ventas'));
 
   let total = 0;
   let utilidadEstimada = 0;
   const ventaItems: VentaItem[] = [];
+  const inventoryOps: Array<
+    | { kind: 'update'; id: string; payload: Record<string, unknown> }
+    | { kind: 'create'; ref: ReturnType<typeof doc>; payload: Record<string, unknown> }
+  > = [];
 
   for (const item of cart) {
     const qty = Math.max(1, Math.round(item.cantidad));
@@ -360,31 +364,39 @@ export async function registerSale(params: {
     let invId = existingInv?.id;
 
     if (existingInv) {
-      batch.update(doc(db, 'inventario', existingInv.id), {
-        stock: Math.max(0, existingInv.stock - qty),
-        precioVenta: unitPrice,
-        ventasTotales: (existingInv.ventasTotales || 0) + qty,
-        updatedAt: now,
+      inventoryOps.push({
+        kind: 'update',
+        id: existingInv.id,
+        payload: {
+          stock: Math.max(0, existingInv.stock - qty),
+          precioVenta: unitPrice,
+          ventasTotales: (existingInv.ventasTotales || 0) + qty,
+          updatedAt: now,
+        },
       });
     } else {
       const newInvRef = doc(collection(db, 'inventario'));
       invId = newInvRef.id;
-      batch.set(newInvRef, {
-        ownerId: uid,
-        codigo: item.codigo.slice(0, 40),
-        nombre: item.nombre.slice(0, 160),
-        marca: (item.marca || 'Genérica').slice(0, 80),
-        proveedor: (item.proveedor || '').slice(0, 80),
-        ...(item.talla ? { talla: item.talla.slice(0, 24) } : {}),
-        ...(item.color ? { color: item.color.slice(0, 32) } : {}),
-        categoria: (item.categoria || 'ABARROTES').slice(0, 60),
-        tamano: (item.tamano || '').slice(0, 60),
-        precioVenta: unitPrice,
-        precioCosto: unitCost,
-        stock: 0,
-        stockMinimo: 3,
-        ventasTotales: qty,
-        updatedAt: now,
+      inventoryOps.push({
+        kind: 'create',
+        ref: newInvRef,
+        payload: {
+          ownerId: uid,
+          codigo: item.codigo.slice(0, 40),
+          nombre: item.nombre.slice(0, 160),
+          marca: (item.marca ?? '').trim().slice(0, 80),
+          proveedor: (item.proveedor || '').trim().slice(0, 80),
+          ...(item.talla ? { talla: item.talla.slice(0, 24) } : {}),
+          ...(item.color ? { color: item.color.slice(0, 32) } : {}),
+          categoria: (item.categoria || 'ABARROTES').slice(0, 60),
+          tamano: (item.tamano || '').slice(0, 60),
+          precioVenta: unitPrice,
+          precioCosto: unitCost,
+          stock: 0,
+          stockMinimo: 3,
+          ventasTotales: qty,
+          updatedAt: now,
+        },
       });
     }
 
@@ -432,7 +444,7 @@ export async function registerSale(params: {
           : existingCustomer.saldoDeuda;
       if (metodoPago === 'fiado') {
         saldoFiadoActual = nextSaldo;
-        batch.update(doc(db, 'clientes', existingCustomer.id), {
+        coreBatch.update(doc(db, 'clientes', existingCustomer.id), {
           saldoDeuda: nextSaldo,
           ultimoFiadoAt: now,
           ...(abonoInicial > 0 ? { ultimoAbonoAt: now } : {}),
@@ -454,7 +466,7 @@ export async function registerSale(params: {
       if (metodoPago === 'fiado') {
         saldoFiadoActual = initialDebt;
       }
-      batch.set(newClienteRef, {
+      coreBatch.set(newClienteRef, {
         ownerId: uid,
         nombre: resolvedCustomerName,
         whatsapp: cleanPhone.slice(0, 20),
@@ -480,7 +492,7 @@ export async function registerSale(params: {
 
   const safeOpName = (operadorNombre || 'Dueño').trim().slice(0, 80);
 
-  batch.set(ventaRef, {
+  coreBatch.set(ventaRef, {
     ownerId: uid,
     items: ventaItems,
     total,
@@ -504,13 +516,13 @@ export async function registerSale(params: {
       ? `Plan Separe: ${separeProdLabel}${separeFecha ? ` · Compromiso: ${separeFecha}` : ''}`.slice(0, 300)
       : detalleBase.slice(0, 300);
 
-    batch.set(movFiadoRef, {
+    coreBatch.set(movFiadoRef, {
       ownerId: uid,
       clienteId: resolvedClienteId,
       clienteNombre: resolvedCustomerName,
       clienteWhatsapp: cleanPhone.slice(0, 20),
       tipo: 'fiado',
-      monto: total,
+      monto: Math.max(1, total),
       saldoResultante: prevDebt + total,
       metodo: 'fiado',
       detalle,
@@ -519,10 +531,15 @@ export async function registerSale(params: {
       operadorRol,
       createdAt: now,
     });
+  }
 
-    if (abonoInicial > 0) {
-      const movAbonoRef = doc(collection(db, 'movimientos_cartera'));
-      batch.set(movAbonoRef, {
+  try {
+    // 1. Commit core sale + customer + credit ledger atomically (always well under 20 rule lookups)
+    await coreBatch.commit();
+
+    // 2. Record initial Plan Separe deposit separately so security-rule lookups never hit batch cap
+    if (metodoPago === 'fiado' && resolvedClienteId && abonoInicial > 0) {
+      await addDoc(collection(db, 'movimientos_cartera'), {
         ownerId: uid,
         clienteId: resolvedClienteId,
         clienteNombre: resolvedCustomerName,
@@ -540,10 +557,22 @@ export async function registerSale(params: {
         createdAt: new Date(Date.now() + 500).toISOString(),
       });
     }
-  }
 
-  try {
-    await batch.commit();
+    // 3. Apply inventory stock decrements/creates in safe chunks of 4 items
+    const INV_CHUNK = 4;
+    for (let i = 0; i < inventoryOps.length; i += INV_CHUNK) {
+      const invBatch = writeBatch(db);
+      const slice = inventoryOps.slice(i, i + INV_CHUNK);
+      for (const op of slice) {
+        if (op.kind === 'update') {
+          invBatch.update(doc(db, 'inventario', op.id), op.payload);
+        } else {
+          invBatch.set(op.ref, op.payload);
+        }
+      }
+      await invBatch.commit();
+    }
+
     return {
       ventaId: ventaRef.id,
       clienteId: resolvedClienteId,

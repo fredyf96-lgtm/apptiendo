@@ -16,7 +16,7 @@ import {
   type AiMessage,
   type StoreContextData,
 } from './tenderoAiEngine';
-import { openWhatsapp } from '../utils/whatsapp';
+import { openWhatsapp, openWhatsappUrl } from '../utils/whatsapp';
 
 interface TenderoAiModalProps {
   isOpen: boolean;
@@ -108,7 +108,7 @@ export const TenderoAiModal: React.FC<TenderoAiModalProps> = ({
 
   function handleAction(action: AiAction) {
     if (action.type === 'whatsapp' && action.whatsappUrl) {
-      window.open(action.whatsappUrl, '_blank', 'noopener,noreferrer');
+      openWhatsappUrl(action.whatsappUrl);
       return;
     }
     if (action.type === 'preset' && action.presetId) {

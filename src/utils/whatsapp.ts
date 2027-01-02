@@ -10,6 +10,11 @@ import type {
 import { formatCOP, formatShortDate, formatShortDateTime, normalizeWhatsappCO } from './format';
 import { getVerticalMeta } from '../config/verticals';
 
+function isMobileBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+}
+
 export function buildWhatsappUrl(phone: string, message: string): string {
   const clean = normalizeWhatsappCO(phone);
   const encoded = encodeURIComponent(message);
@@ -19,16 +24,62 @@ export function buildWhatsappUrl(phone: string, message: string): string {
   return `https://wa.me/${clean}?text=${encoded}`;
 }
 
+export function buildWhatsappAppUrl(phone: string, message: string): string {
+  const clean = normalizeWhatsappCO(phone);
+  const encoded = encodeURIComponent(message);
+  if (!clean) {
+    return `whatsapp://send?text=${encoded}`;
+  }
+  return `whatsapp://send?phone=${clean}&text=${encoded}`;
+}
+
 export function openWhatsapp(phone: string, message: string): string {
-  const url = buildWhatsappUrl(phone, message);
+  const webUrl = buildWhatsappUrl(phone, message);
+  if (typeof window !== 'undefined' && isMobileBrowser()) {
+    // Open native WhatsApp app directly on Android/iOS instead of api.whatsapp.com download page
+    const appUrl = buildWhatsappAppUrl(phone, message);
+    window.location.href = appUrl;
+    return appUrl;
+  }
+  window.open(webUrl, '_blank', 'noopener,noreferrer');
+  return webUrl;
+}
+
+export function openWhatsappUrl(url: string): string {
+  if (typeof window !== 'undefined' && isMobileBrowser()) {
+    try {
+      const parsed = new URL(url);
+      if (parsed.hostname === 'wa.me' || parsed.hostname === 'api.whatsapp.com') {
+        const phone = parsed.hostname === 'wa.me'
+          ? parsed.pathname.replace(/\D/g, '')
+          : (parsed.searchParams.get('phone') || '').replace(/\D/g, '');
+        const text = parsed.searchParams.get('text') || '';
+        const appUrl = buildWhatsappAppUrl(phone, text);
+        window.location.href = appUrl;
+        return appUrl;
+      }
+    } catch {
+      // fallback to web URL below
+    }
+  }
   window.open(url, '_blank', 'noopener,noreferrer');
   return url;
 }
 
-function labelMetodo(metodo: MetodoPago): string {
+function labelMetodo(metodo: MetodoPago, rubro?: BusinessVertical): string {
   if (metodo === 'efectivo') return 'Efectivo';
   if (metodo === 'transferencia') return 'Transferencia / Nequi';
+  if (rubro === 'moda') return 'Plan Separe';
   return 'Fiado (A crédito)';
+}
+
+function resolveReceiptFooter(tienda: TiendaConfig): string {
+  const raw = (tienda.mensajePieRecibo || '').trim();
+  const isLegacyTiendaFooter = raw.toLowerCase() === '¡gracias por apoyar tu tienda de barrio!';
+  if (!raw || (isLegacyTiendaFooter && tienda.rubro && tienda.rubro !== 'tienda')) {
+    return getVerticalMeta(tienda.rubro).labels.defaultReceiptFooter;
+  }
+  return raw;
 }
 
 /**
@@ -81,14 +132,15 @@ export function buildSaleReceiptMessage(params: {
   } = params;
   const storeName = tienda.nombreNegocio.trim() || 'Mi Negocio';
   const greeting = clienteNombre ? `Hola *${clienteNombre}* 👋` : 'Hola 👋';
+  const isSepareSale = Boolean(separeInfo) || (metodoPago === 'fiado' && tienda.rubro === 'moda');
 
   const lines: string[] = [
     `*${storeName.toUpperCase()}*`,
-    `${separeInfo ? 'Comprobante Plan Separe' : 'Comprobante de compra'} · ${formatShortDate(fechaIso)}`,
+    `${isSepareSale ? 'Comprobante Plan Separe' : 'Comprobante de compra'} · ${formatShortDate(fechaIso)}`,
     ...(operadorNombre ? [`Atendido por: ${operadorNombre}`] : []),
     '',
     greeting,
-    separeInfo
+    isSepareSale
       ? 'Aquí tienes el detalle de tu *Plan Separe*:'
       : tienda.rubro === 'comidas_rapidas' || tienda.rubro === 'restaurante'
       ? 'Aquí tienes el resumen de tu pedido:'
@@ -112,9 +164,19 @@ export function buildSaleReceiptMessage(params: {
     lines.push(
       `📌 *Política Plan Separe:* Si después de *5 días* de la fecha de compromiso no se completa el saldo total, el producto quedará disponible nuevamente para la venta.`
     );
+  } else if (isSepareSale) {
+    lines.push(`*Valor total prendas:* ${formatCOP(total)}`);
+    lines.push(`*Forma de pago:* Plan Separe`);
+    if (typeof saldoFiadoActual === 'number') {
+      lines.push(`*Saldo pendiente:* ${formatCOP(saldoFiadoActual)}`);
+    }
+    lines.push('');
+    lines.push(
+      `📌 *Política Plan Separe:* Si después de *5 días* de la fecha de compromiso no se completa el saldo total, el producto quedará disponible nuevamente para la venta.`
+    );
   } else {
     lines.push(`*Total:* ${formatCOP(total)}`);
-    lines.push(`*Forma de pago:* ${labelMetodo(metodoPago)}`);
+    lines.push(`*Forma de pago:* ${labelMetodo(metodoPago, tienda.rubro)}`);
     if (metodoPago === 'fiado' && typeof saldoFiadoActual === 'number') {
       lines.push(`*Saldo pendiente total:* ${formatCOP(saldoFiadoActual)}`);
     }
@@ -125,7 +187,7 @@ export function buildSaleReceiptMessage(params: {
   }
 
   lines.push('');
-  lines.push(tienda.mensajePieRecibo.trim() || '¡Gracias por tu compra!');
+  lines.push(resolveReceiptFooter(tienda));
   lines.push('');
   lines.push(buildHabeasDataClause(storeName, tienda.rubro));
 
@@ -171,7 +233,7 @@ export function buildPaymentReceiptMessage(params: {
       : `*Saldo pendiente actualizado:* ${formatCOP(saldoRestante)}`,
     ...(includePdfNote ? ['📎 *Comprobante de abono en PDF adjunto.*'] : []),
     '',
-    tienda.mensajePieRecibo.trim() || '¡Gracias por tu confianza y puntualidad!',
+    resolveReceiptFooter(tienda),
     '',
     buildHabeasDataClause(storeName, tienda.rubro),
   ];

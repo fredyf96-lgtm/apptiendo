@@ -899,8 +899,9 @@ export const PosView: React.FC<PosViewProps> = ({
     }
 
     const isStructuredSepare = effectiveMetodo === 'fiado' && vMeta.creditMode === 'separe';
+    const cleanSepareAbonoNum = Number(String(separeAbono || '').replace(/[^\d]/g, '')) || 0;
     const parsedSepareAbono = isStructuredSepare
-      ? Math.min(cartTotal, Math.max(0, Math.round(Number(separeAbono) || 0)))
+      ? Math.min(cartTotal, Math.max(0, Math.round(cleanSepareAbonoNum)))
       : 0;
     if (isStructuredSepare && !separeFechaCompromiso) {
       setFormError('Indica la fecha compromiso para pagar el total del Plan Separe.');

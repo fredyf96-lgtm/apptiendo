@@ -132,11 +132,18 @@ export async function generateSaleTicketPdfBlob(
   const dateLabel = safePdfText(formatShortDateTime(data.fechaIso), 32);
   const operator = safePdfText(data.operadorNombre || '', 30);
   const nota = safePdfText(data.nota || '', 120);
-  const footerNote = safePdfText(
-    data.tienda.mensajePieRecibo || '¡Gracias por tu compra!',
-    120
-  );
-  const isSepare = Boolean(data.separeInfo);
+  const rawFooter = (data.tienda.mensajePieRecibo || '').trim();
+  const resolvedFooter =
+    !rawFooter ||
+    (rawFooter.toLowerCase() === '¡gracias por apoyar tu tienda de barrio!' &&
+      data.tienda.rubro &&
+      data.tienda.rubro !== 'tienda')
+      ? data.tienda.rubro === 'comidas_rapidas' || data.tienda.rubro === 'restaurante'
+        ? '¡Gracias por tu pedido! ¡Buen provecho!'
+        : '¡Gracias por tu compra!'
+      : rawFooter;
+  const footerNote = safePdfText(resolvedFooter, 120);
+  const isSepare = Boolean(data.separeInfo) || (data.metodoPago === 'fiado' && data.tienda.rubro === 'moda');
   const headerSubtitle = isSepare
     ? 'COMPROBANTE DE PLAN SEPARE'
     : 'COMPROBANTE DIGITAL DE COMPRA';

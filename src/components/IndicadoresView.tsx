@@ -348,7 +348,70 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       }
     }
 
-    const recaudoInmediato = efectivo + transferencia;
+    // Reconcile Plan Separe / Fiado abonos received within the same selected period
+    const nowRef = new Date();
+    const todayEndMs = new Date(
+      nowRef.getFullYear(),
+      nowRef.getMonth(),
+      nowRef.getDate(),
+      23,
+      59,
+      59,
+      999
+    ).getTime();
+    const periodDaysNum = period === '7d' ? 7 : period === '15d' ? 15 : 30;
+    const rollingStartMs = new Date(
+      nowRef.getFullYear(),
+      nowRef.getMonth(),
+      nowRef.getDate() - (periodDaysNum - 1),
+      0,
+      0,
+      0,
+      0
+    ).getTime();
+
+    let abonosEfectivoPeriodo = 0;
+    let abonosTransfPeriodo = 0;
+    if (hasCredit) {
+      for (const m of movimientos) {
+        if (m.tipo !== 'abono') continue;
+        let inPeriod = false;
+        if (period === 'todo') {
+          inPeriod = true;
+        } else if (period === 'hoy') {
+          inPeriod = isSameLocalDay(m.createdAt);
+        } else {
+          const ts = Date.parse(m.createdAt);
+          if (!Number.isNaN(ts)) {
+            if (period === 'custom') {
+              inPeriod =
+                ts >= customRange.start.getTime() && ts <= customRange.end.getTime();
+            } else {
+              inPeriod = ts >= rollingStartMs && ts <= todayEndMs;
+            }
+          }
+        }
+        if (!inPeriod) continue;
+        if (m.metodo === 'transferencia') abonosTransfPeriodo += m.monto;
+        else abonosEfectivoPeriodo += m.monto;
+      }
+    }
+
+    const abonosPeriodo = abonosEfectivoPeriodo + abonosTransfPeriodo;
+    const fiadoBruto = fiado;
+    // Apply period deposits/payments (up to fiadoBruto) into Cash/Nequi so donut & KPIs reconcile 100%
+    const appliedToPeriodCredit = Math.min(fiadoBruto, abonosPeriodo);
+    const appliedEfec =
+      abonosPeriodo > 0
+        ? Math.round((appliedToPeriodCredit * abonosEfectivoPeriodo) / abonosPeriodo)
+        : 0;
+    const appliedTransf = appliedToPeriodCredit - appliedEfec;
+
+    const efectivoReconciliado = efectivo + appliedEfec;
+    const transfReconciliada = transferencia + appliedTransf;
+    const fiadoPendientePeriodo = Math.max(0, fiadoBruto - appliedToPeriodCredit);
+
+    const recaudoInmediato = efectivoReconciliado + transfReconciliada;
     const ticketPromedio =
       filteredSales.length > 0 ? Math.round(totalVentas / filteredSales.length) : 0;
 
@@ -455,9 +518,11 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       totalVentas,
       unidadesVendidas,
       recaudoInmediato,
-      efectivo,
-      transferencia,
-      fiado,
+      efectivo: efectivoReconciliado,
+      transferencia: transfReconciliada,
+      fiado: fiadoPendientePeriodo,
+      fiadoBruto,
+      abonosPeriodo,
       ticketPromedio,
       numVentas: filteredSales.length,
       topProducts,
@@ -474,7 +539,7 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
       salesAtRisk,
       slowStockValue,
     };
-  }, [filteredSales, clientes, inventario, invByCode, activePeriodDays, isFood, isModa, hasCredit, vertical]);
+  }, [filteredSales, movimientos, period, customRange, clientes, inventario, invByCode, activePeriodDays, isFood, isModa, hasCredit, vertical]);
 
   // Real Comparative Analytics: Hoy vs Ayer, Esta Semana vs Semana Pasada, Últimos 30d vs Mes Pasado (+ Custom Range)
   const comparisons = useMemo(() => {
@@ -1390,7 +1455,10 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
           <div className="strip-card">
             <div className="strip-label">Recaudo inmediato</div>
             <div className="strip-value tabular">{formatCOP(kpis.recaudoInmediato)}</div>
-            <div className="strip-sub">{pctRecaudo}% en Efectivo + Nequi</div>
+            <div className="strip-sub">
+              {pctRecaudo}% en Efectivo + Nequi
+              {kpis.abonosPeriodo > 0 ? ` (inc. ${formatCOP(kpis.abonosPeriodo)} abonos)` : ''}
+            </div>
           </div>
         )}
 
@@ -1433,8 +1501,13 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
             </div>
             <div className="strip-value amber tabular">{formatCOP(kpis.carteraTotal)}</div>
             <div className="strip-sub">
-              {kpis.clientesConFiado}{' '}
-              {isSepare ? 'clientes con Separe' : 'clientes con fiado'}
+              {kpis.carteraTotal === 0 && kpis.fiadoBruto > 0
+                ? isSepare
+                  ? '0 pendientes · Separes ya saldados'
+                  : '0 pendientes · Fiados ya saldados'
+                : `${kpis.clientesConFiado} ${
+                    isSepare ? 'clientes con Separe' : 'clientes con fiado'
+                  }`}
             </div>
           </div>
         )}
@@ -2258,72 +2331,126 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
                     </div>
 
                     <div className="recent-sale-actions">
-                      <button
-                        type="button"
-                        className="btn btn-wa btn-sm"
-                        title="Enviar comprobante por WhatsApp acompañado de Ticket PDF"
-                        onClick={async () => {
-                          const msg = buildSaleReceiptMessage({
-                            tienda,
-                            clienteNombre: v.clienteNombre,
-                            items: v.items,
-                            total: v.total,
-                            metodoPago: v.metodoPago,
-                            fechaIso: v.createdAt,
-                            operadorNombre: v.operadorNombre,
-                            includePdfNote: true,
-                          });
-                          try {
-                            const { blob, filename } = await generateSaleTicketPdfBlob({
-                              tienda,
-                              clienteNombre: v.clienteNombre,
-                              clienteWhatsapp: v.clienteWhatsapp,
-                              items: v.items,
-                              total: v.total,
-                              metodoPago: v.metodoPago,
-                              fechaIso: v.createdAt,
-                              operadorNombre: v.operadorNombre,
-                              nota: v.nota,
-                            });
-                            await deliverTicketPdfAndWhatsapp({
-                              blob,
-                              filename,
-                              title: `Ticket · ${tienda.nombreNegocio || 'APPTIENDO'}`,
-                              phone: v.clienteWhatsapp,
-                              message: msg,
-                              summaryLabel: `${v.clienteNombre} · ${formatCOP(v.total)}`,
-                              tryNativeFirst: true,
-                            });
-                          } catch {
-                            openWhatsapp(v.clienteWhatsapp, msg);
-                          }
-                        }}
-                      >
-                        <MessageCircle size={14} />
-                        Enviar WA + PDF
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        title="Descargar Ticket PDF (80 mm)"
-                        onClick={async () => {
-                          const { blob, filename } = await generateSaleTicketPdfBlob({
-                            tienda,
-                            clienteNombre: v.clienteNombre,
-                            clienteWhatsapp: v.clienteWhatsapp,
-                            items: v.items,
-                            total: v.total,
-                            metodoPago: v.metodoPago,
-                            fechaIso: v.createdAt,
-                            operadorNombre: v.operadorNombre,
-                            nota: v.nota,
-                          });
-                          triggerTicketPdfDownload(blob, filename);
-                        }}
-                      >
-                        <FileText size={14} />
-                        Ticket PDF
-                      </button>
+                      {(() => {
+                        const isSaleSepare =
+                          vMeta.creditMode === 'separe' && v.metodoPago === 'fiado';
+                        const linkedCliente = clientes.find(
+                          (c) =>
+                            (v.clienteId && c.id === v.clienteId) ||
+                            (v.clienteWhatsapp && c.whatsapp === v.clienteWhatsapp)
+                        );
+                        const initialAbonoMov = isSaleSepare
+                          ? movimientos.find((m) => m.tipo === 'abono' && m.ventaId === v.id)
+                          : undefined;
+                        const parsedNotaAbono = (() => {
+                          const match = (v.nota || '').match(/Separó\s*\$?\s*([\d.,]+)/i);
+                          if (!match) return 0;
+                          return Number(match[1].replace(/[^\d]/g, '')) || 0;
+                        })();
+                        const parsedNotaFecha = (() => {
+                          const match = (v.nota || '').match(/Compromiso\s+(\d{4}-\d{2}-\d{2})/i);
+                          return match ? match[1] : '';
+                        })();
+                        const separeAbonoVal =
+                          initialAbonoMov?.monto ??
+                          (parsedNotaAbono > 0
+                            ? parsedNotaAbono
+                            : linkedCliente?.separeAbonado || 0);
+                        const separeSaldoVal =
+                          typeof linkedCliente?.saldoDeuda === 'number'
+                            ? linkedCliente.saldoDeuda
+                            : Math.max(0, v.total - separeAbonoVal);
+                        const separeFechaVal =
+                          parsedNotaFecha || linkedCliente?.separeFechaCompromiso || undefined;
+                        const saleSepareInfo = isSaleSepare
+                          ? {
+                              producto: v.items
+                                .map((it) => `${it.cantidad}x ${it.nombre}`)
+                                .join(', '),
+                              totalPrenda: v.total,
+                              abonoInicial: separeAbonoVal,
+                              saldoRestante: separeSaldoVal,
+                              fechaCompromiso: separeFechaVal,
+                            }
+                          : undefined;
+
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-wa btn-sm"
+                              title="Enviar comprobante por WhatsApp acompañado de Ticket PDF"
+                              onClick={async () => {
+                                const msg = buildSaleReceiptMessage({
+                                  tienda,
+                                  clienteNombre: v.clienteNombre,
+                                  items: v.items,
+                                  total: v.total,
+                                  metodoPago: v.metodoPago,
+                                  saldoFiadoActual: linkedCliente?.saldoDeuda,
+                                  separeInfo: saleSepareInfo,
+                                  fechaIso: v.createdAt,
+                                  operadorNombre: v.operadorNombre,
+                                  includePdfNote: true,
+                                });
+                                try {
+                                  const { blob, filename } = await generateSaleTicketPdfBlob({
+                                    tienda,
+                                    clienteNombre: v.clienteNombre,
+                                    clienteWhatsapp: v.clienteWhatsapp,
+                                    items: v.items,
+                                    total: v.total,
+                                    metodoPago: v.metodoPago,
+                                    saldoFiadoActual: linkedCliente?.saldoDeuda,
+                                    separeInfo: saleSepareInfo,
+                                    fechaIso: v.createdAt,
+                                    operadorNombre: v.operadorNombre,
+                                    nota: v.nota,
+                                  });
+                                  await deliverTicketPdfAndWhatsapp({
+                                    blob,
+                                    filename,
+                                    title: `${isSaleSepare ? 'Plan Separe' : 'Ticket'} · ${tienda.nombreNegocio || 'APPTIENDO'}`,
+                                    phone: v.clienteWhatsapp,
+                                    message: msg,
+                                    summaryLabel: `${v.clienteNombre} · ${formatCOP(v.total)}`,
+                                    tryNativeFirst: true,
+                                  });
+                                } catch {
+                                  openWhatsapp(v.clienteWhatsapp, msg);
+                                }
+                              }}
+                            >
+                              <MessageCircle size={14} />
+                              Enviar WA + PDF
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              title="Descargar Ticket PDF (80 mm)"
+                              onClick={async () => {
+                                const { blob, filename } = await generateSaleTicketPdfBlob({
+                                  tienda,
+                                  clienteNombre: v.clienteNombre,
+                                  clienteWhatsapp: v.clienteWhatsapp,
+                                  items: v.items,
+                                  total: v.total,
+                                  metodoPago: v.metodoPago,
+                                  saldoFiadoActual: linkedCliente?.saldoDeuda,
+                                  separeInfo: saleSepareInfo,
+                                  fechaIso: v.createdAt,
+                                  operadorNombre: v.operadorNombre,
+                                  nota: v.nota,
+                                });
+                                triggerTicketPdfDownload(blob, filename);
+                              }}
+                            >
+                              <FileText size={14} />
+                              Ticket PDF
+                            </button>
+                          </>
+                        );
+                      })()}
                     </div>
                   </article>
                 );
