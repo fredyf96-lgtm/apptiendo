@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Sparkles,
+  Store,
   UserCheck,
   Users,
 } from 'lucide-react';
@@ -92,6 +93,7 @@ import { InventarioView } from './components/InventarioView';
 import { IndicadoresView } from './components/IndicadoresView';
 import { AdminView } from './components/AdminView';
 import { AuthModal } from './components/AuthModal';
+import { LoginHeroGate } from './components/LoginHeroGate';
 import { PitchModal } from './components/PitchModal';
 import { TiendaModal } from './components/TiendaModal';
 import { OperadorModal } from './components/OperadorModal';
@@ -225,8 +227,9 @@ export function App() {
     }
   }, []);
 
-  // Load 20,250-product catalog stats + Top 20 Colombian staples
+  // Load 20,250-product catalog stats + Top 20 Colombian staples only after authentication
   useEffect(() => {
+    if (!user) return;
     fetch('/api/catalogo/stats')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -240,7 +243,7 @@ export function App() {
         if (data?.items) setStaples(data.items);
       })
       .catch(() => {});
-  }, []);
+  }, [user]);
 
   // Auth listener + access profile & admin subscriptions
   useEffect(() => {
@@ -1059,6 +1062,33 @@ export function App() {
     (isOwnerMode ? 1 : 0) + // Reportes
     (isAdmin && isOwnerMode ? 1 : 0); // Admin
   const mobileNavColsClass = `cols-${mobileTabCount}`;
+
+  // Strict pre-app protection: never flash or expose internal POS/inventory/reports before authentication
+  if (!authReady) {
+    return (
+      <div className="gate-splash" role="status" aria-live="polite">
+        <div className="gate-atmosphere" aria-hidden="true" />
+        <div className="gate-splash-core">
+          <div className="gate-splash-mark" aria-hidden="true">
+            <Store size={26} strokeWidth={2.3} />
+          </div>
+          <div className="gate-splash-brand">APPTIENDO</div>
+          <div className="gate-splash-sub">Verificando acceso protegido...</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <LoginHeroGate
+        onStoreLogin={handleStoreLogin}
+        onAdminLogin={handleAdminLogin}
+        errorMessage={authNotice?.message}
+        needsExternalBrowser={authNotice?.needsBrowser}
+      />
+    );
+  }
 
   return (
     <div className="app-shell">
