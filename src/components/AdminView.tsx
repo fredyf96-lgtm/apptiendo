@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   Crown,
   KeyRound,
@@ -46,16 +47,66 @@ interface AdminViewProps {
     ciudad: string;
     plan: PlanTier;
     activo: boolean;
+    esPrueba?: boolean;
+    pruebaHasta?: string;
+    pruebaExpiraMs?: number;
     notasAdmin: string;
     isEdit?: boolean;
   }) => Promise<{ ok: boolean; usuario?: string; error?: string }>;
   onUpdatePlan: (perfil: PerfilAcceso, plan: PlanTier) => Promise<void>;
   onToggleActivo: (perfil: PerfilAcceso) => Promise<void>;
+  onConvertTrialToPaid: (perfil: PerfilAcceso) => Promise<void>;
+  onExtendTrial: (perfil: PerfilAcceso, extraDays: number) => Promise<void>;
   onDeletePerfil: (storeUid: string) => Promise<void>;
 }
 
+const TRIAL_DURATION_OPTIONS = [3, 7, 14, 30] as const;
+
 function generateQuickPin(): string {
   return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+function buildTrialExpiry(days: number, fromMs?: number): { iso: string; ms: number; label: string } {
+  const base = fromMs && fromMs > Date.now() ? fromMs : Date.now();
+  const target = new Date(base + days * 24 * 60 * 60 * 1000);
+  // End of local day so the store gets full days
+  target.setHours(23, 59, 59, 999);
+  const ms = target.getTime();
+  const label = target.toLocaleDateString('es-CO', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  return { iso: target.toISOString(), ms, label };
+}
+
+function getPerfilTrialStatus(p: PerfilAcceso): {
+  isTrial: boolean;
+  isExpired: boolean;
+  daysLeft: number;
+  expiresLabel: string;
+} {
+  if (!p.esPrueba) {
+    return { isTrial: false, isExpired: false, daysLeft: 0, expiresLabel: '' };
+  }
+  const expMs =
+    p.pruebaExpiraMs && p.pruebaExpiraMs > 0
+      ? p.pruebaExpiraMs
+      : p.pruebaHasta
+      ? Date.parse(p.pruebaHasta)
+      : 0;
+  if (!expMs || Number.isNaN(expMs)) {
+    return { isTrial: true, isExpired: false, daysLeft: 0, expiresLabel: '' };
+  }
+  const diffMs = expMs - Date.now();
+  const isExpired = diffMs <= 0;
+  const daysLeft = isExpired ? 0 : Math.max(1, Math.ceil(diffMs / (24 * 60 * 60 * 1000)));
+  const expiresLabel = new Date(expMs).toLocaleDateString('es-CO', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  return { isTrial: true, isExpired, daysLeft, expiresLabel };
 }
 
 export const AdminView: React.FC<AdminViewProps> = ({
@@ -67,10 +118,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onSavePerfil,
   onUpdatePlan,
   onToggleActivo,
+  onConvertTrialToPaid,
+  onExtendTrial,
   onDeletePerfil,
 }) => {
   const [search, setSearch] = useState('');
-  const [filterPlan, setFilterPlan] = useState<'todos' | PlanTier>('todos');
+  const [filterPlan, setFilterPlan] = useState<'todos' | 'prueba' | PlanTier>('todos');
 
   // Create / Edit Store (Dueño) OR Cashier (Cajero) modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -87,6 +140,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [rubro, setRubro] = useState<BusinessVertical>('tienda');
   const [plan, setPlan] = useState<PlanTier>('basico');
   const [activo, setActivo] = useState(true);
+  const [esPrueba, setEsPrueba] = useState(false);
+  const [trialDays, setTrialDays] = useState<number>(7);
   const [notasAdmin, setNotasAdmin] = useState('');
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -100,6 +155,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
     password: string;
     whatsapp: string;
     plan: PlanTier;
+    esPrueba?: boolean;
+    pruebaLabel?: string;
+    trialDays?: number;
   } | null>(null);
   const [copiedCreds, setCopiedCreds] = useState(false);
 
@@ -129,17 +187,22 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   const summary = useMemo(() => {
     const activos = ownerStores.filter((p) => p.activo).length;
+    const pruebas = ownerStores.filter((p) => p.esPrueba).length;
     const basico = ownerStores.filter((p) => p.plan === 'basico').length;
     const pro = ownerStores.filter((p) => p.plan === 'pro').length;
     const top = ownerStores.filter((p) => p.plan === 'top').length;
-    return { activos, basico, pro, top };
+    return { activos, pruebas, basico, pro, top };
   }, [ownerStores]);
 
   const filteredStores = useMemo(() => {
     const q = search.trim().toLowerCase();
     return ownerStores
       .filter((p) => {
-        if (filterPlan !== 'todos' && p.plan !== filterPlan) return false;
+        if (filterPlan === 'prueba') {
+          if (!p.esPrueba) return false;
+        } else if (filterPlan !== 'todos' && p.plan !== filterPlan) {
+          return false;
+        }
         if (!q) return true;
         const storeMatch =
           p.nombreTienda.toLowerCase().includes(q) ||
@@ -159,7 +222,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
   }, [ownerStores, cashiersByStore, search, filterPlan]);
 
-  function openCreateStore(defaultPlan: PlanTier = 'basico') {
+  function openCreateStore(defaultPlan: PlanTier = 'basico', startAsTrial = false) {
     setModalRole('dueno');
     setParentStore(null);
     setIsEdit(false);
@@ -173,12 +236,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setRubro(previewVertical);
     setPlan(defaultPlan);
     setActivo(true);
-    setNotasAdmin('');
+    setEsPrueba(startAsTrial);
+    setTrialDays(7);
+    setNotasAdmin(startAsTrial ? 'Prueba guiada 7 días' : '');
     setFormError('');
     setModalOpen(true);
   }
 
   function openEditStore(p: PerfilAcceso) {
+    const tInfo = getPerfilTrialStatus(p);
     setModalRole('dueno');
     setParentStore(null);
     setIsEdit(true);
@@ -192,6 +258,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setRubro(resolveVertical(p.rubro));
     setPlan(p.plan);
     setActivo(p.activo);
+    setEsPrueba(Boolean(p.esPrueba));
+    setTrialDays(tInfo.isTrial && tInfo.daysLeft > 0 ? tInfo.daysLeft : 7);
     setNotasAdmin(p.notasAdmin);
     setFormError('');
     setModalOpen(true);
@@ -269,6 +337,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
     const resolvedRubro: BusinessVertical =
       modalRole === 'cajero' && parentStore ? resolveVertical(parentStore.rubro) : rubro;
 
+    const isOwnerTrial = modalRole === 'dueno' && esPrueba;
+    const expiry = isOwnerTrial ? buildTrialExpiry(trialDays) : null;
+
     setSaving(true);
     const res = await onSavePerfil({
       storeUid: isEdit ? editUid : undefined,
@@ -283,6 +354,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
       ciudad: resolvedCity,
       plan: resolvedPlan,
       activo,
+      esPrueba: isOwnerTrial,
+      pruebaHasta: expiry ? expiry.iso : '',
+      pruebaExpiraMs: expiry ? expiry.ms : 0,
       notasAdmin: notasAdmin.trim(),
       isEdit,
     });
@@ -306,6 +380,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
         password: password.trim(),
         whatsapp: targetWa,
         plan: resolvedPlan,
+        esPrueba: isOwnerTrial,
+        pruebaLabel: expiry?.label,
+        trialDays: isOwnerTrial ? trialDays : undefined,
       });
       setCopiedCreds(false);
     }
@@ -318,6 +395,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
     usuario: string;
     password?: string;
     plan: PlanTier;
+    esPrueba?: boolean;
+    pruebaLabel?: string;
+    trialDays?: number;
   }): string {
     const appUrl = window.location.origin;
     const planInfo = PLANS[params.plan];
@@ -337,14 +417,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
       }
       lines.push('');
       lines.push(
-        'Toca *Entrar → Ingreso Tienda*, escribe tu usuario y clave, ¡y listo para facturar, anotar fiados, contar inventario y enviar tu Cierre de Caja al dueño!'
+        'Ingresa con tu usuario y clave, ¡y listo para facturar, llevar inventario y enviar tu Cierre de Caja al dueño!'
       );
       return lines.join('\n');
     }
 
     const lines = [
       `¡Hola *${params.nombrePersona || params.nombreTienda}*! 👋`,
-      `Ya quedó creado tu acceso de *Dueño* a *APPTIENDO* para *${params.nombreTienda}* con el *${planInfo.nombre}* (no necesitas cuenta de Google).`,
+      params.esPrueba
+        ? `Ya quedó activada tu *Prueba Guiada${params.trialDays ? ` de ${params.trialDays} días` : ''}* en *APPTIENDO* para *${params.nombreTienda}* con el *${planInfo.nombre}*${params.pruebaLabel ? ` (vigente hasta el *${params.pruebaLabel}*)` : ''}.`
+        : `Ya quedó creado tu acceso de *Dueño* a *APPTIENDO* para *${params.nombreTienda}* con el *${planInfo.nombre}* (no necesitas cuenta de Google).`,
       '',
       `🔗 Ingresa aquí desde tu celular o computador:`,
       appUrl,
@@ -356,7 +438,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
     }
     lines.push('');
     lines.push(
-      'Toca *Entrar → Ingreso Tienda*, escribe tu usuario y clave, ¡y listo para vender, auditar cajeros y llevar tus fiados por WhatsApp!'
+      params.esPrueba
+        ? 'Durante tu prueba tienes acompañamiento directo por este WhatsApp oficial. Empieza hoy facturando, cuidando tu inventario y enviando Ticket PDF a tus clientes. ¡Bienvenido!'
+        : 'Escribe tu usuario y clave al ingresar, ¡y listo para facturar de manera inteligente, cuidar tu inventario y fidelizar a tus clientes por WhatsApp!'
     );
     return lines.join('\n');
   }
@@ -369,16 +453,27 @@ export const AdminView: React.FC<AdminViewProps> = ({
           <div>
             <h2 className="panel-title">
               <ShieldCheck size={20} color="var(--brand-emerald)" />
-              Panel de Administrador · Tiendas, Cajeros y Planes
+              Panel de Administrador · Tiendas, Pruebas y Planes
             </h2>
             <p style={{ margin: '3px 0 0', fontSize: '0.82rem', color: 'var(--ink-muted)' }}>
-              Crea accesos de Dueño y perfiles de Cajero con usuario y clave propios para cada tienda (sin cuentas de Google).
+              Activa pruebas guiadas con vencimiento automático o licencias definitivas con usuario y clave propios.
             </p>
           </div>
-          <button type="button" className="btn btn-primary" onClick={() => openCreateStore('basico')}>
-            <Plus size={16} />
-            Crear Acceso de Tienda
-          </button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ borderColor: 'var(--brand-emerald-mid)', color: 'var(--brand-emerald-dark)' }}
+              onClick={() => openCreateStore('top', true)}
+            >
+              <Clock size={15} />
+              Crear Prueba (7d)
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => openCreateStore('basico', false)}>
+              <Plus size={16} />
+              Crear Acceso de Tienda
+            </button>
+          </div>
         </div>
 
         <div className="panel-body">
@@ -449,7 +544,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
-                      onClick={() => openCreateStore(tier)}
+                      onClick={() => openCreateStore(tier, false)}
                     >
                       + Crear
                     </button>
@@ -467,8 +562,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
           <div className="strip-label">Tiendas creadas</div>
           <div className="strip-value tabular">{ownerStores.length}</div>
           <div className="strip-sub">
-            {summary.activos} activas · {totalCashiers}{' '}
-            {totalCashiers === 1 ? 'cajero con clave' : 'cajeros con clave'}
+            {summary.activos} activas · {summary.pruebas} en prueba · {totalCashiers}{' '}
+            {totalCashiers === 1 ? 'cajero' : 'cajeros'}
           </div>
         </div>
         <div className="strip-card">
@@ -492,14 +587,18 @@ export const AdminView: React.FC<AdminViewProps> = ({
       <section className="panel">
         <div className="panel-header">
           <div className="subtabs">
-            {(['todos', 'basico', 'pro', 'top'] as const).map((t) => (
+            {(['todos', 'prueba', 'basico', 'pro', 'top'] as const).map((t) => (
               <button
                 key={t}
                 type="button"
                 className={`subtab ${filterPlan === t ? 'active' : ''}`}
                 onClick={() => setFilterPlan(t)}
               >
-                {t === 'todos' ? `Todas (${ownerStores.length})` : PLANS[t].badge}
+                {t === 'todos'
+                  ? `Todas (${ownerStores.length})`
+                  : t === 'prueba'
+                  ? `Pruebas (${summary.pruebas})`
+                  : PLANS[t].badge}
               </button>
             ))}
           </div>
@@ -520,18 +619,24 @@ export const AdminView: React.FC<AdminViewProps> = ({
           {filteredStores.length === 0 ? (
             <div className="empty-state">
               <Store size={34} />
-              <h3>Aún no has creado accesos de tiendas</h3>
+              <h3>
+                {filterPlan === 'prueba'
+                  ? 'No tienes cuentas en prueba guiada en este momento'
+                  : 'Aún no has creado accesos de tiendas'}
+              </h3>
               <p>
-                Crea el primer usuario y clave para una tienda cliente. Luego podrás agregarle perfiles de cajero con su propia clave aparte de la del dueño.
+                {filterPlan === 'prueba'
+                  ? 'Crea una prueba guiada de 7 días para enganchar a un nuevo negocio y pasarla a plan pago en 1 clic.'
+                  : 'Crea el primer usuario y clave para una tienda cliente. Luego podrás agregarle perfiles de cajero con su propia clave aparte de la del dueño.'}
               </p>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
                 style={{ marginTop: 8 }}
-                onClick={() => openCreateStore('basico')}
+                onClick={() => openCreateStore(filterPlan === 'prueba' ? 'top' : 'basico', filterPlan === 'prueba')}
               >
                 <Plus size={15} />
-                Crear primer acceso
+                {filterPlan === 'prueba' ? 'Crear prueba de 7 días' : 'Crear primer acceso'}
               </button>
             </div>
           ) : (
@@ -542,7 +647,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     <th>Tienda / Perfil</th>
                     <th>Usuario de ingreso</th>
                     <th>Plan Asignado</th>
-                    <th>Estado</th>
+                    <th>Estado / Vigencia</th>
                     <th>Acciones</th>
                   </tr>
                 </thead>
@@ -550,6 +655,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   {filteredStores.map((p) => {
                     const linkedCashiers = cashiersByStore.get(p.id) || [];
                     const storeVert = getVerticalMeta(p.rubro);
+                    const trial = getPerfilTrialStatus(p);
                     return (
                       <React.Fragment key={p.id}>
                         <tr>
@@ -606,12 +712,49 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             </div>
                           </td>
                           <td>
-                            <span className={`mora-badge ${p.activo ? 'ok' : 'late'}`}>
-                              {p.activo ? 'Activo' : 'Pausado'}
-                            </span>
+                            {!p.activo ? (
+                              <span className="mora-badge late">Pausado</span>
+                            ) : trial.isTrial ? (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'flex-start' }}>
+                                <span className={`mora-badge ${trial.isExpired ? 'late' : 'warn'}`}>
+                                  <Clock size={11} style={{ marginRight: 3, verticalAlign: '-1px' }} />
+                                  {trial.isExpired
+                                    ? 'Prueba vencida'
+                                    : `Prueba · ${trial.daysLeft}d`}
+                                </span>
+                                {trial.expiresLabel && (
+                                  <span style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+                                    {trial.isExpired ? 'Venció' : 'Hasta'} {trial.expiresLabel}
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="mora-badge ok">Activo</span>
+                            )}
                           </td>
                           <td>
                             <div style={{ display: 'inline-flex', gap: 5, flexWrap: 'wrap' }}>
+                              {trial.isTrial && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="btn btn-primary btn-sm"
+                                    title="Convertir esta prueba en licencia definitiva (plan pago)"
+                                    onClick={() => onConvertTrialToPaid(p)}
+                                  >
+                                    <CheckCircle2 size={13} />
+                                    Activar Pago
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    title="Extender 7 días adicionales de prueba"
+                                    onClick={() => onExtendTrial(p, 7)}
+                                  >
+                                    +7d
+                                  </button>
+                                </>
+                              )}
                               <button
                                 type="button"
                                 className="btn btn-primary btn-sm"
@@ -635,6 +778,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                         nombrePersona: p.nombrePropietario,
                                         usuario: p.usuario,
                                         plan: p.plan,
+                                        esPrueba: trial.isTrial,
+                                        pruebaLabel: trial.expiresLabel,
                                       })
                                     )
                                   }
@@ -1051,6 +1196,65 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         ))}
                       </div>
                     </div>
+
+                    {/* Guided Trial Configuration */}
+                    <div
+                      className="field"
+                      style={{
+                        marginTop: 10,
+                        padding: 12,
+                        borderRadius: 12,
+                        background: esPrueba ? 'rgba(245, 158, 11, 0.08)' : 'var(--bg-subtle)',
+                        border: `1px solid ${esPrueba ? 'rgba(245, 158, 11, 0.35)' : 'var(--border-subtle)'}`,
+                      }}
+                    >
+                      <label style={{ marginBottom: 6 }}>Modalidad de acceso</label>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                        <button
+                          type="button"
+                          className={`chip ${!esPrueba ? 'active' : ''}`}
+                          style={{ justifyContent: 'center', padding: '8px 10px', fontSize: '0.78rem' }}
+                          onClick={() => setEsPrueba(false)}
+                        >
+                          <CheckCircle2 size={14} />
+                          Licencia Definitiva
+                        </button>
+                        <button
+                          type="button"
+                          className={`chip ${esPrueba ? 'active' : ''}`}
+                          style={{ justifyContent: 'center', padding: '8px 10px', fontSize: '0.78rem' }}
+                          onClick={() => setEsPrueba(true)}
+                        >
+                          <Clock size={14} />
+                          Prueba Guiada
+                        </button>
+                      </div>
+
+                      {esPrueba && (
+                        <div style={{ marginTop: 10 }}>
+                          <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--ink-secondary)', marginBottom: 6 }}>
+                            Duración automática de la prueba:
+                          </div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            {TRIAL_DURATION_OPTIONS.map((days) => (
+                              <button
+                                key={days}
+                                type="button"
+                                className={`chip ${trialDays === days ? 'active' : ''}`}
+                                style={{ padding: '5px 11px', fontSize: '0.76rem' }}
+                                onClick={() => setTrialDays(days)}
+                              >
+                                {days} días{days === 7 ? ' (Recomendado)' : ''}
+                              </button>
+                            ))}
+                          </div>
+                          <small style={{ display: 'block', marginTop: 6, fontSize: '0.73rem', color: 'var(--ink-muted)' }}>
+                            Vence automáticamente el{' '}
+                            <strong>{buildTrialExpiry(trialDays).label}</strong>. Al vencer se pausa el acceso sin borrar sus ventas ni clientes.
+                          </small>
+                        </div>
+                      )}
+                    </div>
                   </>
                 )}
 
@@ -1067,7 +1271,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     placeholder={
                       modalRole === 'cajero'
                         ? 'Ej: Turno tarde, fines de semana...'
-                        : 'Ej: Pago mensual el día 5, prueba 15 días...'
+                        : 'Ej: Pago mensual el día 5, prueba 7 días...'
                     }
                     value={notasAdmin}
                     onChange={(e) => setNotasAdmin(e.target.value)}
@@ -1123,6 +1327,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     ? 'Guardar Cambios'
                     : modalRole === 'cajero'
                     ? 'Crear Cajero con Clave'
+                    : esPrueba
+                    ? `Activar Prueba (${trialDays}d)`
                     : 'Crear Usuario y Tienda'}
                 </button>
               </div>
@@ -1140,6 +1346,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <CheckCircle2 size={19} color="var(--brand-emerald)" />
                 {createdCreds.rol === 'cajero'
                   ? `Cajero Creado · ${createdCreds.nombreTienda}`
+                  : createdCreds.esPrueba
+                  ? `Prueba Activada · ${createdCreds.nombreTienda}`
                   : `Acceso Creado · ${createdCreds.nombreTienda}`}
               </h3>
               <button
@@ -1155,6 +1363,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <p style={{ margin: '0 0 12px', fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
                 {createdCreds.rol === 'cajero'
                   ? 'Comparte este usuario y clave con el cajero (o con el dueño) por WhatsApp. Por seguridad, la clave no queda guardada en texto visible al cerrar esta ventana.'
+                  : createdCreds.esPrueba
+                  ? `Envía el acceso de prueba por WhatsApp. Vence automáticamente el ${createdCreds.pruebaLabel || ''}. Por seguridad, la clave no queda visible al cerrar esta ventana.`
                   : 'Comparte estos datos con el tendero por WhatsApp. Por seguridad, la clave no queda guardada en texto visible después de cerrar esta ventana.'}
               </p>
               <div
@@ -1190,7 +1400,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </div>
                 <div>
                   <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>Plan: </span>
-                  <strong>{PLANS[createdCreds.plan].nombre}</strong>
+                  <strong>
+                    {PLANS[createdCreds.plan].nombre}
+                    {createdCreds.esPrueba && createdCreds.pruebaLabel
+                      ? ` · Prueba hasta ${createdCreds.pruebaLabel}`
+                      : ''}
+                  </strong>
                 </div>
               </div>
             </div>

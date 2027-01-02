@@ -5,18 +5,23 @@ import {
   Boxes,
   CheckCircle2,
   ChevronDown,
+  Compass,
   Crown,
   ExternalLink,
   Eye,
   EyeOff,
   FileText,
+  HeartHandshake,
   KeyRound,
   Lock,
   MessageCircle,
   ShieldCheck,
   Sparkles,
   Store,
+  TrendingUp,
   User,
+  X,
+  Zap,
 } from 'lucide-react';
 import { getStandaloneBrowserUrl, isEmbeddedPreview } from '../firebase';
 import { ADMIN_WHATSAPP } from '../config/plans';
@@ -316,6 +321,7 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
   const [openNode, setOpenNode] = useState<IntelNodeId | null>('ia');
   const [openPlan, setOpenPlan] = useState<PlanInterestId | null>(null);
   const [visitorName, setVisitorName] = useState('');
+  const [missionOpen, setMissionOpen] = useState(false);
 
   // Auth form state
   const [tab, setTab] = useState<'tienda' | 'admin'>('tienda');
@@ -324,6 +330,15 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!missionOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMissionOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [missionOpen]);
 
   useEffect(() => {
     const prefersReduced =
@@ -393,13 +408,15 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
     }
   }
 
-  function handleRequestDemoWhatsapp(planOverride?: PlanInterestId) {
+  function handleRequestDemoWhatsapp(planOverride?: PlanInterestId, isTrialRequest = true) {
     const planKey = planOverride || openPlan || 'top';
     const meta = PLAN_OPTIONS.find((p) => p.id === planKey) || PLAN_OPTIONS[2];
     const intro = formattedName
       ? `Hola 👋 Soy *${formattedName}*, estuve viendo *APPTIENDO*`
       : 'Hola 👋 Estuve viendo *APPTIENDO*';
-    const msg = `${intro} y me interesa el *Plan ${meta.label}* para *${activeSlide.shortVertical}*. Quisiera solicitar acceso.`;
+    const msg = isTrialRequest
+      ? `${intro} y quiero solicitar mi *prueba guiada de 7 días* (${meta.label}) para *${activeSlide.shortVertical}*.`
+      : `${intro} y me interesa el *Plan ${meta.label}* para *${activeSlide.shortVertical}*. Quisiera solicitar acceso.`;
     openWhatsapp(ADMIN_WHATSAPP, msg);
   }
 
@@ -461,9 +478,21 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
             </div>
           </div>
 
-          <div className="gate-security-note" title="Acceso privado protegido">
-            <Lock size={13} />
-            <span>Privado</span>
+          <div className="gate-topbar-actions">
+            <button
+              id="gate-mission-btn"
+              type="button"
+              className="gate-mission-trigger"
+              onClick={() => setMissionOpen(true)}
+            >
+              <Compass size={13} />
+              <span>Quiénes somos</span>
+            </button>
+
+            <div className="gate-security-note" title="Acceso privado protegido">
+              <Lock size={13} />
+              <span>Privado</span>
+            </div>
           </div>
         </div>
       </header>
@@ -481,7 +510,7 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
             <span className="gate-headline-accent"> en tiempo real.</span>
           </h1>
           <p className="gate-lead">
-            Factura en segundos, controla tu inventario y cobra con Ticket PDF por WhatsApp.
+            Pasa de solo facturar a decidir con datos, cuidar tu inventario y fidelizar clientes.
           </p>
         </section>
 
@@ -604,7 +633,7 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
                   <ShieldCheck size={18} className="gate-admin-shield" />
                   <div>
                     <strong>Panel Maestro</strong>
-                    <p>Negocios, cajeros, planes y demos en vivo.</p>
+                    <p>Negocios, pruebas guiadas, cajeros y demos.</p>
                   </div>
                 </div>
                 <button
@@ -624,14 +653,22 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
               <button
                 type="button"
                 className="gate-wa-btn"
-                onClick={() => handleRequestDemoWhatsapp()}
+                onClick={() => handleRequestDemoWhatsapp(undefined, true)}
               >
                 <MessageCircle size={15} />
                 <span>
                   {formattedName && openPlan
-                    ? `${formattedName}, pedir Plan ${activePlanMeta.label}`
-                    : 'Solicitar acceso por WhatsApp'}
+                    ? `${formattedName}, pedir prueba (${activePlanMeta.label})`
+                    : 'Solicitar prueba guiada (7 días)'}
                 </span>
+              </button>
+              <button
+                type="button"
+                className="gate-auth-mission-link"
+                onClick={() => setMissionOpen(true)}
+              >
+                <ShieldCheck size={13} />
+                <span>¿Por qué APPTIENDO? · Canal oficial verificado</span>
               </button>
             </div>
           </div>
@@ -949,13 +986,13 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
                     <button
                       type="button"
                       className="gate-plan-cta"
-                      onClick={() => handleRequestDemoWhatsapp(openPlan)}
+                      onClick={() => handleRequestDemoWhatsapp(openPlan, true)}
                     >
                       <MessageCircle size={14} />
                       <span>
                         {formattedName
-                          ? `${formattedName}, activar Plan ${activePlanMeta.label}`
-                          : `Quiero Plan ${activePlanMeta.label} por WhatsApp`}
+                          ? `${formattedName}, probar Plan ${activePlanMeta.label} (7 días)`
+                          : `Probar Plan ${activePlanMeta.label} · 7 días por WhatsApp`}
                       </span>
                       <ArrowRight size={14} />
                     </button>
@@ -966,6 +1003,116 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
           </div>
         </section>
       </main>
+
+      {/* 1-Click Sleek Modal: Quiénes somos · Propuesta de Valor & Canal Oficial */}
+      {missionOpen && (
+        <div
+          className="gate-mission-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="gate-mission-title"
+          onClick={() => setMissionOpen(false)}
+        >
+          <div className="gate-mission-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="gate-mission-top">
+              <div>
+                <div className="gate-mission-eyebrow">
+                  <Sparkles size={11} />
+                  QUIÉNES SOMOS · ACCESO VERIFICADO
+                </div>
+                <h2 id="gate-mission-title" className="gate-mission-title">
+                  De solo facturar, a <span>hacer crecer tu negocio.</span>
+                </h2>
+                <p className="gate-mission-sub">
+                  Llevamos la inteligencia de datos de las grandes marcas a tenderos de barrios
+                  populares y emprendedores, en un solo lugar.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="gate-mission-close"
+                onClick={() => setMissionOpen(false)}
+                aria-label="Cerrar"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="gate-mission-pillars">
+              <div className="gate-mission-pillar">
+                <div className="gate-mission-ico" aria-hidden="true">
+                  <Zap size={16} />
+                </div>
+                <div>
+                  <strong>Facturación inteligente</strong>
+                  <p>No solo cobras en 3 clics: cada venta construye tu lectura real del negocio.</p>
+                </div>
+              </div>
+
+              <div className="gate-mission-pillar">
+                <div className="gate-mission-ico" aria-hidden="true">
+                  <Boxes size={16} />
+                </div>
+                <div>
+                  <strong>Cuida tu inventario</strong>
+                  <p>Sabes qué rota, qué se agota y dónde tienes capital quieto antes de perder ventas.</p>
+                </div>
+              </div>
+
+              <div className="gate-mission-pillar">
+                <div className="gate-mission-ico" aria-hidden="true">
+                  <TrendingUp size={16} />
+                </div>
+                <div>
+                  <strong>Decisiones para crecer</strong>
+                  <p>Reportes claros y Coach IA para decidir qué surtir, cuándo promover y ganar más.</p>
+                </div>
+              </div>
+
+              <div className="gate-mission-pillar">
+                <div className="gate-mission-ico" aria-hidden="true">
+                  <HeartHandshake size={16} />
+                </div>
+                <div>
+                  <strong>Fideliza a tus clientes</strong>
+                  <p>Ticket PDF por WhatsApp, historial y campañas para que vuelvan como clientes frecuentes.</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="gate-mission-shield">
+              <ShieldCheck size={18} className="gate-mission-shield-ico" />
+              <div>
+                <strong>Acceso exclusivo · Canal Oficial Verificado</strong>
+                <p>
+                  Activamos cada cuenta directamente para proteger tus datos y dejar tu rubro
+                  listo desde el día 1. Único WhatsApp oficial de activación y soporte:{' '}
+                  <span className="mono-phone">+57 313 273 9519</span>.
+                </p>
+              </div>
+            </div>
+
+            <div className="gate-mission-footer">
+              <button
+                type="button"
+                className="gate-mission-cta"
+                onClick={() => handleRequestDemoWhatsapp(openPlan || 'top', true)}
+              >
+                <MessageCircle size={16} />
+                <span>Solicitar prueba guiada (7 días)</span>
+                <ArrowRight size={15} />
+              </button>
+              <button
+                type="button"
+                className="gate-mission-dismiss"
+                onClick={() => setMissionOpen(false)}
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

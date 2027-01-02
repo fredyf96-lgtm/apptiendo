@@ -795,6 +795,9 @@ export async function savePerfilAcceso(
     ciudad: string;
     plan: PlanTier;
     activo: boolean;
+    esPrueba?: boolean;
+    pruebaHasta?: string;
+    pruebaExpiraMs?: number;
     notasAdmin: string;
     isEdit?: boolean;
     linkedCashierIds?: string[];
@@ -803,6 +806,12 @@ export async function savePerfilAcceso(
   const now = new Date().toISOString();
   const rol: OperadorRol = data.rol === 'cajero' ? 'cajero' : 'dueno';
   const rubro: BusinessVertical = data.rubro || 'tienda';
+  const esPrueba = rol === 'dueno' ? Boolean(data.esPrueba) : false;
+  const pruebaHasta = esPrueba ? (data.pruebaHasta || '').trim().slice(0, 40) : '';
+  const pruebaExpiraMs =
+    esPrueba && typeof data.pruebaExpiraMs === 'number' && data.pruebaExpiraMs > 0
+      ? Math.round(data.pruebaExpiraMs)
+      : 0;
 
   let targetUid = data.storeUid || '';
   let resolvedUsuario = data.usuario.trim().toLowerCase();
@@ -838,6 +847,9 @@ export async function savePerfilAcceso(
       ciudad: safeCiudad,
       plan: data.plan,
       activo: Boolean(data.activo),
+      esPrueba,
+      pruebaHasta,
+      pruebaExpiraMs,
       updatedAt: now,
     });
 
@@ -869,6 +881,9 @@ export async function savePerfilAcceso(
       ciudad: safeCiudad,
       plan: data.plan,
       activo: Boolean(data.activo),
+      esPrueba,
+      pruebaHasta,
+      pruebaExpiraMs,
       creadoPor: adminUid,
       createdAt: now,
       updatedAt: now,
@@ -890,6 +905,29 @@ export async function savePerfilAcceso(
       data.isEdit ? OperationType.UPDATE : OperationType.CREATE,
       path
     );
+  }
+}
+
+export async function updatePerfilPrueba(
+  perfil: PerfilAcceso,
+  options: {
+    esPrueba: boolean;
+    pruebaHasta: string;
+    pruebaExpiraMs: number;
+    activo?: boolean;
+  }
+): Promise<void> {
+  const path = `perfiles_acceso/${perfil.id}`;
+  try {
+    await updateDoc(doc(db, 'perfiles_acceso', perfil.id), {
+      esPrueba: Boolean(options.esPrueba),
+      pruebaHasta: options.esPrueba ? options.pruebaHasta.slice(0, 40) : '',
+      pruebaExpiraMs: options.esPrueba ? Math.max(0, Math.round(options.pruebaExpiraMs)) : 0,
+      ...(typeof options.activo === 'boolean' ? { activo: options.activo } : {}),
+      updatedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
 

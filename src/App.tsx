@@ -12,6 +12,7 @@ import {
   BarChart3,
   BookOpenCheck,
   Boxes,
+  Clock,
   Crown,
   ExternalLink,
   Lock,
@@ -80,6 +81,7 @@ import {
   toggleClientePromos,
   togglePerfilActivo,
   updatePerfilPlan,
+  updatePerfilPrueba,
   type InventoryItemInput,
   type RegisterSepareInput,
 } from './services/storeService';
@@ -200,11 +202,35 @@ export function App() {
     [effectiveVertical]
   );
 
+  const myTrialStatus = useMemo(() => {
+    if (!myAccessProfile || !myAccessProfile.esPrueba || isAdmin) {
+      return { isTrial: false, isExpired: false, daysLeft: 0, expiresLabel: '' };
+    }
+    const expMs =
+      myAccessProfile.pruebaExpiraMs && myAccessProfile.pruebaExpiraMs > 0
+        ? myAccessProfile.pruebaExpiraMs
+        : myAccessProfile.pruebaHasta
+        ? Date.parse(myAccessProfile.pruebaHasta)
+        : 0;
+    if (!expMs || Number.isNaN(expMs)) {
+      return { isTrial: true, isExpired: false, daysLeft: 0, expiresLabel: '' };
+    }
+    const diffMs = expMs - Date.now();
+    const isExpired = diffMs <= 0;
+    const daysLeft = isExpired ? 0 : Math.max(1, Math.ceil(diffMs / (24 * 60 * 60 * 1000)));
+    const expiresLabel = new Date(expMs).toLocaleDateString('es-CO', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    return { isTrial: true, isExpired, daysLeft, expiresLabel };
+  }, [myAccessProfile, isAdmin]);
+
   const isLicensePaused = Boolean(
     user &&
       profileResolved &&
       !isAdmin &&
-      (!myAccessProfile || !myAccessProfile.activo || parentStorePaused)
+      (!myAccessProfile || !myAccessProfile.activo || parentStorePaused || myTrialStatus.isExpired)
   );
 
   function showToast(text: string, waUrl?: string) {
@@ -924,6 +950,9 @@ export function App() {
     ciudad: string;
     plan: PlanTier;
     activo: boolean;
+    esPrueba?: boolean;
+    pruebaHasta?: string;
+    pruebaExpiraMs?: number;
     notasAdmin: string;
     isEdit?: boolean;
   }): Promise<{ ok: boolean; usuario?: string; error?: string }> {
@@ -946,6 +975,8 @@ export function App() {
             : `${data.nombreTienda} (${vMeta.nombreCorto}) actualizada`
           : isCashier
           ? `Cajero ${data.nombrePropietario || data.usuario} creado para ${data.nombreTienda}`
+          : data.esPrueba
+          ? `Prueba guiada activada para ${data.nombreTienda} (${vMeta.emoji} ${vMeta.nombreCorto} · ${PLANS[data.plan].badge})`
           : `Acceso creado para ${data.nombreTienda} (${vMeta.emoji} ${vMeta.nombreCorto} · ${PLANS[data.plan].badge})`
       );
       return { ok: true, usuario: created.usuario };
@@ -954,6 +985,46 @@ export function App() {
         err instanceof Error ? err.message : 'No se pudo guardar el perfil de acceso.';
       showToast(msg);
       return { ok: false, error: msg };
+    }
+  }
+
+  async function handleConvertTrialToPaid(perfil: PerfilAcceso) {
+    if (!isAdmin) return;
+    try {
+      await updatePerfilPrueba(perfil, {
+        esPrueba: false,
+        pruebaHasta: '',
+        pruebaExpiraMs: 0,
+        activo: true,
+      });
+      showToast(`¡${perfil.nombreTienda} activada como Licencia Definitiva (${PLANS[perfil.plan].badge})!`);
+    } catch {
+      showToast('No se pudo convertir la prueba a plan pago.');
+    }
+  }
+
+  async function handleExtendTrial(perfil: PerfilAcceso, extraDays: number) {
+    if (!isAdmin) return;
+    try {
+      const currentExp =
+        perfil.pruebaExpiraMs && perfil.pruebaExpiraMs > Date.now()
+          ? perfil.pruebaExpiraMs
+          : Date.now();
+      const target = new Date(currentExp + extraDays * 24 * 60 * 60 * 1000);
+      target.setHours(23, 59, 59, 999);
+      await updatePerfilPrueba(perfil, {
+        esPrueba: true,
+        pruebaHasta: target.toISOString(),
+        pruebaExpiraMs: target.getTime(),
+        activo: true,
+      });
+      const label = target.toLocaleDateString('es-CO', {
+        day: '2-digit',
+        month: 'short',
+      });
+      showToast(`Prueba de ${perfil.nombreTienda} extendida +${extraDays}d (hasta ${label})`);
+    } catch {
+      showToast('No se pudo extender la prueba.');
     }
   }
 
@@ -1468,26 +1539,75 @@ export function App() {
         </div>
       )}
 
+      {user && !isAdmin && !isLicensePaused && myTrialStatus.isTrial && (
+        <div
+          className="status-banner info"
+          style={{
+            padding: '8px 14px',
+            fontSize: '0.8rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            flexWrap: 'wrap',
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Clock size={14} />
+            <strong>Prueba guiada activa</strong>
+            {myTrialStatus.daysLeft > 0
+              ? ` · Te quedan ${myTrialStatus.daysLeft} ${myTrialStatus.daysLeft === 1 ? 'día' : 'días'} (hasta ${myTrialStatus.expiresLabel})`
+              : ''}
+          </span>
+          <button
+            type="button"
+            className="btn btn-wa btn-sm"
+            style={{ padding: '4px 10px', fontSize: '0.75rem' }}
+            onClick={() =>
+              openWhatsapp(
+                ADMIN_WHATSAPP,
+                `Hola 👋 Estoy usando mi prueba guiada en *APPTIENDO* con *${myAccessProfile?.nombreTienda || 'mi negocio'}* y quiero activar mi plan definitivo.`
+              )
+            }
+          >
+            <MessageCircle size={13} />
+            Activar plan definitivo
+          </button>
+        </div>
+      )}
+
       <main className="main-content">
         {isLicensePaused ? (
-          <section className="panel" style={{ maxWidth: 520, margin: '40px auto' }}>
+          <section className="panel" style={{ maxWidth: 540, margin: '40px auto' }}>
             <div className="empty-state" style={{ padding: '42px 24px' }}>
-              <ShieldCheck size={40} color="var(--amber)" />
+              {myTrialStatus.isExpired ? (
+                <Clock size={42} color="var(--brand-emerald)" />
+              ) : (
+                <ShieldCheck size={40} color="var(--amber)" />
+              )}
               <h3>
-                {myAccessProfile
+                {myTrialStatus.isExpired
+                  ? 'Tu prueba guiada de APPTIENDO finalizó'
+                  : myAccessProfile
                   ? 'Tu licencia de APPTIENDO está pausada'
-                  : 'Acceso reservado para tiendas registradas'}
+                  : 'Acceso reservado para negocios verificados'}
               </h3>
               <p>
-                {myAccessProfile ? (
+                {myTrialStatus.isExpired && myAccessProfile ? (
                   <>
-                    Comunícate por WhatsApp con el administrador para reactivar el acceso de{' '}
+                    Tus ventas, inventario y clientes de{' '}
+                    <strong>{myAccessProfile.nombreTienda}</strong> siguen guardados y 100%
+                    seguros. Activa tu plan definitivo por WhatsApp para continuar sin perder nada.
+                  </>
+                ) : myAccessProfile ? (
+                  <>
+                    Comunícate por WhatsApp con el canal oficial para reactivar el acceso de{' '}
                     <strong>{myAccessProfile.nombreTienda}</strong>.
                   </>
                 ) : (
                   <>
-                    El acceso para tiendas debe ser creado y activado por el administrador de
-                    APPTIENDO. Solicita tu usuario y clave por WhatsApp.
+                    El acceso a APPTIENDO se activa de forma verificada por nuestro equipo oficial.
+                    Solicita tu prueba guiada o credenciales por WhatsApp.
                   </>
                 )}
               </p>
@@ -1498,14 +1618,16 @@ export function App() {
                 onClick={() =>
                   openWhatsapp(
                     ADMIN_WHATSAPP,
-                    myAccessProfile
-                      ? `Hola 👋 Solicito reactivar la licencia de mi tienda *${myAccessProfile.nombreTienda}* (usuario: ${myAccessProfile.usuario}).`
-                      : `Hola 👋 Quiero activar mi acceso de tienda en *APPTIENDO*.`
+                    myTrialStatus.isExpired && myAccessProfile
+                      ? `Hola 👋 Finalizó mi prueba guiada de *${myAccessProfile.nombreTienda}* (usuario: ${myAccessProfile.usuario}) y quiero activar mi plan definitivo en *APPTIENDO*.`
+                      : myAccessProfile
+                      ? `Hola 👋 Solicito reactivar la licencia de mi negocio *${myAccessProfile.nombreTienda}* (usuario: ${myAccessProfile.usuario}).`
+                      : `Hola 👋 Quiero activar mi acceso en *APPTIENDO*.`
                   )
                 }
               >
                 <MessageCircle size={16} />
-                Contactar por WhatsApp
+                {myTrialStatus.isExpired ? 'Activar mi plan por WhatsApp' : 'Contactar canal oficial WhatsApp'}
               </button>
             </div>
           </section>
@@ -1641,6 +1763,8 @@ export function App() {
                 onSavePerfil={handleSavePerfil}
                 onUpdatePlan={handleUpdatePerfilPlan}
                 onToggleActivo={handleTogglePerfilActivo}
+                onConvertTrialToPaid={handleConvertTrialToPaid}
+                onExtendTrial={handleExtendTrial}
                 onDeletePerfil={handleDeletePerfil}
               />
             )}

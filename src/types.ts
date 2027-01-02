@@ -38,6 +38,9 @@ export interface PerfilAcceso {
   ciudad: string;
   plan: PlanTier;
   activo: boolean;
+  esPrueba?: boolean;
+  pruebaHasta?: string; // ISO-8601 UTC expiration date for display
+  pruebaExpiraMs?: number; // Epoch ms expiration enforced in Firestore rules & UI
   notasAdmin: string;
   creadoPor: string;
   createdAt: string;

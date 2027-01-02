@@ -93,7 +93,13 @@ service cloud.firestore {
         && request.auth.token.email.lower() == 'fredyf96@gmail.com';
     }
 
-    // Active Owner license (Admin OR provisioned owner account with activo == true)
+    function isTrialStillValid(docData) {
+      return !(docData.get('esPrueba', false) == true
+        && docData.get('pruebaExpiraMs', 0) > 0
+        && request.time.toMillis() > docData.get('pruebaExpiraMs', 0));
+    }
+
+    // Active Owner license (Admin OR provisioned owner account with activo == true and valid trial if applicable)
     function isActiveOwnerLicense() {
       let hasSelf = isAuthenticated()
         && exists(/databases/$(database)/documents/perfiles_acceso/$(request.auth.uid));
@@ -103,10 +109,11 @@ service cloud.firestore {
       return isAdmin()
         || (hasSelf
           && selfDoc.get('activo', false) == true
+          && isTrialStillValid(selfDoc)
           && (!('rol' in selfDoc) || selfDoc.rol == 'dueno'));
     }
 
-    // Active Cashier linked to storeUid, AND parent store license is also active.
+    // Active Cashier linked to storeUid, AND parent store license is also active (and not an expired trial).
     // Uses selfDoc.tiendaOwnerId inside get()/exists() so list queries evaluate statically.
     function isActiveCashierOf(storeUid) {
       let hasSelf = isAuthenticated()
@@ -129,6 +136,7 @@ service cloud.firestore {
         : null;
       return hasParent
         && parentDoc.get('activo', false) == true
+        && isTrialStillValid(parentDoc)
         && (!('rol' in parentDoc) || parentDoc.rol == 'dueno')
         && storeUid == parentId;
     }
@@ -196,8 +204,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'uid', 'usuario', 'authEmail', 'rol', 'tiendaOwnerId', 'rubro',
           'nombreTienda', 'nombrePropietario',
-          'whatsapp', 'ciudad', 'plan', 'activo', 'creadoPor',
-          'createdAt', 'updatedAt'
+          'whatsapp', 'ciudad', 'plan', 'activo',
+          'esPrueba', 'pruebaHasta', 'pruebaExpiraMs',
+          'creadoPor', 'createdAt', 'updatedAt'
         ])
         && isBoundedString(data.uid, 1, 128)
         && data.uid == storeUid
@@ -222,6 +231,9 @@ service cloud.firestore {
         && isBoundedString(data.ciudad, 0, 80)
         && data.plan in ['basico', 'pro', 'top']
         && data.activo is bool
+        && (!('esPrueba' in data) || data.esPrueba is bool)
+        && (!('pruebaHasta' in data) || isBoundedString(data.pruebaHasta, 0, 40))
+        && (!('pruebaExpiraMs' in data) || isBoundedInt(data.pruebaExpiraMs, 0, 9999999999999))
         && isBoundedString(data.creadoPor, 1, 128)
         && isBoundedString(data.createdAt, 1, 40)
         && isBoundedString(data.updatedAt, 1, 40);
