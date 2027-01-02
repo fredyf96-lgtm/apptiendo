@@ -65,11 +65,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card auth-modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <div>
-            <h3 className="modal-title">Ingresar a APPTIENDO</h3>
-            <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
-              Dueño, cajero (con su clave propia) o administrador
-            </p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <img
+              src="/logo-icon.png"
+              alt="APPTIENDO"
+              style={{ width: 34, height: 34, objectFit: 'contain', flexShrink: 0 }}
+            />
+            <div>
+              <h3 className="modal-title">Ingresar a APPTIENDO</h3>
+              <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+                Dueño, cajero (con su clave propia) o administrador
+              </p>
+            </div>
           </div>
           <button
             type="button"

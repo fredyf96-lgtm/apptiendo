@@ -22,7 +22,6 @@ import {
   ShieldCheck,
   ShoppingBag,
   Sparkles,
-  Store,
   UserCheck,
   Users,
 } from 'lucide-react';

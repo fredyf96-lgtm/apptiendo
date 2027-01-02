@@ -468,37 +468,11 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
           <div className="gate-intro-halo" aria-hidden="true" />
           <div className="gate-intro-center">
             <div className="gate-intro-emblem" aria-hidden="true">
-              <svg
-                width="42"
-                height="42"
-                viewBox="0 0 24 24"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <path
-                  className="gate-intro-stroke-main"
-                  d="M4 18.5L10.6 5.2C11.15 4.1 12.85 4.1 13.4 5.2L20 18.5"
-                  stroke="currentColor"
-                  strokeWidth="2.1"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path
-                  className="gate-intro-stroke-pulse"
-                  d="M7.6 14.2H12.2L14 11.4L16.4 14.2"
-                  stroke="#5eead4"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <circle
-                  className="gate-intro-dot"
-                  cx="12"
-                  cy="18.2"
-                  r="1.6"
-                  fill="#5eead4"
-                />
-              </svg>
+              <img
+                src="/logo-icon.png"
+                alt="APPTIENDO"
+                className="gate-intro-logo-img"
+              />
             </div>
             <div className="gate-intro-wordmark">APPTIENDO</div>
             <div className="gate-intro-tagline">
@@ -516,30 +490,11 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
         <div className="gate-topbar-inner">
           <div className="gate-brand">
             <div className="gate-brand-mark" aria-hidden="true">
-              {/* Bespoke APPTIENDO Geometric Emblem */}
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <path
-                  d="M4 18.5L10.6 5.2C11.15 4.1 12.85 4.1 13.4 5.2L20 18.5"
-                  stroke="currentColor"
-                  strokeWidth="2.3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M7.6 14.2H12.2L14 11.4L16.4 14.2"
-                  stroke="#6ee7b7"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <circle cx="12" cy="18.2" r="1.5" fill="#6ee7b7" />
-              </svg>
+              <img
+                src="/logo-icon.png"
+                alt=""
+                className="gate-brand-logo-img"
+              />
             </div>
             <div className="gate-brand-text">
               <span className="gate-brand-name">APPTIENDO</span>
@@ -813,9 +768,14 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
                     className="gate-spark-svg"
                   >
                     <defs>
-                      <linearGradient id="gateSparkFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#10b981" stopOpacity="0.32" />
-                        <stop offset="100%" stopColor="#10b981" stopOpacity="0" />
+                      <linearGradient id="gateSparkFill" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stopColor="#01cd74" stopOpacity="0.26" />
+                        <stop offset="55%" stopColor="#07b5c0" stopOpacity="0.18" />
+                        <stop offset="100%" stopColor="#07b5c0" stopOpacity="0" />
+                      </linearGradient>
+                      <linearGradient id="gateSparkStroke" x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stopColor="#01cd74" />
+                        <stop offset="100%" stopColor="#22d3ee" />
                       </linearGradient>
                     </defs>
                     <line
@@ -823,7 +783,7 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
                       y1="26"
                       x2="288"
                       y2="26"
-                      stroke="rgba(255,255,255,0.06)"
+                      stroke="rgba(148, 197, 222, 0.09)"
                       strokeDasharray="3 4"
                     />
                     <line
@@ -831,15 +791,15 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
                       y1="52"
                       x2="288"
                       y2="52"
-                      stroke="rgba(255,255,255,0.06)"
+                      stroke="rgba(148, 197, 222, 0.09)"
                       strokeDasharray="3 4"
                     />
                     <polygon points={activeSlide.sparkArea} fill="url(#gateSparkFill)" />
                     <polyline
                       points={activeSlide.sparkPoints}
                       fill="none"
-                      stroke="#34d399"
-                      strokeWidth="2.3"
+                      stroke="url(#gateSparkStroke)"
+                      strokeWidth="2.4"
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       className="gate-spark-line"
@@ -847,8 +807,8 @@ export const LoginHeroGate: React.FC<LoginHeroGateProps> = ({
                     <circle
                       cx={activeSlide.sparkEnd.x}
                       cy={activeSlide.sparkEnd.y}
-                      r="3.6"
-                      fill="#a7f3d0"
+                      r="3.8"
+                      fill="#38e8d8"
                     />
                   </svg>
                 </div>
