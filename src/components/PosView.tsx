@@ -10,7 +10,6 @@ import {
   FileText,
   Flame,
   Inbox,
-  Lock,
   MessageCircle,
   Minus,
   Pencil,
@@ -158,7 +157,6 @@ export const PosView: React.FC<PosViewProps> = ({
   savingSale,
   operadorNombre,
   onNotify,
-  onOpenCierreModal,
   onCompleteSale,
 }) => {
   const vMeta = getVerticalMeta(vertical);
@@ -412,7 +410,15 @@ export const PosView: React.FC<PosViewProps> = ({
       .sort((a, b) => b.vendidos - a.vendidos || a.nombre.localeCompare(b.nombre));
 
     if (!vMeta.usesMasterCatalog) {
-      const combined: SellableItem[] = [...fromInv.slice(0, 6)];
+      const seenTopKeys = new Set<string>();
+      const combined: SellableItem[] = [];
+      for (const item of fromInv) {
+        const dedupeKey = `${item.nombre.trim().toLowerCase()}||${(item.talla || '').trim().toLowerCase()}`;
+        if (seenTopKeys.has(dedupeKey)) continue;
+        seenTopKeys.add(dedupeKey);
+        combined.push(item);
+        if (combined.length >= 6) break;
+      }
       if (combined.length < 6) {
         const usedNames = new Set(combined.map((c) => c.nombre.toLowerCase()));
         const rawCatalog = getSuggestedSellableCatalog(vertical);
@@ -1958,17 +1964,6 @@ export const PosView: React.FC<PosViewProps> = ({
               <Plus size={16} />
               <span>Valor libre</span>
             </button>
-            {onOpenCierreModal && (
-              <button
-                type="button"
-                className="btn btn-cierre-quick register-free-btn"
-                onClick={onOpenCierreModal}
-                title="Cerrar turno y enviar arqueo de caja por WhatsApp"
-              >
-                <Lock size={15} />
-                <span>Cerrar Caja</span>
-              </button>
-            )}
           </div>
 
           {showQuickAdd && (

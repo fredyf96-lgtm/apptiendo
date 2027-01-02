@@ -49,6 +49,7 @@ import {
   triggerTicketPdfDownload,
 } from '../utils/ticketPdf';
 import { AuditoriaPanel } from './AuditoriaPanel';
+import { DataCaptureAnalyticsPanel } from './DataCaptureAnalyticsPanel';
 import {
   BrandSalesChart,
   CategorySalesChart,
@@ -1665,6 +1666,17 @@ export const IndicadoresView: React.FC<IndicadoresViewProps> = ({
               </p>
             </div>
           </section>
+
+          {/* Data Capture & CRM Management Analytics (Pro & Top+IA) */}
+          <DataCaptureAnalyticsPanel
+            vertical={vertical}
+            isTop={isTop}
+            periodLabel={activePeriodLabel}
+            ventasPeriodo={filteredSales}
+            allVentas={ventas}
+            clientes={clientes}
+            onOpenAiCoach={onOpenAiCoach}
+          />
 
           {/* Chart 2 & 3: Tailored per vertical!
               - Food: Top Categorías de Carta + Canales de Pedido (En local / Para llevar / Domicilio)
