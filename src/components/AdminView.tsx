@@ -60,7 +60,13 @@ interface AdminViewProps {
   onDeletePerfil: (storeUid: string) => Promise<void>;
 }
 
-const TRIAL_DURATION_OPTIONS = [3, 7, 14, 30] as const;
+const TRIAL_DURATION_OPTIONS = [1, 3, 5, 7, 14] as const;
+
+const PLAN_DEFAULT_TRIAL_DAYS: Record<PlanTier, number> = {
+  basico: 5,
+  pro: 3,
+  top: 1,
+};
 
 function generateQuickPin(): string {
   return String(Math.floor(100000 + Math.random() * 900000));
@@ -141,7 +147,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [plan, setPlan] = useState<PlanTier>('basico');
   const [activo, setActivo] = useState(true);
   const [esPrueba, setEsPrueba] = useState(false);
-  const [trialDays, setTrialDays] = useState<number>(7);
+  const [trialDays, setTrialDays] = useState<number>(PLAN_DEFAULT_TRIAL_DAYS.top);
   const [notasAdmin, setNotasAdmin] = useState('');
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -223,6 +229,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   }, [ownerStores, cashiersByStore, search, filterPlan]);
 
   function openCreateStore(defaultPlan: PlanTier = 'basico', startAsTrial = false) {
+    const defaultDays = PLAN_DEFAULT_TRIAL_DAYS[defaultPlan];
     setModalRole('dueno');
     setParentStore(null);
     setIsEdit(false);
@@ -237,8 +244,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setPlan(defaultPlan);
     setActivo(true);
     setEsPrueba(startAsTrial);
-    setTrialDays(7);
-    setNotasAdmin(startAsTrial ? 'Prueba guiada 7 días' : '');
+    setTrialDays(defaultDays);
+    setNotasAdmin(
+      startAsTrial
+        ? `Prueba ${PLANS[defaultPlan].badge} · ${defaultDays} ${defaultDays === 1 ? 'día' : 'días'}`
+        : ''
+    );
     setFormError('');
     setModalOpen(true);
   }
@@ -425,7 +436,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
     const lines = [
       `¡Hola *${params.nombrePersona || params.nombreTienda}*! 👋`,
       params.esPrueba
-        ? `Ya quedó activada tu *Prueba Guiada${params.trialDays ? ` de ${params.trialDays} días` : ''}* en *APPTIENDO* para *${params.nombreTienda}* con el *${planInfo.nombre}*${params.pruebaLabel ? ` (vigente hasta el *${params.pruebaLabel}*)` : ''}.`
+        ? `Ya quedó activada tu *Prueba Guiada${
+            params.trialDays
+              ? ` de ${params.trialDays} ${params.trialDays === 1 ? 'día' : 'días'}`
+              : ''
+          }* en *APPTIENDO* para *${params.nombreTienda}* con el *${planInfo.nombre}*${
+            params.pruebaLabel ? ` (vigente hasta el *${params.pruebaLabel}*)` : ''
+          }.`
         : `Ya quedó creado tu acceso de *Dueño* a *APPTIENDO* para *${params.nombreTienda}* con el *${planInfo.nombre}* (no necesitas cuenta de Google).`,
       '',
       `🔗 Ingresa aquí desde tu celular o computador:`,
@@ -456,7 +473,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               Panel de Administrador · Tiendas, Pruebas y Planes
             </h2>
             <p style={{ margin: '3px 0 0', fontSize: '0.82rem', color: 'var(--ink-muted)' }}>
-              Activa pruebas guiadas con vencimiento automático o licencias definitivas con usuario y clave propios.
+              Activa pruebas exclusivas (Básico 5d · Pro 3d · Top + IA 1d) o licencias definitivas con usuario y clave propios.
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -467,7 +484,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               onClick={() => openCreateStore('top', true)}
             >
               <Clock size={15} />
-              Crear Prueba (7d)
+              Crear Prueba
             </button>
             <button type="button" className="btn btn-primary" onClick={() => openCreateStore('basico', false)}>
               <Plus size={16} />
@@ -626,7 +643,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               </h3>
               <p>
                 {filterPlan === 'prueba'
-                  ? 'Crea una prueba guiada de 7 días para enganchar a un nuevo negocio y pasarla a plan pago en 1 clic.'
+                  ? 'Activa una prueba exclusiva (5d Básico, 3d Pro o 1d Top + IA) y pásala a plan pago en 1 clic.'
                   : 'Crea el primer usuario y clave para una tienda cliente. Luego podrás agregarle perfiles de cajero con su propia clave aparte de la del dueño.'}
               </p>
               <button
@@ -636,7 +653,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 onClick={() => openCreateStore(filterPlan === 'prueba' ? 'top' : 'basico', filterPlan === 'prueba')}
               >
                 <Plus size={15} />
-                {filterPlan === 'prueba' ? 'Crear prueba de 7 días' : 'Crear primer acceso'}
+                {filterPlan === 'prueba' ? 'Crear prueba guiada' : 'Crear primer acceso'}
               </button>
             </div>
           ) : (
@@ -748,10 +765,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                   <button
                                     type="button"
                                     className="btn btn-secondary btn-sm"
-                                    title="Extender 7 días adicionales de prueba"
-                                    onClick={() => onExtendTrial(p, 7)}
+                                    title="Extender 3 días adicionales de prueba"
+                                    onClick={() => onExtendTrial(p, 3)}
                                   >
-                                    +7d
+                                    +3d
                                   </button>
                                 </>
                               )}
@@ -1182,15 +1199,20 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                 ? 'transferencia'
                                 : 'fiado'
                             } ${plan === t ? 'active' : ''}`}
-                            onClick={() => setPlan(t)}
+                            onClick={() => {
+                              setPlan(t);
+                              if (!isEdit && esPrueba) {
+                                setTrialDays(PLAN_DEFAULT_TRIAL_DAYS[t]);
+                              }
+                            }}
                           >
                             <strong>{PLANS[t].badge}</strong>
                             <span style={{ fontSize: '0.68rem', fontWeight: 500 }}>
                               {t === 'basico'
-                                ? 'POS + Fiados'
+                                ? 'Prueba 5d · POS'
                                 : t === 'pro'
-                                ? '+ Reportes Pro'
-                                : '+ Coach IA'}
+                                ? 'Prueba 3d · Pro'
+                                : 'Prueba 1d · IA'}
                             </span>
                           </button>
                         ))}
@@ -1223,7 +1245,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           type="button"
                           className={`chip ${esPrueba ? 'active' : ''}`}
                           style={{ justifyContent: 'center', padding: '8px 10px', fontSize: '0.78rem' }}
-                          onClick={() => setEsPrueba(true)}
+                          onClick={() => {
+                            setEsPrueba(true);
+                            if (!isEdit) setTrialDays(PLAN_DEFAULT_TRIAL_DAYS[plan]);
+                          }}
                         >
                           <Clock size={14} />
                           Prueba Guiada
@@ -1233,7 +1258,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       {esPrueba && (
                         <div style={{ marginTop: 10 }}>
                           <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--ink-secondary)', marginBottom: 6 }}>
-                            Duración automática de la prueba:
+                            Duración automática de la prueba (sugerido para {PLANS[plan].badge}: {PLAN_DEFAULT_TRIAL_DAYS[plan]} {PLAN_DEFAULT_TRIAL_DAYS[plan] === 1 ? 'día' : 'días'}):
                           </div>
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             {TRIAL_DURATION_OPTIONS.map((days) => (
@@ -1244,7 +1269,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                 style={{ padding: '5px 11px', fontSize: '0.76rem' }}
                                 onClick={() => setTrialDays(days)}
                               >
-                                {days} días{days === 7 ? ' (Recomendado)' : ''}
+                                {days} {days === 1 ? 'día' : 'días'}
+                                {days === PLAN_DEFAULT_TRIAL_DAYS[plan] ? ' ★' : ''}
                               </button>
                             ))}
                           </div>

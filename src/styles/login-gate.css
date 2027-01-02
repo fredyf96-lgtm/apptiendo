@@ -2104,7 +2104,127 @@
   flex-shrink: 0;
 }
 
+.gate-trial-modal-live {
+  max-width: 630px;
+}
+
+.gate-trial-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.gate-trial-cat-hint {
+  margin: 4px 2px 0;
+  font-size: 0.72rem;
+  line-height: 1.38;
+  color: rgba(162, 188, 208, 0.74);
+  font-style: italic;
+}
+
+.gate-trial-plan-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.gate-trial-plan-btn {
+  border: 1px solid rgba(148, 197, 222, 0.16);
+  background: rgba(5, 14, 24, 0.56);
+  color: rgba(203, 222, 236, 0.86);
+  border-radius: 12px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.15s ease;
+}
+
+.gate-trial-plan-btn:hover {
+  border-color: rgba(56, 224, 212, 0.42);
+  background: rgba(7, 181, 192, 0.12);
+}
+
+.gate-trial-plan-btn.active {
+  background: linear-gradient(135deg, rgba(1, 205, 116, 0.2) 0%, rgba(7, 181, 192, 0.24) 100%);
+  border-color: rgba(56, 224, 212, 0.58);
+  color: #f0fdfa;
+  box-shadow: 0 6px 16px rgba(7, 181, 192, 0.16);
+}
+
+.gate-trial-plan-btn strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.gate-trial-plan-btn small {
+  font-size: 0.67rem;
+  font-weight: 700;
+  color: #5eead4;
+}
+
+.gate-trial-plan-btn.tier-top.active small {
+  color: #fcd34d;
+}
+
+.gate-trial-waiting {
+  padding: 13px 14px;
+  border-radius: 14px;
+  border: 1px dashed rgba(56, 224, 212, 0.28);
+  background: rgba(5, 14, 24, 0.44);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.77rem;
+  line-height: 1.4;
+  color: rgba(176, 206, 226, 0.8);
+  flex-shrink: 0;
+}
+
+.gate-trial-waiting svg {
+  color: #2ee6c5;
+  flex-shrink: 0;
+}
+
+.gate-trial-live-wrap {
+  margin-top: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.gate-mission-cta:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  transform: none;
+  filter: none;
+  box-shadow: none;
+}
+
 @media (max-width: 560px) {
+  .gate-trial-grid-2 {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .gate-trial-plan-btn {
+    padding: 7px 6px;
+  }
+
+  .gate-trial-plan-btn strong {
+    font-size: 0.71rem;
+  }
+
+  .gate-trial-plan-btn small {
+    font-size: 0.64rem;
+  }
+
   .gate-trial-welcome-card {
     padding: 13px 13px;
   }
