@@ -94,12 +94,18 @@ export const CierreCajaModal: React.FC<CierreCajaModalProps> = ({
       opMap.set(opName, curr);
     }
 
-    const abonosEfectivo = movsInScope
-      .filter((m) => m.tipo === 'abono' && m.metodo === 'efectivo')
+    const abonosList = movsInScope
+      .filter((m) => m.tipo === 'abono')
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+
+    const abonosEfectivo = abonosList
+      .filter((m) => m.metodo === 'efectivo')
       .reduce((acc, m) => acc + m.monto, 0);
-    const abonosTransferencia = movsInScope
-      .filter((m) => m.tipo === 'abono' && m.metodo === 'transferencia')
+    const abonosTransferencia = abonosList
+      .filter((m) => m.metodo === 'transferencia')
       .reduce((acc, m) => acc + m.monto, 0);
+    const totalAbonos = abonosEfectivo + abonosTransferencia;
+    const separePendienteHoy = Math.max(0, ventasFiado - Math.min(ventasFiado, totalAbonos));
 
     const efectivoEsperado = ventasEfectivo + abonosEfectivo;
     const carteraTotal = clientes.reduce((acc, c) => acc + c.saldoDeuda, 0);
@@ -110,8 +116,11 @@ export const CierreCajaModal: React.FC<CierreCajaModalProps> = ({
       ventasEfectivo,
       ventasTransferencia,
       ventasFiado,
+      separePendienteHoy,
       abonosEfectivo,
       abonosTransferencia,
+      totalAbonos,
+      abonosList,
       efectivoEsperado,
       carteraTotal,
       desgloseOperadores: Array.from(opMap.values()).sort((a, b) => b.total - a.total),
@@ -232,7 +241,9 @@ export const CierreCajaModal: React.FC<CierreCajaModalProps> = ({
                 <strong className="tabular">{formatCOP(summary.efectivoEsperado)}</strong>
                 <small>
                   {hasCredit
-                    ? `Ventas ${formatCOP(summary.ventasEfectivo)} + Abonos ${formatCOP(summary.abonosEfectivo)}`
+                    ? summary.abonosEfectivo > 0
+                      ? `Contado ${formatCOP(summary.ventasEfectivo)} + ${isSepare ? 'Abonos Separe' : 'Abonos'} ${formatCOP(summary.abonosEfectivo)}`
+                      : `Solo contado (${formatCOP(summary.ventasEfectivo)}) · $0 abonos`
                     : `Total cobrado en efectivo`}
                 </small>
               </div>
@@ -241,11 +252,27 @@ export const CierreCajaModal: React.FC<CierreCajaModalProps> = ({
                 <strong className="tabular">
                   {formatCOP(summary.ventasTransferencia + summary.abonosTransferencia)}
                 </strong>
+                {hasCredit && summary.abonosTransferencia > 0 && (
+                  <small>
+                    Contado {formatCOP(summary.ventasTransferencia)} + Abonos{' '}
+                    {formatCOP(summary.abonosTransferencia)}
+                  </small>
+                )}
               </div>
               {hasCredit ? (
                 <div className="cierre-stat">
-                  <span>{isSepare ? 'Plan Separe anotado' : 'Fiado anotado'}</span>
-                  <strong className="tabular">{formatCOP(summary.ventasFiado)}</strong>
+                  <span>{isSepare ? 'Plan Separe pendiente (hoy)' : 'Fiado pendiente (hoy)'}</span>
+                  <strong className="tabular">
+                    {formatCOP(isSepare ? summary.separePendienteHoy : summary.ventasFiado)}
+                  </strong>
+                  {isSepare && summary.ventasFiado > 0 && (
+                    <small>
+                      Separado {formatCOP(summary.ventasFiado)}
+                      {summary.totalAbonos > 0
+                        ? ` · Abonado ${formatCOP(Math.min(summary.ventasFiado, summary.totalAbonos))}`
+                        : ''}
+                    </small>
+                  )}
                 </div>
               ) : (
                 <div className="cierre-stat">
@@ -260,6 +287,31 @@ export const CierreCajaModal: React.FC<CierreCajaModalProps> = ({
                 </div>
               )}
             </div>
+
+            {hasCredit && summary.abonosList.length > 0 && (
+              <div className="cierre-abonos-detail">
+                <div className="cierre-abonos-head">
+                  <span>
+                    Origen de abonos incluidos ({summary.abonosList.length})
+                  </span>
+                  <strong className="tabular">{formatCOP(summary.totalAbonos)}</strong>
+                </div>
+                <ul className="cierre-abonos-list">
+                  {summary.abonosList.map((m) => (
+                    <li key={m.id} className="cierre-abonos-row">
+                      <div className="cierre-abonos-info">
+                        <strong>{m.clienteNombre}</strong>
+                        <span>
+                          {m.detalle || (isSepare ? 'Abono Plan Separe' : 'Abono recibido')} ·{' '}
+                          {m.metodo === 'transferencia' ? 'Nequi/Transf.' : 'Efectivo'}
+                        </span>
+                      </div>
+                      <span className="tabular cierre-abonos-amt">+{formatCOP(m.monto)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {/* Physical Cash Count (Arqueo) */}
             <div>

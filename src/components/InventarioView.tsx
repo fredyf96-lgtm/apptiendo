@@ -5,6 +5,7 @@ import {
   Check,
   ChefHat,
   ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   Minus,
   Package,
@@ -90,10 +91,15 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
 
   // Search
   const [searchText, setSearchText] = useState('');
+  const [expandedSearchGroupKey, setExpandedSearchGroupKey] = useState<string | null>(null);
   const [resultLimit, setResultLimit] = useState(24);
   const [catalogResults, setCatalogResults] = useState<CatalogProduct[]>([]);
   const [catalogTotalMatches, setCatalogTotalMatches] = useState(0);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
+
+  useEffect(() => {
+    setExpandedSearchGroupKey(null);
+  }, [searchText]);
 
   // Filters
   const [onlyLowStock, setOnlyLowStock] = useState(false);
@@ -364,6 +370,94 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
     invByCode,
     suggestedCatalogList,
   ]);
+
+  const searchModaGroups = useMemo(() => {
+    if (!isSearching || !vMeta.hasSizeColorVariants) return [];
+    const sizeOrder = [
+      '4', '6', '8', '10', '12', '14', '16',
+      'XS', 'S', 'M', 'L', 'XL', 'XXL', 'ÚNICA',
+      '35', '36', '37', '38', '39', '40', '41',
+    ];
+    const map = new Map<
+      string,
+      {
+        groupKey: string;
+        nombre: string;
+        marca: string;
+        proveedor: string;
+        categoria: string;
+        color: string;
+        precio: number;
+        totalStock: number;
+        hasRealStock: boolean;
+        suggestedRef?: SuggestedCatalogItem;
+        suggestedSizes: string[];
+        variants: { size: string; item: (typeof textSearchItems)[number]; invMatch?: ProductoInventario }[];
+      }
+    >();
+
+    for (const item of textSearchItems) {
+      if (item.suggestedRef) {
+        const groupKey = `sug||${item.nombre.toLowerCase()}||${item.categoria.toLowerCase()}`;
+        if (!map.has(groupKey)) {
+          map.set(groupKey, {
+            groupKey,
+            nombre: item.nombre,
+            marca: '',
+            proveedor: '',
+            categoria: item.categoria,
+            color: '',
+            precio: item.precio,
+            totalStock: 0,
+            hasRealStock: false,
+            suggestedRef: item.suggestedRef,
+            suggestedSizes: item.suggestedRef.tallas || ['S', 'M', 'L', 'XL'],
+            variants: [],
+          });
+        }
+        continue;
+      }
+
+      const invMatch = item.inventarioId
+        ? inventario.find((i) => i.id === item.inventarioId)
+        : undefined;
+      const color = invMatch ? extractColorFromItem(invMatch) : item.color || '';
+      const size = invMatch
+        ? extractSizeFromItem(invMatch)
+        : item.talla?.trim() || item.tamano || 'Única';
+      const groupKey = `${item.nombre.toLowerCase()}||${color.toLowerCase()}||${(item.marca || '').toLowerCase()}`;
+      const existing = map.get(groupKey);
+      if (existing) {
+        existing.totalStock += item.stock ?? 0;
+        if (!existing.proveedor && item.proveedor) existing.proveedor = item.proveedor;
+        existing.variants.push({ size, item, invMatch });
+      } else {
+        map.set(groupKey, {
+          groupKey,
+          nombre: item.nombre,
+          marca: (item.marca || '').trim(),
+          proveedor: item.proveedor || '',
+          categoria: item.categoria,
+          color,
+          precio: item.precio,
+          totalStock: item.stock ?? 0,
+          hasRealStock: true,
+          suggestedSizes: [],
+          variants: [{ size, item, invMatch }],
+        });
+      }
+    }
+
+    return Array.from(map.values()).map((g) => ({
+      ...g,
+      variants: g.variants.sort((a, b) => {
+        const ia = sizeOrder.indexOf(a.size.toUpperCase());
+        const ib = sizeOrder.indexOf(b.size.toUpperCase());
+        if (ia >= 0 && ib >= 0) return ia - ib;
+        return a.size.localeCompare(b.size);
+      }),
+    }));
+  }, [isSearching, vMeta.hasSizeColorVariants, textSearchItems, inventario]);
 
   const filteredStockList = useMemo(() => {
     return scopedInventario
@@ -983,6 +1077,8 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
             <span className="register-section-hint">
               {loadingCatalog
                 ? 'Buscando...'
+                : vMeta.hasSizeColorVariants
+                ? `${searchModaGroups.length} ${searchModaGroups.length === 1 ? 'referencia' : 'referencias'} · toca para ver tallas`
                 : `${(vMeta.usesMasterCatalog ? Math.max(textSearchItems.length, catalogTotalMatches) : textSearchItems.length).toLocaleString('es-CO')} encontrados`}
             </span>
           </div>
@@ -1004,6 +1100,156 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                 <PackagePlus size={15} />
                 Crear “{searchText.trim()}”
               </button>
+            </div>
+          ) : vMeta.hasSizeColorVariants ? (
+            <div className="moda-pos-grid">
+              {searchModaGroups.map((group) => {
+                const isExpanded =
+                  searchModaGroups.length === 1 || expandedSearchGroupKey === group.groupKey;
+                const sizeLabels = group.hasRealStock
+                  ? group.variants.map((v) => v.size)
+                  : group.suggestedSizes;
+
+                return (
+                  <div
+                    key={group.groupKey}
+                    className={`moda-pos-card moda-search-card ${isExpanded ? 'expanded' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className="moda-search-card-trigger"
+                      onClick={() =>
+                        setExpandedSearchGroupKey((prev) =>
+                          prev === group.groupKey ? null : group.groupKey
+                        )
+                      }
+                      aria-expanded={isExpanded}
+                    >
+                      <div className="moda-pos-card-top">
+                        <span className="register-brand-tag">
+                          {group.marca || group.categoria}
+                        </span>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          {group.hasRealStock ? (
+                            <span className="stock-pill">Conteo: {group.totalStock}</span>
+                          ) : (
+                            <span className="suggested-pill">Base sugerida</span>
+                          )}
+                          <span className="tabular moda-pos-price">
+                            {formatCOP(group.precio)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="moda-pos-name">{group.nombre}</div>
+
+                      {(group.color || group.proveedor) && (
+                        <div className="moda-pos-sub">
+                          {[group.color, group.proveedor ? `Prov: ${group.proveedor}` : '']
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      )}
+
+                      <div className="moda-search-card-foot">
+                        <div className="moda-search-sizes-preview">
+                          <span>
+                            {sizeLabels.length}{' '}
+                            {sizeLabels.length === 1 ? 'talla' : 'tallas'}:{' '}
+                            <strong>{sizeLabels.join(' · ')}</strong>
+                          </span>
+                        </div>
+                        <span className="moda-search-toggle-pill">
+                          {isExpanded ? (
+                            <>
+                              Ocultar <ChevronUp size={14} />
+                            </>
+                          ) : (
+                            <>
+                              Ver tallas <ChevronDown size={14} />
+                            </>
+                          )}
+                        </span>
+                      </div>
+                    </button>
+
+                    {isExpanded && (
+                      <div className="moda-search-sizes-drawer">
+                        {group.hasRealStock ? (
+                          <>
+                            <div className="moda-search-drawer-hint">
+                              Toca una talla para editar conteo/precio, o ajusta con − / +:
+                            </div>
+                            <div className="moda-pos-sizes">
+                              {group.variants.map(({ size, item, invMatch }) => {
+                                const isLow =
+                                  typeof item.stock === 'number' &&
+                                  typeof item.stockMinimo === 'number' &&
+                                  item.stock <= item.stockMinimo;
+                                return (
+                                  <div key={item.key} className="moda-size-tap-wrap">
+                                    {invMatch && (
+                                      <button
+                                        type="button"
+                                        className="moda-size-minus-btn"
+                                        aria-label={`Restar 1 talla ${size} de ${group.nombre}`}
+                                        disabled={invMatch.stock <= 0}
+                                        onClick={() => onAdjustStock(invMatch, -1)}
+                                      >
+                                        <Minus size={13} />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className={`moda-size-tap-btn ${isLow ? 'low' : ''}`}
+                                      onClick={() => openQuickCount(item)}
+                                      title={`Contar talla ${size} · Actual: ${item.stock ?? 0}`}
+                                    >
+                                      <strong>{size}</strong>
+                                      <span>{item.stock ?? 0} uds</span>
+                                    </button>
+                                    {invMatch && (
+                                      <button
+                                        type="button"
+                                        className="moda-size-plus-btn"
+                                        aria-label={`Sumar 1 talla ${size} de ${group.nombre}`}
+                                        onClick={() => onAdjustStock(invMatch, 1)}
+                                      >
+                                        <Plus size={13} />
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="moda-search-drawer-hint">
+                              Base sugerida: toca cualquier talla para registrar el conteo de esta referencia:
+                            </div>
+                            <div className="moda-pos-sizes">
+                              {group.suggestedSizes.map((size) => (
+                                <button
+                                  key={size}
+                                  type="button"
+                                  className="moda-size-tap-btn"
+                                  onClick={() =>
+                                    group.suggestedRef && openFromSuggested(group.suggestedRef)
+                                  }
+                                >
+                                  <strong>{size}</strong>
+                                  <span>+ Contar</span>
+                                </button>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <>

@@ -4,6 +4,8 @@ import {
   BookOpenCheck,
   Check,
   ChefHat,
+  ChevronDown,
+  ChevronUp,
   Download,
   FileText,
   Flame,
@@ -205,10 +207,15 @@ export const PosView: React.FC<PosViewProps> = ({
   const [quickName, setQuickName] = useState('');
   const [quickPrice, setQuickPrice] = useState('');
   const [lastTicketPdf, setLastTicketPdf] = useState<PreparedTicketPdf | null>(null);
+  const [expandedSearchGroupKey, setExpandedSearchGroupKey] = useState<string | null>(null);
 
   const canUseWebSerial = isWebSerialSupported();
   const canSharePdf = canNativeSharePdfFiles();
   const isSearching = searchText.trim().length > 0;
+
+  useEffect(() => {
+    setExpandedSearchGroupKey(null);
+  }, [searchText]);
 
   // Never allow fiado/separe in Food / Restaurant verticals
   useEffect(() => {
@@ -540,9 +547,8 @@ export const PosView: React.FC<PosViewProps> = ({
     );
   }, [mergedNonMasterItems, selectedOwnCat]);
 
-  // Grouped styles with 1-tap size chips for Moda / Pijamas POS
-  const modaPosStyleGroups = useMemo(() => {
-    if (!vMeta.hasSizeColorVariants) return [];
+  // Helper: unify Moda/Pijamas items by reference (nombre + color + marca) with sorted sizes
+  const groupModaSellableItems = (items: SellableItem[]) => {
     const map = new Map<
       string,
       {
@@ -553,8 +559,11 @@ export const PosView: React.FC<PosViewProps> = ({
         color: string;
         categoria: string;
         precio: number;
+        totalStock: number;
+        hasRealStock: boolean;
         isSuggested: boolean;
         variants: { size: string; item: SellableItem }[];
+        seenSizes: Set<string>;
       }
     >();
     const sizeOrder = [
@@ -562,7 +571,7 @@ export const PosView: React.FC<PosViewProps> = ({
       'XS', 'S', 'M', 'L', 'XL', 'XXL', 'ÚNICA',
       '35', '36', '37', '38', '39', '40', '41',
     ];
-    for (const item of ownCatalogItems) {
+    for (const item of items) {
       const size =
         item.talla?.trim() ||
         item.tamano.match(/talla\s+([A-Za-z0-9/]+)/i)?.[1]?.toUpperCase() ||
@@ -572,11 +581,20 @@ export const PosView: React.FC<PosViewProps> = ({
         item.color?.trim() ||
         (item.tamano.includes('·') ? item.tamano.split('·')[1].trim() : '');
       const groupKey = `${item.nombre.toLowerCase()}||${color.toLowerCase()}||${(item.marca || '').toLowerCase()}`;
+      const sizeKey = size.toUpperCase();
       const existing = map.get(groupKey);
       if (existing) {
+        // Prefer real inventory variant over suggested if both share the exact same size
+        if (existing.seenSizes.has(sizeKey)) continue;
+        existing.seenSizes.add(sizeKey);
         existing.variants.push({ size, item });
-        if (!item.isSuggested) existing.isSuggested = false;
+        if (!item.isSuggested) {
+          existing.isSuggested = false;
+          existing.hasRealStock = true;
+          existing.totalStock += item.stock ?? 0;
+        }
       } else {
+        const isSug = Boolean(item.isSuggested);
         map.set(groupKey, {
           groupKey,
           nombre: item.nombre,
@@ -585,13 +603,25 @@ export const PosView: React.FC<PosViewProps> = ({
           color,
           categoria: item.categoria,
           precio: item.precio,
-          isSuggested: Boolean(item.isSuggested),
+          totalStock: isSug ? 0 : item.stock ?? 0,
+          hasRealStock: !isSug,
+          isSuggested: isSug,
           variants: [{ size, item }],
+          seenSizes: new Set([sizeKey]),
         });
       }
     }
     return Array.from(map.values()).map((g) => ({
-      ...g,
+      groupKey: g.groupKey,
+      nombre: g.nombre,
+      marca: g.marca,
+      proveedor: g.proveedor,
+      color: g.color,
+      categoria: g.categoria,
+      precio: g.precio,
+      totalStock: g.totalStock,
+      hasRealStock: g.hasRealStock,
+      isSuggested: g.isSuggested,
       variants: g.variants.sort((a, b) => {
         const ia = sizeOrder.indexOf(a.size.toUpperCase());
         const ib = sizeOrder.indexOf(b.size.toUpperCase());
@@ -599,6 +629,12 @@ export const PosView: React.FC<PosViewProps> = ({
         return a.size.localeCompare(b.size);
       }),
     }));
+  };
+
+  // Grouped styles with 1-tap size chips for Moda / Pijamas POS
+  const modaPosStyleGroups = useMemo(() => {
+    if (!vMeta.hasSizeColorVariants) return [];
+    return groupModaSellableItems(ownCatalogItems);
   }, [vMeta.hasSizeColorVariants, ownCatalogItems]);
 
   // Text search combined results (includes real inventory + master catalog for Tienda OR vertical suggested base catalog)
@@ -646,7 +682,9 @@ export const PosView: React.FC<PosViewProps> = ({
           .toLowerCase();
         return q.split(/\s+/).every((tok) => hay.includes(tok));
       });
-      return [...matchedInv, ...matchedSuggested].slice(0, 60);
+      // Keep full size sets for Moda before grouping by reference
+      const limit = vMeta.hasSizeColorVariants ? 250 : 60;
+      return [...matchedInv, ...matchedSuggested].slice(0, limit);
     }
 
     const invCodes = new Set(matchedInv.map((i) => i.codigo));
@@ -671,8 +709,14 @@ export const PosView: React.FC<PosViewProps> = ({
     sellableInventario,
     catalogResults,
     vMeta.usesMasterCatalog,
+    vMeta.hasSizeColorVariants,
     suggestedSellableItems,
   ]);
+
+  const searchModaGroups = useMemo(() => {
+    if (!isSearching || !vMeta.hasSizeColorVariants) return [];
+    return groupModaSellableItems(textSearchItems);
+  }, [isSearching, vMeta.hasSizeColorVariants, textSearchItems]);
 
   const cartQtyByKey = useMemo(() => {
     const map = new Map<string, number>();
@@ -1408,9 +1452,6 @@ export const PosView: React.FC<PosViewProps> = ({
               className={`method-btn fiado ${metodoPago === 'fiado' ? 'active' : ''}`}
               onClick={() => {
                 setMetodoPago('fiado');
-                if (vMeta.creditMode === 'separe' && !separeAbono && cartTotal > 0) {
-                  setSepareAbono(String(Math.round((cartTotal * 0.3) / 1000) * 1000));
-                }
               }}
             >
               <BookOpenCheck size={20} />
@@ -1436,7 +1477,7 @@ export const PosView: React.FC<PosViewProps> = ({
 
             <div className="field" style={{ marginBottom: 8 }}>
               <label htmlFor="separe-abono-input">
-                ¿Cuánto abona hoy para separar? (COP)
+                ¿Cuánto abona hoy para separar? (COP · opcional)
               </label>
               <input
                 id="separe-abono-input"
@@ -1445,24 +1486,25 @@ export const PosView: React.FC<PosViewProps> = ({
                 min={0}
                 max={cartTotal || undefined}
                 step={1000}
-                placeholder="Ej: 20000"
+                placeholder="Vacío o 0 = sin abono hoy"
                 value={separeAbono}
                 onChange={(e) => setSepareAbono(e.target.value)}
               />
               {cartTotal > 0 && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 6 }}>
                   {[
-                    { label: '30%', val: Math.round((cartTotal * 0.3) / 1000) * 1000 },
-                    { label: '50%', val: Math.round((cartTotal * 0.5) / 1000) * 1000 },
-                    { label: '$20.000', val: Math.min(cartTotal, 20000) },
-                    { label: '$50.000', val: Math.min(cartTotal, 50000) },
+                    { label: 'Sin abono ($0)', val: '' },
+                    { label: '30%', val: String(Math.round((cartTotal * 0.3) / 1000) * 1000) },
+                    { label: '50%', val: String(Math.round((cartTotal * 0.5) / 1000) * 1000) },
+                    { label: '$20.000', val: String(Math.min(cartTotal, 20000)) },
+                    { label: '$50.000', val: String(Math.min(cartTotal, 50000)) },
                   ].map((opt) => (
                     <button
                       key={opt.label}
                       type="button"
-                      className="chip"
+                      className={`chip ${separeAbono === opt.val ? 'active' : ''}`}
                       style={{ padding: '3px 8px', fontSize: '0.72rem' }}
-                      onClick={() => setSepareAbono(String(opt.val))}
+                      onClick={() => setSepareAbono(opt.val)}
                     >
                       {opt.label}
                     </button>
@@ -1519,7 +1561,11 @@ export const PosView: React.FC<PosViewProps> = ({
                 {formatCOP(
                   Math.max(
                     0,
-                    cartTotal - Math.min(cartTotal, Math.max(0, Math.round(Number(separeAbono) || 0)))
+                    cartTotal -
+                      Math.min(
+                        cartTotal,
+                        Math.max(0, Math.round(Number(String(separeAbono || '').replace(/[^\d]/g, '')) || 0))
+                      )
                   )
                 )}
               </strong>
@@ -1964,6 +2010,8 @@ export const PosView: React.FC<PosViewProps> = ({
               <span className="register-section-hint">
                 {loadingCatalog
                   ? 'Buscando...'
+                  : vMeta.hasSizeColorVariants
+                  ? `${searchModaGroups.length} ${searchModaGroups.length === 1 ? 'referencia' : 'referencias'} · toca para elegir talla`
                   : `${(vMeta.usesMasterCatalog ? catalogTotalMatches : textSearchItems.length).toLocaleString('es-CO')} encontrados`}
               </span>
             </div>
@@ -1978,6 +2026,152 @@ export const PosView: React.FC<PosViewProps> = ({
                     al instante.
                   </p>
                 </div>
+              </div>
+            ) : vMeta.hasSizeColorVariants ? (
+              <div className="moda-pos-grid">
+                {searchModaGroups.map((group) => {
+                  const isExpanded =
+                    searchModaGroups.length === 1 || expandedSearchGroupKey === group.groupKey;
+                  const cartBreakdown = group.variants
+                    .map(({ size, item }) => ({
+                      size,
+                      qty: cartQtyByKey.get(item.key) || 0,
+                    }))
+                    .filter((x) => x.qty > 0);
+                  const totalInCart = cartBreakdown.reduce((acc, x) => acc + x.qty, 0);
+
+                  return (
+                    <div
+                      key={group.groupKey}
+                      className={`moda-pos-card moda-search-card ${isExpanded ? 'expanded' : ''} ${
+                        totalInCart > 0 ? 'has-in-cart' : ''
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        className="moda-search-card-trigger"
+                        onClick={() =>
+                          setExpandedSearchGroupKey((prev) =>
+                            prev === group.groupKey ? null : group.groupKey
+                          )
+                        }
+                        aria-expanded={isExpanded}
+                      >
+                        <div className="moda-pos-card-top">
+                          <span className="register-brand-tag">
+                            {group.marca || group.categoria}
+                          </span>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            {group.isSuggested ? (
+                              <span className="suggested-pill">Sugerida</span>
+                            ) : (
+                              <span className="stock-pill">Stock: {group.totalStock}</span>
+                            )}
+                            <span className="tabular moda-pos-price">
+                              {formatCOP(group.precio)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="moda-pos-name">{group.nombre}</div>
+
+                        {(group.color || group.proveedor) && (
+                          <div className="moda-pos-sub">
+                            {[group.color, group.proveedor ? `Prov: ${group.proveedor}` : '']
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </div>
+                        )}
+
+                        <div className="moda-search-card-foot">
+                          <div className="moda-search-sizes-preview">
+                            {cartBreakdown.length > 0 ? (
+                              <span className="moda-search-incart-pill">
+                                En cuenta:{' '}
+                                {cartBreakdown.map((b) => `${b.qty}x ${b.size}`).join(', ')}
+                              </span>
+                            ) : (
+                              <span>
+                                {group.variants.length}{' '}
+                                {group.variants.length === 1 ? 'talla' : 'tallas'}:{' '}
+                                <strong>{group.variants.map((v) => v.size).join(' · ')}</strong>
+                              </span>
+                            )}
+                          </div>
+                          <span className="moda-search-toggle-pill">
+                            {isExpanded ? (
+                              <>
+                                Ocultar <ChevronUp size={14} />
+                              </>
+                            ) : (
+                              <>
+                                Elegir talla <ChevronDown size={14} />
+                              </>
+                            )}
+                          </span>
+                        </div>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="moda-search-sizes-drawer">
+                          <div className="moda-search-drawer-hint">
+                            Toca la talla para sumar a la cuenta (o − para restar):
+                          </div>
+                          <div className="moda-pos-sizes">
+                            {group.variants.map(({ size, item }) => {
+                              const inCart = cartQtyByKey.get(item.key) || 0;
+                              const isSug = Boolean(item.isSuggested);
+                              const low =
+                                !isSug &&
+                                typeof item.stock === 'number' &&
+                                item.stock <= (item.stockMinimo ?? 2);
+                              const out =
+                                !isSug && typeof item.stock === 'number' && item.stock <= 0;
+                              return (
+                                <div
+                                  key={item.key}
+                                  className={`moda-size-tap-wrap ${inCart > 0 ? 'in-cart' : ''}`}
+                                >
+                                  {inCart > 0 && (
+                                    <button
+                                      type="button"
+                                      className="moda-size-minus-btn"
+                                      aria-label={`Restar 1 talla ${size} de ${group.nombre}`}
+                                      onClick={() => updateQty(item.key, -1)}
+                                    >
+                                      <Minus size={13} />
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className={`moda-size-tap-btn ${inCart > 0 ? 'in-cart' : ''} ${low ? 'low' : ''}`}
+                                    onClick={() => addItemToCart(item)}
+                                    title={
+                                      isSug
+                                        ? `Sumar Talla ${size} (catálogo sugerido)`
+                                        : `Sumar Talla ${size} · Stock: ${item.stock ?? 0}`
+                                    }
+                                  >
+                                    <strong>{size}</strong>
+                                    <span>
+                                      {inCart > 0
+                                        ? `✓ ${inCart} (+)`
+                                        : isSug
+                                        ? '+'
+                                        : out
+                                        ? '0'
+                                        : `${item.stock ?? 0}`}
+                                    </span>
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             ) : (
               <>

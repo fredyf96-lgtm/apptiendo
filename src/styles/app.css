@@ -5744,6 +5744,194 @@ body,
   color: #ffffff;
 }
 
+.moda-search-card {
+  padding: 0;
+  overflow: hidden;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.moda-search-card.expanded {
+  border-color: var(--brand-emerald);
+  box-shadow: 0 8px 20px rgba(15, 110, 79, 0.1);
+}
+
+.moda-search-card.has-in-cart {
+  border-color: rgba(15, 110, 79, 0.55);
+}
+
+.moda-search-card-trigger {
+  width: 100%;
+  border: none;
+  background: transparent;
+  text-align: left;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.moda-search-card-trigger:hover {
+  background: rgba(15, 110, 79, 0.03);
+}
+
+.moda-search-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.moda-search-sizes-preview {
+  font-size: 0.72rem;
+  color: var(--ink-secondary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.moda-search-incart-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--brand-emerald-soft);
+  color: var(--brand-emerald-dark);
+  font-weight: 800;
+  font-size: 0.7rem;
+}
+
+.moda-search-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--brand-emerald-dark);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.moda-search-card.expanded .moda-search-toggle-pill {
+  background: var(--brand-emerald);
+  border-color: var(--brand-emerald);
+  color: #ffffff;
+}
+
+.moda-search-sizes-drawer {
+  padding: 10px 12px 12px;
+  background: var(--bg-elevated);
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.moda-search-drawer-hint {
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.moda-size-plus-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid rgba(15, 110, 79, 0.35);
+  background: #ecfdf5;
+  color: var(--brand-emerald-dark);
+  cursor: pointer;
+}
+
+.moda-size-plus-btn:hover {
+  background: var(--brand-emerald);
+  color: #ffffff;
+}
+
+.cierre-abonos-detail {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cierre-abonos-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--ink-secondary);
+}
+
+.cierre-abonos-head strong {
+  color: var(--brand-emerald-dark);
+}
+
+.cierre-abonos-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 132px;
+  overflow-y: auto;
+}
+
+.cierre-abonos-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.cierre-abonos-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cierre-abonos-info strong {
+  font-size: 0.76rem;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cierre-abonos-info span {
+  font-size: 0.69rem;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cierre-abonos-amt {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--brand-emerald-dark);
+  flex-shrink: 0;
+}
+
 /* =========================================================
    Structured Plan Separe Box (POS & FiadosView)
    ========================================================= */

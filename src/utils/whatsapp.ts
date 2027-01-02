@@ -348,7 +348,18 @@ export function buildCashCloseOwnerMessage(params: {
     `• Ventas en Nequi / Transf.: ${formatCOP(cierre.ventasTransferencia)}`,
     ...(hasCredit
       ? [
-          `• ${isSepare ? 'Plan Separe' : 'Ventas Fiadas'}: ${formatCOP(cierre.ventasFiado)}`,
+          isSepare
+            ? `• Plan Separe (total separado): ${formatCOP(cierre.ventasFiado)} · Pendiente hoy: ${formatCOP(
+                Math.max(
+                  0,
+                  cierre.ventasFiado -
+                    Math.min(
+                      cierre.ventasFiado,
+                      cierre.abonosEfectivo + cierre.abonosTransferencia
+                    )
+                )
+              )}`
+            : `• Ventas Fiadas: ${formatCOP(cierre.ventasFiado)}`,
         ]
       : []),
     '',
